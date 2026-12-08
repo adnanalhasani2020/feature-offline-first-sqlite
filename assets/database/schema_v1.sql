@@ -1,0 +1,31 @@
+-- SQLite v1: read-only server snapshots scoped to one server/database/user/company.
+-- Every database file must be isolated by scope; never reuse across accounts.
+PRAGMA foreign_keys = ON;
+BEGIN;
+CREATE TABLE cache_scope (singleton INTEGER PRIMARY KEY CHECK(singleton=1), server_url TEXT NOT NULL, database_name TEXT NOT NULL, user_id INTEGER NOT NULL, company_id INTEGER NOT NULL);
+CREATE TABLE res_currency (id INTEGER PRIMARY KEY, name TEXT NOT NULL, symbol TEXT, rounding TEXT, decimal_places INTEGER, active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE res_company (id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER, partner_id INTEGER, currency_id INTEGER REFERENCES res_currency(id), active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE res_partner (id INTEGER PRIMARY KEY, name TEXT, company_id INTEGER REFERENCES res_company(id), parent_id INTEGER, ref TEXT, phone TEXT, email TEXT, street TEXT, city TEXT, vat TEXT, active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE uom_uom (id INTEGER PRIMARY KEY, name TEXT NOT NULL, relative_uom_id INTEGER REFERENCES uom_uom(id) DEFERRABLE INITIALLY DEFERRED, relative_factor TEXT, factor TEXT, active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE product_category (id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER REFERENCES product_category(id) DEFERRABLE INITIALLY DEFERRED, company_id INTEGER REFERENCES res_company(id), write_date TEXT);
+CREATE TABLE product_template (id INTEGER PRIMARY KEY, name TEXT NOT NULL, categ_id INTEGER REFERENCES product_category(id), uom_id INTEGER REFERENCES uom_uom(id), company_id INTEGER REFERENCES res_company(id), currency_id INTEGER REFERENCES res_currency(id), type TEXT, is_storable INTEGER, sale_ok INTEGER, purchase_ok INTEGER, list_price TEXT, active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE product_product (id INTEGER PRIMARY KEY, product_tmpl_id INTEGER NOT NULL REFERENCES product_template(id), default_code TEXT, barcode TEXT, active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE product_uom (id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES product_product(id), uom_id INTEGER NOT NULL REFERENCES uom_uom(id), company_id INTEGER REFERENCES res_company(id), barcode TEXT NOT NULL, write_date TEXT);
+CREATE TABLE product_template_uom (product_tmpl_id INTEGER NOT NULL REFERENCES product_template(id), uom_id INTEGER NOT NULL REFERENCES uom_uom(id), PRIMARY KEY(product_tmpl_id,uom_id));
+CREATE TABLE product_company_cost (product_id INTEGER NOT NULL REFERENCES product_product(id), company_id INTEGER NOT NULL REFERENCES res_company(id), standard_price TEXT NOT NULL, currency_id INTEGER REFERENCES res_currency(id), fetched_at TEXT NOT NULL, PRIMARY KEY(product_id,company_id));
+CREATE TABLE stock_warehouse (id INTEGER PRIMARY KEY, name TEXT NOT NULL, code TEXT, company_id INTEGER NOT NULL REFERENCES res_company(id), view_location_id INTEGER, lot_stock_id INTEGER, active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE stock_location (id INTEGER PRIMARY KEY, name TEXT NOT NULL, complete_name TEXT, usage TEXT, location_id INTEGER REFERENCES stock_location(id) DEFERRABLE INITIALLY DEFERRED, company_id INTEGER REFERENCES res_company(id), warehouse_id INTEGER REFERENCES stock_warehouse(id), barcode TEXT, active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE stock_lot (id INTEGER PRIMARY KEY, name TEXT NOT NULL, product_id INTEGER NOT NULL REFERENCES product_product(id), company_id INTEGER REFERENCES res_company(id), ref TEXT, write_date TEXT);
+CREATE TABLE stock_quant (id INTEGER PRIMARY KEY, product_id INTEGER NOT NULL REFERENCES product_product(id), location_id INTEGER NOT NULL REFERENCES stock_location(id), company_id INTEGER REFERENCES res_company(id), lot_id INTEGER REFERENCES stock_lot(id), package_id INTEGER, owner_id INTEGER, quantity TEXT NOT NULL, reserved_quantity TEXT NOT NULL, in_date TEXT, write_date TEXT, fetched_at TEXT NOT NULL);
+CREATE TABLE product_pricelist (id INTEGER PRIMARY KEY, name TEXT NOT NULL, currency_id INTEGER REFERENCES res_currency(id), company_id INTEGER REFERENCES res_company(id), active INTEGER NOT NULL DEFAULT 1, write_date TEXT);
+CREATE TABLE product_pricelist_item (id INTEGER PRIMARY KEY, pricelist_id INTEGER NOT NULL REFERENCES product_pricelist(id), product_id INTEGER REFERENCES product_product(id), product_tmpl_id INTEGER REFERENCES product_template(id), categ_id INTEGER REFERENCES product_category(id), uom_id INTEGER REFERENCES uom_uom(id), applied_on TEXT, base TEXT, base_pricelist_id INTEGER REFERENCES product_pricelist(id), compute_price TEXT, fixed_price TEXT, price_discount TEXT, price_round TEXT, price_surcharge TEXT, price_markup TEXT, price_min_margin TEXT, price_max_margin TEXT, min_quantity TEXT, date_start TEXT, date_end TEXT, write_date TEXT);
+CREATE TABLE sync_cursor (model TEXT PRIMARY KEY, last_write_date TEXT, last_server_id INTEGER, last_full_refresh TEXT);
+CREATE TABLE outbox (operation_id TEXT PRIMARY KEY, model TEXT NOT NULL, action TEXT NOT NULL, payload_json TEXT NOT NULL, created_at TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','sending','accepted','conflict','failed')), attempt_count INTEGER NOT NULL DEFAULT 0, server_id INTEGER, last_error TEXT);
+CREATE INDEX product_barcode_idx ON product_product(barcode);
+CREATE INDEX product_uom_barcode_idx ON product_uom(barcode);
+CREATE INDEX template_name_idx ON product_template(name);
+CREATE INDEX quant_product_location_idx ON stock_quant(product_id,location_id);
+CREATE INDEX partner_name_idx ON res_partner(name);
+CREATE INDEX outbox_state_idx ON outbox(state,created_at);
+PRAGMA user_version = 1;
+COMMIT;
