@@ -1,8 +1,8 @@
 # متجري — تطبيق التاجر
 
-مشروع Flutter مستقل لتطبيق التاجر المرتبط بمنصة Odoo. يتضمن المستودع هيكل التطبيق وقاعدة SQLite محلية بإصدار 4. ربط القاعدة أثناء تشغيل التطبيق واختبارها مع الخادم مرحلة لاحقة.
+مشروع Flutter مستقل لتطبيق التاجر المرتبط بمنصة Odoo. يتضمن المستودع هيكل التطبيق وقاعدة SQLite محلية بإصدار 5. ربط القاعدة أثناء تشغيل التطبيق واختبارها مع الخادم مرحلة لاحقة.
 
-[تنزيل قاعدة SQLite الفارغة](https://raw.githubusercontent.com/adnanalhasani2020/feature-offline-first-sqlite/main/database/matjari_v4.sqlite3) · [مطابقة الحقول والترحيل والاختبارات](docs/sqlite-v2.md)
+[تنزيل قاعدة SQLite الفارغة](https://raw.githubusercontent.com/adnanalhasani2020/feature-offline-first-sqlite/main/database/matjari_v5.sqlite3) · [مطابقة الحقول والترحيل والاختبارات](docs/sqlite-v2.md)
 
 ## المراحل
 1. تأسيس التطبيق والتنقل والبنية الطبقية.
@@ -26,3 +26,9 @@
 طبّق `assets/database/migrate_v3_to_v4.sql` على الإصدار 3. يضم القالب 49 جدولًا. خزّن سند القبض أو الصرف وطريقة الدفع ويوميتها كما يعيدها Odoo. يمكن ربط السند بفاتورة قبل توفر قيده أو تسويته. تأتي مبالغ التخصيص من طرفَي التسوية الجزئية على بنود القيود، مع الاحتفاظ بمبلغ عملة الشركة ومبلغ كل طرف بعملته. حدّث حالة التسوية والأرصدة من الخادم في المعاملة نفسها. بعد الترقية أعد قراءة حقول الفواتير وبنودها المضافة حتى للسجلات القديمة التي لم يتغير تاريخ تعديلها.
 
 [سندات الدفع](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/account_payment.py) · [طرق الدفع](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/account_payment_method.py) · [التسوية الجزئية](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/account_partial_reconcile.py) · [التسوية الكاملة](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/account_full_reconcile.py)
+
+## ترقية أسعار الموردين وضرائب الأصناف إلى الإصدار 5
+
+طبّق `assets/database/migrate_v4_to_v5.sql` بعد الإصدار 4. يضم القالب 52 جدولًا. لكل عرض مورد سجل مستقل يحمل وحدة الشراء والعملة والحد الأدنى للكمية وفترة السريان والخصم ومدة التوريد. يشير العرض إلى قالب الصنف، ويمكن تخصيصه لمتغير بعينه أو مؤسسة بعينها. يحفظ `price` سعر وحدة المورد، بينما يحفظ `price_discounted` القيمة التي حسبها Odoo بعد تحويل السعر إلى وحدة الصنف وتطبيق الخصم. عند مقارنة العروض راعِ وحدة الكمية والعملة والتاريخ والمؤسسة. [تعريف أسعار الموردين](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/product/models/product_supplierinfo.py)
+
+لكل قالب صنف قائمتان مستقلتان لضرائب البيع والشراء الافتراضية، ويمكن أن تكون إحداهما فارغة. عند المزامنة استبدل روابط كل قائمة بالقيم الكاملة المسموح بها في نطاق المؤسسة، واحفظ الضرائب الفعلية لبند الفاتورة كما يعيدها الخادم. تعيد الترقية ضبط مؤشر قوالب الأصناف لجلب الروابط القديمة. [تعريف ضرائب الأصناف](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/product.py)
