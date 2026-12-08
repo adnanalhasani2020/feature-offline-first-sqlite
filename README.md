@@ -1,6 +1,6 @@
 # متجري — تطبيق التاجر
 
-مشروع Flutter مستقل لتطبيق التاجر المرتبط بمنصة Odoo. يتضمن المستودع هيكل التطبيق وقاعدة SQLite محلية بمخطط إصدار 22 (قيد الاختبار)، وقالب تاريخي بإصدار 7. ربط القاعدة أثناء تشغيل التطبيق واختبارها مع الخادم مرحلة لاحقة.
+مشروع Flutter مستقل لتطبيق التاجر المرتبط بمنصة Odoo. يتضمن المستودع هيكل التطبيق وقاعدة SQLite محلية بمخطط إصدار 23 (قيد الاختبار)، وقالب تاريخي بإصدار 7. ربط القاعدة أثناء تشغيل التطبيق واختبارها مع الخادم مرحلة لاحقة.
 
 [تنزيل القالب التاريخي V7](https://raw.githubusercontent.com/adnanalhasani2020/feature-offline-first-sqlite/main/database/matjari_v7.sqlite3) · [مطابقة الحقول والترحيل والاختبارات](docs/sqlite-v2.md)
 
@@ -67,3 +67,5 @@ WHERE (q.package_id IS NOT NULL AND p.id IS NULL)
 نجح [اختبار V20](https://github.com/adnanalhasani2020/feature-offline-first-sqlite/actions/runs/48159816693). يضيف V21 [إعدادات نقاط البيع](docs/sqlite-v21-migration.md).
 
 نجح [اختبار V21](https://github.com/adnanalhasani2020/feature-offline-first-sqlite/actions/runs/48160485735). يضيف V22 [الأصناف المركبة وتجهيز الطلبات](docs/sqlite-v22-migration.md).
+
+نجح [اختبار V22](https://github.com/adnanalhasani2020/feature-offline-first-sqlite/actions/runs/48161046877). يضيف V23 [التجارة الإلكترونية والتوصيل](docs/sqlite-v23-migration.md).
