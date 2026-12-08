@@ -1,8 +1,8 @@
 # متجري — تطبيق التاجر
 
-مشروع Flutter مستقل لتطبيق التاجر المرتبط بمنصة Odoo. يتضمن المستودع هيكل التطبيق وقاعدة SQLite محلية بإصدار 3. ربط القاعدة أثناء تشغيل التطبيق واختبارها مع الخادم مرحلة لاحقة.
+مشروع Flutter مستقل لتطبيق التاجر المرتبط بمنصة Odoo. يتضمن المستودع هيكل التطبيق وقاعدة SQLite محلية بإصدار 4. ربط القاعدة أثناء تشغيل التطبيق واختبارها مع الخادم مرحلة لاحقة.
 
-[تنزيل قاعدة SQLite الفارغة](https://raw.githubusercontent.com/adnanalhasani2020/feature-offline-first-sqlite/main/database/matjari_v3.sqlite3) · [مطابقة الحقول والترحيل والاختبارات](docs/sqlite-v2.md)
+[تنزيل قاعدة SQLite الفارغة](https://raw.githubusercontent.com/adnanalhasani2020/feature-offline-first-sqlite/main/database/matjari_v4.sqlite3) · [مطابقة الحقول والترحيل والاختبارات](docs/sqlite-v2.md)
 
 ## المراحل
 1. تأسيس التطبيق والتنقل والبنية الطبقية.
@@ -20,3 +20,9 @@
 طبّق `assets/database/migrate_v2_to_v3.sql` مرة واحدة بعد الوصول إلى الإصدار 2. يحتوي القالب الجديد على 43 جدولًا. فعّل المفاتيح الخارجية في كل اتصال وتراجع عن المعاملة عند حدوث خطأ. ملف القالب للتهيئة الجديدة فقط.
 
 تربط `stock_picking.return_id` مستند المرتجع بالمستند الأصلي، وتربط `stock_move.origin_returned_move_id` حركة الصنف بالحركة الأصلية. يشير `backorder_id` إلى المستند السابق عند تقسيم التنفيذ. لتتبع الدفعات والكميات الفعلية اقرأ `stock_move_line` مع وحدة السطر وموقعي المصدر والوجهة. اعتمدت جداول أنواع العمليات والعبوات والمستندات والحركات وبنودها وعلاقة تسلسل الحركات على [نماذج المخزون](https://github.com/adnanalhasani2020/odoo/tree/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/stock/models). حقلا ربط الحركة ببند البيع وبند الشراء مشروطان بتثبيت [امتداد البيع](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/sale_stock/models/stock.py) و[امتداد الشراء](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/purchase_stock/models/stock_move.py) على التوالي.
+
+## ترقية المدفوعات إلى الإصدار 4
+
+طبّق `assets/database/migrate_v3_to_v4.sql` على الإصدار 3. يضم القالب 49 جدولًا. خزّن سند القبض أو الصرف وطريقة الدفع ويوميتها كما يعيدها Odoo. يمكن ربط السند بفاتورة قبل توفر قيده أو تسويته. تأتي مبالغ التخصيص من طرفَي التسوية الجزئية على بنود القيود، مع الاحتفاظ بمبلغ عملة الشركة ومبلغ كل طرف بعملته. حدّث حالة التسوية والأرصدة من الخادم في المعاملة نفسها. بعد الترقية أعد قراءة حقول الفواتير وبنودها المضافة حتى للسجلات القديمة التي لم يتغير تاريخ تعديلها.
+
+[سندات الدفع](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/account_payment.py) · [طرق الدفع](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/account_payment_method.py) · [التسوية الجزئية](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/account_partial_reconcile.py) · [التسوية الكاملة](https://github.com/adnanalhasani2020/odoo/blob/b08abc76c8ba3bb31fa4490fd70220c455a9a92b/addons/account/models/account_full_reconcile.py)

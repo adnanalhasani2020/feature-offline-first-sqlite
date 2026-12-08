@@ -18,3 +18,4 @@ flutter:
     - assets/database/schema_v1.sql
     - assets/database/migrate_v1_to_v2.sql
     - assets/database/migrate_v2_to_v3.sql
+    - assets/database/migrate_v3_to_v4.sql
