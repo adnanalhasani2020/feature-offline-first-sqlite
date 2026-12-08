@@ -1,8 +1,8 @@
 # متجري — تطبيق التاجر
 
-مشروع Flutter مستقل لتطبيق التاجر المرتبط بمنصة Odoo. يتضمن المستودع هيكل التطبيق وقاعدة SQLite محلية بإصدار 7. ربط القاعدة أثناء تشغيل التطبيق واختبارها مع الخادم مرحلة لاحقة.
+مشروع Flutter مستقل لتطبيق التاجر المرتبط بمنصة Odoo. يتضمن المستودع هيكل التطبيق وقاعدة SQLite محلية بمخطط إصدار 17 (قيد الاختبار)، وقالب تاريخي بإصدار 7. ربط القاعدة أثناء تشغيل التطبيق واختبارها مع الخادم مرحلة لاحقة.
 
-[تنزيل قاعدة SQLite الفارغة](https://raw.githubusercontent.com/adnanalhasani2020/feature-offline-first-sqlite/main/database/matjari_v7.sqlite3) · [مطابقة الحقول والترحيل والاختبارات](docs/sqlite-v2.md)
+[تنزيل القالب التاريخي V7](https://raw.githubusercontent.com/adnanalhasani2020/feature-offline-first-sqlite/main/database/matjari_v7.sqlite3) · [مطابقة الحقول والترحيل والاختبارات](docs/sqlite-v2.md)
 
 ## المراحل
 1. تأسيس التطبيق والتنقل والبنية الطبقية.
@@ -53,3 +53,7 @@ LEFT JOIN res_partner o ON o.id = q.owner_id
 WHERE (q.package_id IS NOT NULL AND p.id IS NULL)
    OR (q.owner_id IS NOT NULL AND o.id IS NULL);
 ```
+
+## التحقق من الإصدارات الحديثة
+
+نجحت اختبارات V16 وعددها 19، وأنتجت [قالب V16 المختبر](https://github.com/adnanalhasani2020/feature-offline-first-sqlite/actions/runs/48155752484/artifacts/16211894607). راجع [مطابقة V17](docs/sqlite-v17-migration.md) و[نتائج الاختبارات الحديثة](https://github.com/adnanalhasani2020/feature-offline-first-sqlite/actions). لا تستخدم القالب الأحدث قبل نجاح الاختبارات.
