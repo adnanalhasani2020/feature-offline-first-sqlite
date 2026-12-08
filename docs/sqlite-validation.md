@@ -1,0 +1,3 @@
+# SQLite validation
+
+The current schema target is V16; V17 is a validation milestone, not a schema bump. Run `python -m unittest discover -s test -p 'test_*.py' -v` then `python scripts/build_sqlite.py`. The builder checks each migration, compares fresh creation to V7 upgrade, checks foreign keys and integrity, and refuses to overwrite an existing output. GitHub Actions uploads a clean template only after tests pass. Static scan counted 147 tables; runtime count is authoritative. Do not label the template validated until successful execution is observed. No live Odoo server, synchronization or offline authorization integration is validated by these tests.
