@@ -25,3 +25,4 @@ flutter:
     - assets/database/migrate_v7_to_v8.sql
     - assets/database/migrate_v8_to_v9.sql
     - assets/database/migrate_v9_to_v10.sql
+    - assets/database/migrate_v10_to_v11.sql
