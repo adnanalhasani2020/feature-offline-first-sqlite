@@ -40,3 +40,4 @@ flutter:
     - assets/database/migrate_v22_to_v23.sql
     - assets/database/migrate_v23_to_v24.sql
     - assets/database/migrate_v24_to_v25.sql
+    - assets/database/migrate_v25_to_v26.sql
