@@ -14,3 +14,6 @@ dev_dependencies:
     sdk: flutter
 flutter:
   uses-material-design: true
+  assets:
+    - assets/database/schema_v1.sql
+    - assets/database/migrate_v1_to_v2.sql
