@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / "assets" / "database"
-LATEST = 21
+LATEST = 22
 
 def verify(db, version):
     assert db.execute("PRAGMA user_version").fetchone() == (version,)
@@ -29,7 +29,7 @@ def schema(db):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, default=ROOT / "build" / "matjari_v21.sqlite3")
+    parser.add_argument("--output", type=Path, default=ROOT / "build" / "matjari_v22.sqlite3")
     args = parser.parse_args()
     output = args.output.resolve()
     if output.exists():
