@@ -29,6 +29,6 @@ jobs:
       - run: python scripts/build_sqlite.py
       - uses: actions/upload-artifact@v4
         with:
-          name: matjari-sqlite-v19
-          path: build/matjari_v19.sqlite3
+          name: matjari-sqlite-v20
+          path: build/matjari_v20.sqlite3
           if-no-files-found: error

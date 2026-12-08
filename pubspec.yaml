@@ -34,3 +34,4 @@ flutter:
     - assets/database/migrate_v16_to_v17.sql
     - assets/database/migrate_v17_to_v18.sql
     - assets/database/migrate_v18_to_v19.sql
+    - assets/database/migrate_v19_to_v20.sql
