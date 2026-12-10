@@ -46,3 +46,4 @@ flutter:
     - assets/database/migrate_v28_to_v29.sql
     - assets/database/migrate_v29_to_v30.sql
     - assets/database/migrate_v30_to_v31.sql
+    - assets/database/migrate_v31_to_v32.sql
