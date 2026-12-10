@@ -1,0 +1,3 @@
+# V34 — merchant credit and settlement
+
+Adds 33 fields to existing tables, one local relation table and three indexes. Verified against Odoo 20 account models partner.py, account_payment_term.py, account_payment.py and account_move.py. Partner settings remain company-scoped; contextual computed credit figures are snapshots, not authoritative offline balances. Payment term details are serialized JSON TEXT; amounts remain decimal TEXT. Existing credit limits and accounting rows are preserved. Duplicate payment relation is informational, not a uniqueness constraint. Server authorization and revalidation are required for payment, credit approval and settlement. No Flutter execution logic or server writes included.
