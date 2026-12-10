@@ -1,0 +1,3 @@
+# V33 — merchant loyalty and promotions
+
+Adds six local tables, 36 columns to existing tables, and four indexes. Field references: Odoo 20 addons loyalty, sale_loyalty, pos_loyalty and website_sale_loyalty models examined in the upstream fork. Relation tables are local projections. JSON fields are serialized TEXT, decimals remain TEXT. Optional module fields must be capability-checked; card codes and balances must be restricted to authorized customers and companies. Server must validate redemption, points balances and offer eligibility; offline data does not authorize final redemption or guarantee balances. No server mutation or Flutter UI included.
