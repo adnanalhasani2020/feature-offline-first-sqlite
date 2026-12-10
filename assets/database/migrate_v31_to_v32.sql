@@ -35,16 +35,7 @@ CREATE TABLE stock_lot_partner_rel (
  partner_id INTEGER NOT NULL REFERENCES res_partner(id) DEFERRABLE INITIALLY DEFERRED,
  PRIMARY KEY(lot_id,partner_id)
 );
-ALTER TABLE product_template ADD COLUMN use_expiration_date INTEGER CHECK(use_expiration_date IN(0,1));
-ALTER TABLE product_template ADD COLUMN expiration_time INTEGER;
-ALTER TABLE product_template ADD COLUMN use_time INTEGER;
-ALTER TABLE product_template ADD COLUMN removal_time INTEGER;
-ALTER TABLE product_template ADD COLUMN alert_time INTEGER;
 ALTER TABLE stock_lot ADD COLUMN use_expiration_date INTEGER CHECK(use_expiration_date IN(0,1));
-ALTER TABLE stock_lot ADD COLUMN expiration_date TEXT;
-ALTER TABLE stock_lot ADD COLUMN use_date TEXT;
-ALTER TABLE stock_lot ADD COLUMN removal_date TEXT;
-ALTER TABLE stock_lot ADD COLUMN alert_date TEXT;
 ALTER TABLE stock_lot ADD COLUMN product_expiry_alert INTEGER CHECK(product_expiry_alert IN(0,1));
 ALTER TABLE stock_lot ADD COLUMN product_expiry_reminded INTEGER CHECK(product_expiry_reminded IN(0,1));
 ALTER TABLE stock_lot ADD COLUMN product_qty TEXT;
@@ -62,7 +53,7 @@ ALTER TABLE stock_quant ADD COLUMN uom_id INTEGER REFERENCES uom_uom(id) DEFERRA
 ALTER TABLE stock_quant ADD COLUMN storage_category_id INTEGER REFERENCES stock_storage_category(id) DEFERRABLE INITIALLY DEFERRED;
 ALTER TABLE stock_quant ADD COLUMN cyclic_inventory_frequency INTEGER;
 ALTER TABLE stock_picking ADD COLUMN batch_id INTEGER REFERENCES stock_picking_batch(id) DEFERRABLE INITIALLY DEFERRED;
-CREATE INDEX stock_lot_expiry_idx ON stock_lot(company_id,expiration_date);
+CREATE INDEX stock_lot_company_expiry_idx ON stock_lot(company_id,expiration_date);
 CREATE INDEX stock_quant_removal_idx ON stock_quant(product_id,location_id,removal_date);
 CREATE INDEX stock_picking_batch_idx ON stock_picking(batch_id);
 CREATE INDEX stock_package_history_package_idx ON stock_package_history(package_id);
