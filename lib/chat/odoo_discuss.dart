@@ -381,7 +381,37 @@ abstract class AssistantService {
   Future<AssistantReply> selectAssistantAccount(String merchant, int accountId);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService {
+abstract class QuoteService {
+  Future<Map> quotes(int account, int? company, int? before);
+  Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
+}
+
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService {
+  @override
+  Future<Map> quotes(int account, int? company, int? before) async {
+    final result = await _rpc('/merchant/v1/remote/list', {
+      'account_id': account, if (company != null) 'company_id': company,
+      if (before != null) 'before_id': before,
+    });
+    if (result is! Map || result['rows'] is! List) {
+      throw const ChatFailure('تعذر قراءة عروض الأسعار.');
+    }
+    return result;
+  }
+
+  @override
+  Future<void> decideQuote(int account, int? company, int order, String action, String? digest) async {
+    if (company == null ? !(action == 'withdraw' || action == 'accept' && digest != null)
+        : action != 'reject') {
+      throw const ChatFailure('إجراء غير متاح.');
+    }
+    await _rpc('/merchant/v1/remote/action', {
+      'account_id': account, 'order_id': order, 'action': action,
+      if (company != null) 'company_id': company,
+      if (action == 'accept') 'offer_digest': digest,
+    });
+  }
+
   final Uri origin;
   final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   String? _session;
