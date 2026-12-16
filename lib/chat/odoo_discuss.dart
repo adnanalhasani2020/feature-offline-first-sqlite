@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:math';
+import 'odoo_bus.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -169,6 +170,13 @@ PendingAttachment parsePendingAttachment(Object? result) {
 }
 
 abstract class DiscussService {
+  Stream<BusEvent> get busEvents;
+  Stream<bool> get busStatus;
+  bool get busConnected;
+  int? get currentPartner;
+  void resumeBus();
+  void pauseBus();
+  Future<void> notifyTyping(int channel, bool typing);
   Future<void> setFavorite(int channel, bool favorite);
   Future<void> setMessagePin(int channel, int message, bool pinned);
   Future<List<ChatMessage>> pinnedMessages(int channel);
@@ -194,6 +202,25 @@ class OdooDiscuss implements DiscussService {
   String? _session;
   int? _uid, _partner;
   int _requestId = 0;
+  OdooBus? _bus;
+  @override
+  Stream<BusEvent> get busEvents => _bus?.events ?? const Stream.empty();
+  @override
+  Stream<bool> get busStatus => _bus?.status ?? const Stream.empty();
+  @override
+  bool get busConnected => _bus?.connected ?? false;
+  @override
+  int? get currentPartner => _partner;
+  @override
+  void resumeBus() => _bus?.start();
+  @override
+  void pauseBus() => _bus?.pause();
+  @override
+  Future<void> notifyTyping(int channel, bool typing) async {
+    if (!busConnected) return;
+    await _checkMember(channel);
+    await _rpc('/discuss/channel/notify_typing', {'channel_id': channel, 'is_typing': typing});
+  }
   OdooDiscuss(String url) : origin = validatedOrigin(url);
 
   Future<HttpClientRequest> _fileRequest(String method, String path) async {
@@ -341,6 +368,11 @@ class OdooDiscuss implements DiscussService {
       if (records.isNotEmpty) _partner = _relationId(records.first['partner_id']);
     }
     if (_partner == null) throw const ChatFailure('لم يتم التحقق من هوية صاحب الجلسة.');
+    final info = result['bus_info'];
+    if (info is Map && info['worker_version'] is String && info['last_id'] is int) {
+      _bus?.dispose();
+      _bus = OdooBus(origin, info['worker_version'] as String, info['last_id'] as int, () => _session);
+    }
   }
 
   static int? _relationId(dynamic value) =>
@@ -614,6 +646,8 @@ class OdooDiscuss implements DiscussService {
 
   @override
   void close() {
+    _bus?.dispose();
+    _bus = null;
     _session = null;
     _uid = null;
     _partner = null;
