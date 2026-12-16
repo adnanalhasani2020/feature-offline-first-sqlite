@@ -229,7 +229,26 @@ abstract class DiscussService {
   void close();
 }
 
-class OdooDiscuss implements DiscussService {
+class MerchantChatAccount {
+  final int id, companyId;
+  final String name;
+  const MerchantChatAccount(this.id, this.companyId, this.name);
+}
+
+class MerchantChatAccountsPage {
+  final List<MerchantChatAccount> rows;
+  final int? next;
+  const MerchantChatAccountsPage(this.rows, this.next);
+}
+
+abstract class MerchantChatService {
+  Future<int?> merchantCompany();
+  Future<MerchantChatAccountsPage> merchantAccounts({int? companyId, int? before});
+  Future<List<ChatMessage>> merchantMessages(int account, {int? companyId, int? before});
+  Future<void> merchantSend(int account, String text, String requestKey, {int? companyId});
+}
+
+class OdooDiscuss implements DiscussService, MerchantChatService {
   final Uri origin;
   final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   String? _session;
@@ -457,6 +476,61 @@ class OdooDiscuss implements DiscussService {
       ['share', '=', false], ['active', '=', true], ['company_id', '=', company],
       ['id', '!=', _uid], ...extra
     ], ['name', 'partner_id'], limit: 30, order: 'name asc, id asc');
+
+  @override
+  Future<int?> merchantCompany() async {
+    if (_uid == null) return null;
+    final rows = await _read('res.users', [['id', '=', _uid]], ['share', 'company_id'], limit: 1);
+    return rows.length == 1 && rows.single['share'] == false ? _relationId(rows.single['company_id']) : null;
+  }
+
+  @override
+  Future<MerchantChatAccountsPage> merchantAccounts({int? companyId, int? before}) async {
+    final data = await _rpc('/merchant/v1/accounts/list', {
+      'state': 'active', if (companyId != null) 'company_id': companyId,
+      if (before != null) 'before_id': before
+    });
+    if (data is! Map || data['rows'] is! List) throw const ChatFailure('تعذر تحميل الحسابات التجارية.');
+    final rows = <MerchantChatAccount>[];
+    for (final row in data['rows'] as List) {
+      if (row is Map && row['id'] is int && row['company_id'] is int && row['state'] == 'active' &&
+          (companyId == null || row['company_id'] == companyId)) {
+        final name = row[companyId == null ? 'merchant' : 'customer'];
+        if (name is String) rows.add(MerchantChatAccount(row['id'] as int, row['company_id'] as int, name));
+      }
+    }
+    return MerchantChatAccountsPage(rows, data['next_before_id'] is int ? data['next_before_id'] as int : null);
+  }
+
+  @override
+  Future<List<ChatMessage>> merchantMessages(int account, {int? companyId, int? before}) async {
+    final data = await _rpc('/merchant/v1/chat/messages', {
+      'account_id': account, if (companyId != null) 'company_id': companyId,
+      if (before != null) 'before_id': before
+    });
+    if (data is! Map || data['rows'] is! List) throw const ChatFailure('تعذر فتح المحادثة التجارية.');
+    return [
+      for (final row in data['rows'] as List)
+        if (row is Map && row['id'] is int && row['mine'] is bool)
+          ChatMessage(row['id'] as int, row['author'].toString(), plainBody(row['body']),
+            row['date'].toString(), row['mine'] as bool, 0)
+    ];
+  }
+
+  @override
+  Future<void> merchantSend(int account, String text, String requestKey, {int? companyId}) async {
+    final body = text.trim();
+    if (body.isEmpty || body.length > 4000 || !RegExp(r'^[a-f0-9]{32}$').hasMatch(requestKey)) {
+      throw const ChatFailure('تحقق من الرسالة.');
+    }
+    final data = await _rpc('/merchant/v1/chat/send', {
+      'account_id': account, 'text': body, 'request_key': requestKey,
+      if (companyId != null) 'company_id': companyId,
+    });
+    if (data is! Map || data['id'] is! int || data['mine'] != true) {
+      throw const ChatFailure('لم يصل تأكيد الإرسال. أعد المحاولة بنفس الرسالة.');
+    }
+  }
 
   @override
   Future<List<GroupMember>> groupMembers(int channel, {String? search, List<int> known = const []}) async {
