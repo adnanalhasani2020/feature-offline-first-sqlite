@@ -92,6 +92,17 @@ class _InboxState extends State<Inbox> {
       if (mounted) setState(() {error = e is ChatFailure ? e.message : 'تعذر تحميل المحادثات.'; rows = []; more = false;});
     } finally {if (mounted) setState(() => busy = false);}
   }
+  Future<void> favorite(Conversation row) async {
+    if (busy || leaving) return;
+    setState(() {busy = true; error = null;});
+    try {
+      await widget.service.setFavorite(row.id, !row.favorite);
+    } catch (e) {
+      if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر تحديث المفضلة.');
+      return;
+    } finally {if (mounted) setState(() => busy = false);}
+    if (mounted) await refresh();
+  }
   Future<void> logout() async {
     if (leaving) return;
     setState(() => leaving = true);
@@ -103,7 +114,8 @@ class _InboxState extends State<Inbox> {
   @override
   Widget build(BuildContext context) {
     final visible = rows.where((r) => r.name.toLowerCase().contains(search.toLowerCase()) &&
-      (filter == 'all' || (filter == 'unread' ? r.unread > 0 : r.type == filter))).toList();
+      (filter == 'all' || (filter == 'unread' ? r.unread > 0 : filter == 'favorite' ? r.favorite : r.type == filter))).toList();
+    final ordered = [...visible.where((r) => r.favorite), ...visible.where((r) => !r.favorite)];
     return Scaffold(
       appBar: AppBar(title: const Text('المحادثات'), actions: [
         IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
@@ -127,7 +139,7 @@ class _InboxState extends State<Inbox> {
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'بحث في المحادثات المحملة', border: OutlineInputBorder()))),
         SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
-            for (final entry in const {'all':'الكل','unread':'غير مقروء','chat':'فردية','group':'مجموعات','channel':'قنوات'}.entries)
+            for (final entry in const {'all':'الكل','favorite':'المفضلة','unread':'غير مقروء','chat':'فردية','group':'مجموعات','channel':'قنوات'}.entries)
               Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: ChoiceChip(
                 label: Text(entry.value), selected: filter == entry.key, onSelected: (_) => setState(() => filter = entry.key)))
           ])),
@@ -137,11 +149,16 @@ class _InboxState extends State<Inbox> {
           physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 80), children: [
             if (visible.isEmpty && !busy && error == null)
               const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد محادثات مطابقة.')),
-            for (final row in visible) ListTile(
+            for (final row in ordered) ListTile(
               leading: CircleAvatar(child: Icon(row.type == 'chat' ? Icons.person : Icons.groups)),
               title: Text(row.name),
               subtitle: Text(row.type == 'chat' ? 'محادثة فردية' : row.type == 'group' ? 'مجموعة' : 'قناة'),
-              trailing: row.unread > 0 ? Badge(label: Text(row.unread.toString())) : null,
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (row.unread > 0) Badge(label: Text(row.unread.toString())),
+                IconButton(onPressed: busy || leaving ? null : () => favorite(row),
+                  tooltip: row.favorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة',
+                  icon: Icon(row.favorite ? Icons.star : Icons.star_border))
+              ]),
               onTap: leaving ? null : () async {
                 await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ChatThread(service: widget.service, conversation: row)));
                 if (mounted) refresh();
@@ -285,8 +302,53 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
     } finally {if (mounted) setState(() => sending = false);}
     if (mounted) load();
   }
+  Future<void> reactTo(ChatMessage message, String emoji) async {
+    if (loading || sending) return;
+    setState(() {sending = true; error = null;});
+    try {
+      final mine = message.reactions.any((r) => r.emoji == emoji && r.mine);
+      await widget.service.react(channel, message.id, emoji, !mine);
+    } catch (e) {
+      if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر تأكيد التفاعل.');
+      return;
+    } finally {if (mounted) setState(() => sending = false);}
+    if (mounted) load();
+  }
+  Future<void> chooseReaction(ChatMessage message) async {
+    final emoji = await showModalBottomSheet<String>(context: context, builder: (context) =>
+      SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Wrap(spacing: 8, children: [
+        for (final item in chatEmojis) ChoiceChip(label: Text(item, style: const TextStyle(fontSize: 26)),
+          selected: message.reactions.any((r) => r.emoji == item && r.mine),
+          onSelected: (_) => Navigator.pop(context, item)),
+      ]))));
+    if (mounted && emoji != null) await reactTo(message, emoji);
+  }
+  Future<void> togglePin(ChatMessage message) async {
+    final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: Text(message.pinned ? 'إلغاء تثبيت الرسالة؟' : 'تثبيت الرسالة للجميع؟'),
+      content: const Text('هذا التغيير يخص المحادثة المشتركة، وليس قائمة المفضلة الشخصية.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('تأكيد')),
+      ]));
+    if (!mounted || ok != true || loading || sending) return;
+    setState(() {sending = true; error = null;});
+    try {await widget.service.setMessagePin(channel, message.id, !message.pinned);}
+    catch (e) {
+      if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر تأكيد التثبيت.');
+      return;
+    } finally {if (mounted) setState(() => sending = false);}
+    if (mounted) load();
+  }
+  Future<void> showPins() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
+      PinnedMessagesPage(service: widget.service, channel: channel)));
+    if (mounted) load();
+  }
   void chooseAction(String action, ChatMessage message) {
     if (sending || loading) return;
+    if (action == 'reaction') {unawaited(chooseReaction(message)); return;}
+    if (action == 'pin') {unawaited(togglePin(message)); return;}
     if (action == 'reply') {
       setState(() {reply = message; editing = null;});
     } else if (action == 'edit') {
@@ -322,6 +384,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.conversation.name), actions: [
+      IconButton(onPressed: sending ? null : showPins, tooltip: 'الرسائل المثبتة', icon: const Icon(Icons.push_pin_outlined)),
       IconButton(onPressed: sending ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttachmentLibrary(service: widget.service, channel: channel))), tooltip: 'المرفقات', icon: const Icon(Icons.attach_file)),
       IconButton(onPressed: loading || sending ? null : () async {await load();}, tooltip: 'تحديث', icon: const Icon(Icons.refresh))
     ]),
@@ -348,6 +411,8 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
                       tooltip: 'خيارات الرسالة', onSelected: (action) => chooseAction(action, m),
                       itemBuilder: (_) => [
                         const PopupMenuItem(value: 'reply', child: Text('رد')),
+                        const PopupMenuItem(value: 'reaction', child: Text('تفاعل')),
+                        PopupMenuItem(value: 'pin', child: Text(m.pinned ? 'إلغاء التثبيت' : 'تثبيت الرسالة')),
                         if (m.canEdit) const PopupMenuItem(value: 'edit', child: Text('تعديل')),
                         if (m.canEdit) const PopupMenuItem(value: 'remove', child: Text('حذف')),
                       ]),
@@ -356,6 +421,14 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
                   style: Theme.of(context).textTheme.labelSmall),
                 SelectableText(m.body.isEmpty && m.attachments == 0 ? 'رسالة بلا محتوى' : m.body),
                 if (m.attachments > 0) Text('مرفقات: ' + m.attachments.toString()),
+                if (m.pinned) const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.push_pin, size: 14), Text(' مثبتة')]),
+                if (m.reactions.isNotEmpty) Wrap(spacing: 4, children: [
+                  for (final reaction in m.reactions)
+                    ActionChip(label: Text(reaction.emoji + ' ' + reaction.count.toString()),
+                      backgroundColor: reaction.mine ? Theme.of(context).colorScheme.secondaryContainer : null,
+                      onPressed: sending || loading || !chatEmojis.contains(reaction.emoji) ? null : () => reactTo(m, reaction.emoji)),
+                ]),
                 Text(m.date, style: Theme.of(context).textTheme.labelSmall),
               ])));
         })),
@@ -545,6 +618,45 @@ class _AttachmentLibraryState extends State<AttachmentLibrary> {
           trailing: IconButton(onPressed: busy || file.size > maxChatFileBytes ? null : () => save(file),
             tooltip: 'تنزيل المرفق', icon: const Icon(Icons.download))),
         if (more && files.isNotEmpty) TextButton(onPressed: busy ? null : () => load(append: true), child: const Text('تحميل المزيد')),
+      ])),
+    ])));
+}
+
+class PinnedMessagesPage extends StatefulWidget {
+  final DiscussService service;
+  final int channel;
+  const PinnedMessagesPage({super.key, required this.service, required this.channel});
+  @override
+  State<PinnedMessagesPage> createState() => _PinnedMessagesPageState();
+}
+class _PinnedMessagesPageState extends State<PinnedMessagesPage> {
+  List<ChatMessage> rows = [];
+  bool busy = false;
+  String? error;
+  @override
+  void initState() {super.initState(); load();}
+  Future<void> load() async {
+    if (busy) return;
+    setState(() {busy = true; error = null;});
+    try {
+      final result = await widget.service.pinnedMessages(widget.channel);
+      if (mounted) setState(() => rows = result);
+    } catch (e) {
+      if (mounted) setState(() {rows = []; error = e is ChatFailure ? e.message : 'تعذر جلب الرسائل المثبتة.';});
+    } finally {if (mounted) setState(() => busy = false);}
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('الرسائل المثبتة'), actions: [
+      IconButton(onPressed: busy ? null : load, tooltip: 'تحديث', icon: const Icon(Icons.refresh))
+    ]),
+    body: SafeArea(child: Column(children: [
+      if (busy) const LinearProgressIndicator(),
+      if (error != null) Text(error!),
+      if (!busy && error == null && rows.isEmpty) const ListTile(title: Text('لا توجد رسائل مثبتة')),
+      Expanded(child: ListView(children: [
+        for (final m in rows) ListTile(leading: const Icon(Icons.push_pin),
+          title: Text(m.author), subtitle: Text(m.body.isEmpty ? 'مرفق أو رسالة بلا نص' : m.body)),
       ])),
     ])));
 }
