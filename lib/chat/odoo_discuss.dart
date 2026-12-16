@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:math';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -87,7 +89,60 @@ List<ChatAttachment> parseAttachments(Object? value) {
   ];
 }
 
+const maxChatFileBytes = 8 * 1024 * 1024;
+
+String safeFileName(String name) {
+  final clean = name.replaceAll(RegExp(r'[/\\\x00-\x1f\x7f"]'), '_').trim();
+  if (clean.isEmpty || clean == '.' || clean == '..') return 'attachment';
+  return clean.length > 150 ? clean.substring(0, 150) : clean;
+}
+
+Future<Uint8List> boundedFile(Stream<List<int>> stream, {int limit = maxChatFileBytes}) async {
+  final builder = BytesBuilder(copy: false);
+  await for (final chunk in stream) {
+    if (builder.length + chunk.length > limit) {
+      throw const ChatFailure('حجم الملف يتجاوز الحد المسموح.');
+    }
+    builder.add(chunk);
+  }
+  return builder.takeBytes();
+}
+
+String csrfFromPage(String page) {
+  final doc = html.parse(page);
+  for (final script in doc.querySelectorAll('script')) {
+    final token = RegExp(r'''csrf_token\s*:\s*["']([A-Za-z0-9_+=:/.-]+)["']''').firstMatch(script.text)?.group(1);
+    if (token != null) return token;
+  }
+  throw const ChatFailure('تعذر الحصول على رمز حماية رفع الملفات من أودو.');
+}
+
+class PendingAttachment {
+  final int id;
+  final String token;
+  const PendingAttachment(this.id, this.token);
+}
+
+PendingAttachment parsePendingAttachment(Object? result) {
+  if (result is Map && result['error'] == null && result['data'] is Map) {
+    final data = result['data'] as Map;
+    final store = data['store_data'];
+    final id = data['attachment_id'];
+    if (id is int && id > 0 && store is Map && store['ir.attachment'] is List) {
+      for (final row in store['ir.attachment'] as List) {
+        if (row is Map && row['id'] == id && row['ownership_token'] is String &&
+            (row['ownership_token'] as String).isNotEmpty) {
+          return PendingAttachment(id, row['ownership_token'] as String);
+        }
+      }
+    }
+  }
+  throw const ChatFailure('لم يؤكد أودو رفع الملف. لم تُرسل رسالة.');
+}
+
 abstract class DiscussService {
+  Future<void> sendFile(int channel, String name, Uint8List bytes, {String caption = '', int? replyTo});
+  Future<Uint8List> downloadFile(int channel, ChatAttachment file);
   Future<List<ChatAttachment>> attachments(int channel, {int? before});
   Future<void> edit(int channel, int message, String text);
   Future<void> remove(int channel, int message);
@@ -108,6 +163,100 @@ class OdooDiscuss implements DiscussService {
   int? _uid, _partner;
   int _requestId = 0;
   OdooDiscuss(String url) : origin = validatedOrigin(url);
+
+  Future<HttpClientRequest> _fileRequest(String method, String path) async {
+    if (_session == null || _uid == null) throw const ChatFailure('سجل الدخول أولاً.');
+    final req = await _http.openUrl(method, origin.resolve(path));
+    req.followRedirects = false;
+    req.cookies.add(Cookie('session_id', _session!));
+    return req;
+  }
+
+  Future<Uint8List> _fileResponse(HttpClientResponse response, int limit) async {
+    if (response.statusCode != 200) {
+      await response.drain<void>();
+      throw const ChatFailure('رفض أودو طلب الملف أو انتهت الجلسة.');
+    }
+    for (final cookie in response.cookies) {
+      if (cookie.name == 'session_id') _session = cookie.value.isEmpty ? null : cookie.value;
+    }
+    if (response.contentLength > limit) {
+      final subscription = response.listen((_) {});
+      await subscription.cancel();
+      throw const ChatFailure('حجم استجابة الخادم يتجاوز الحد المسموح.');
+    }
+    return boundedFile(response, limit: limit);
+  }
+
+  Future<PendingAttachment> _upload(int channel, String name, Uint8List bytes) async {
+    final page = await _fileRequest('GET', '/odoo');
+    final csrf = csrfFromPage(utf8.decode(await _fileResponse(await page.close(), 2 * 1024 * 1024)));
+    final req = await _fileRequest('POST', '/mail/attachment/upload');
+    final boundary = 'matjari' + List.generate(24, (_) => Random.secure().nextInt(16).toRadixString(16)).join();
+    req.headers.set(HttpHeaders.contentTypeHeader, 'multipart/form-data; boundary=$boundary');
+    final parts = BytesBuilder(copy: false);
+    void field(String key, String value) {
+      parts.add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="$key"\r\n\r\n$value\r\n'));
+    }
+    field('csrf_token', csrf);
+    field('thread_model', 'discuss.channel');
+    field('thread_id', channel.toString());
+    field('is_pending', 'true');
+    parts.add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="ufile"; filename="' + safeFileName(name) + '"\r\nContent-Type: application/octet-stream\r\n\r\n'));
+    parts.add(bytes);
+    parts.add(utf8.encode('\r\n--$boundary--\r\n'));
+    final payload = parts.takeBytes();
+    req.contentLength = payload.length;
+    req.add(payload);
+    final response = await req.close();
+    return parsePendingAttachment(jsonDecode(utf8.decode(await _fileResponse(response, 1024 * 1024))));
+  }
+
+  @override
+  Future<void> sendFile(int channel, String name, Uint8List bytes, {String caption = '', int? replyTo}) async {
+    if (bytes.isEmpty || bytes.length > maxChatFileBytes || caption.length > 10000) {
+      throw const ChatFailure('اختر ملفاً حتى 8 ميجابايت ونصاً صالحاً.');
+    }
+    await _checkMember(channel);
+    if (replyTo != null) await _checkMessage(channel, replyTo);
+    final pending = await _upload(channel, name, bytes).timeout(const Duration(seconds: 60));
+    // Never retry posting or delete a pending attachment after an ambiguous result.
+    await _checkMember(channel);
+    final escaped = const HtmlEscape().convert(caption.trim()).replaceAll('\n', '<br>');
+    final result = await _rpc('/mail/message/post', {
+      'thread_model': 'discuss.channel', 'thread_id': channel,
+      'post_data': {
+        'body': escaped.isEmpty ? '' : '<p>$escaped</p>',
+        'message_type': 'comment', 'subtype_xmlid': 'mail.mt_comment',
+        'attachment_ids': [pending.id], 'attachment_tokens': [pending.token],
+        if (replyTo != null) 'parent_id': replyTo,
+      }
+    });
+    if (result is! Map || result['message_id'] is! int) {
+      throw const ChatFailure('لم يصل تأكيد إرسال الملف. راجع المحادثة قبل إعادة الإرسال.');
+    }
+  }
+
+  @override
+  Future<Uint8List> downloadFile(int channel, ChatAttachment file) async {
+    await _checkMember(channel);
+    final rows = await _read('ir.attachment', [
+      ['id', '=', file.id], ['res_model', '=', 'discuss.channel'], ['res_id', '=', channel],
+      ['type', '=', 'binary'],
+    ], ['file_size', 'mimetype'], limit: 1);
+    if (rows.length != 1 || rows.single['file_size'] is! int ||
+        (rows.single['file_size'] as int) > maxChatFileBytes) {
+      throw const ChatFailure('الملف غير متاح أو يتجاوز 8 ميجابايت.');
+    }
+    final req = await _fileRequest('GET', '/web/content/' + file.id.toString() + '?download=true');
+    final response = await req.close().timeout(const Duration(seconds: 30));
+    final bytes = await _fileResponse(response, maxChatFileBytes).timeout(const Duration(seconds: 60));
+    if (bytes.length != rows.single['file_size']) {
+      throw const ChatFailure('لم يكتمل تنزيل الملف.');
+    }
+    await _checkMember(channel);
+    return bytes;
+  }
 
   Future<dynamic> _rpc(String path, Map<String, dynamic> params) async {
     try {
