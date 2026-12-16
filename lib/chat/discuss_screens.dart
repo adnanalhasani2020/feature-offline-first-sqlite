@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 
@@ -164,6 +166,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   String? error;
   Timer? timer;
   ChatMessage? reply, editing;
+  bool fileUncertain = false;
   int get channel => widget.conversation.id;
   @override
   void initState() {
@@ -216,6 +219,43 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
     } finally {if (mounted) setState(() => sending = false);}
     if (mounted) load();
   }
+  Future<void> chooseFile() async {
+    if (sending || loading || editing != null || fileUncertain) return;
+    setState(() {sending = true; error = null;});
+    bool attempted = false;
+    try {
+      final picked = await FilePicker.platform.pickFiles(allowMultiple: false, withData: false);
+      if (!mounted || picked == null) return;
+      final file = picked.files.single;
+      if (file.size <= 0 || file.size > maxChatFileBytes || file.path == null) {
+        throw const ChatFailure('اختر ملفاً صالحاً لا يتجاوز 8 ميجابايت.');
+      }
+      final approved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        title: const Text('إرسال المرفق'),
+        content: Text(file.name + '\n' + (file.size / 1024).toStringAsFixed(1) + ' KB'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('إرسال الملف')),
+        ]));
+      if (!mounted || approved != true) return;
+      final bytes = await boundedFile(File(file.path!).openRead());
+      if (!mounted) return;
+      attempted = true;
+      await widget.service.sendFile(channel, file.name, bytes, caption: composer.text, replyTo: reply?.id);
+      if (mounted) {
+        composer.clear();
+        setState(() => reply = null);
+      }
+    } catch (e) {
+      if (mounted) setState(() {
+        error = (e is ChatFailure ? e.message : 'تعذر إتمام إرسال الملف.') +
+          (attempted ? ' تحقق من المحادثة قبل إعادة الإرسال.' : '');
+        fileUncertain = attempted;
+      });
+      return;
+    } finally {if (mounted) setState(() => sending = false);}
+    if (mounted) load();
+  }
   void chooseAction(String action, ChatMessage message) {
     if (sending || loading) return;
     if (action == 'reply') {
@@ -254,7 +294,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.conversation.name), actions: [
       IconButton(onPressed: sending ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttachmentLibrary(service: widget.service, channel: channel))), tooltip: 'المرفقات', icon: const Icon(Icons.attach_file)),
-      IconButton(onPressed: loading || sending ? null : () => load(), tooltip: 'تحديث', icon: const Icon(Icons.refresh))
+      IconButton(onPressed: loading || sending ? null : () async {await load();}, tooltip: 'تحديث', icon: const Icon(Icons.refresh))
     ]),
     body: SafeArea(child: Column(children: [
       if (loading) const LinearProgressIndicator(),
@@ -299,7 +339,24 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
             if (editing != null) composer.clear();
             setState(() {reply = null; editing = null;});
           }, icon: const Icon(Icons.close))),
+      if (fileUncertain) ListTile(
+        title: const Text('لم يتأكد إرسال المرفق.'),
+        subtitle: const Text('راجع الرسائل أولاً لتجنب التكرار.'),
+        trailing: TextButton(onPressed: sending || loading ? null : () async {
+          await load();
+          if (!mounted || error != null) return;
+          final ok = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+            title: const Text('هل تحققت من الرسائل؟'),
+            content: const Text('فعّل إرسال الملفات مجدداً فقط بعد التأكد من عدم وصول المرفق السابق.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+              TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('تم التحقق')),
+            ]));
+          if (mounted && ok == true) setState(() => fileUncertain = false);
+        }, child: const Text('تحقق'))),
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
+        IconButton(onPressed: sending || loading || editing != null || fileUncertain ? null : chooseFile,
+          tooltip: 'إرفاق ملف', icon: const Icon(Icons.attach_file)),
         Expanded(child: TextField(controller: composer, enabled: !sending, minLines: 1, maxLines: 4,
           maxLength: 10000, decoration: const InputDecoration(hintText: 'اكتب رسالة…', counterText: '', border: OutlineInputBorder()))),
         IconButton.filled(onPressed: sending || loading ? null : send, tooltip: editing == null ? 'إرسال' : 'حفظ التعديل', icon: Icon(editing == null ? Icons.send : Icons.check)),
@@ -420,6 +477,21 @@ class _AttachmentLibraryState extends State<AttachmentLibrary> {
       if (mounted) setState(() {files = []; more = false; error = e is ChatFailure ? e.message : 'تعذر تحميل المرفقات.';});
     } finally {if (mounted) setState(() => busy = false);}
   }
+  Future<void> save(ChatAttachment file) async {
+    if (busy) return;
+    setState(() {busy = true; error = null;});
+    try {
+      final bytes = await widget.service.downloadFile(widget.channel, file);
+      if (!mounted) return;
+      final saved = await FilePicker.platform.saveFile(
+        dialogTitle: 'حفظ المرفق', fileName: safeFileName(file.name), bytes: bytes);
+      if (saved != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم حفظ الملف')));
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر حفظ المرفق.');
+    } finally {if (mounted) setState(() => busy = false);}
+  }
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('مرفقات المحادثة'), actions: [
@@ -427,14 +499,16 @@ class _AttachmentLibraryState extends State<AttachmentLibrary> {
     ]),
     body: SafeArea(child: Column(children: [
       if (busy) const LinearProgressIndicator(),
-      const Padding(padding: EdgeInsets.all(12), child: Text('عرض معلومات الملفات فقط؛ فتح الملفات وإرسالها في مرحلة لاحقة.')),
+      const Padding(padding: EdgeInsets.all(12), child: Text('يمكن تنزيل الملفات المصرح بها حتى 8 ميجابايت.')),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       Expanded(child: ListView(children: [
         if (files.isEmpty && !busy && error == null) const ListTile(title: Text('لا توجد مرفقات')),
         for (final file in files) ListTile(
           leading: Icon(file.mime.startsWith('image/') ? Icons.image_outlined : Icons.insert_drive_file_outlined),
           title: Text(file.name),
-          subtitle: Text(file.mime + ' — ' + (file.size / 1024).toStringAsFixed(1) + ' KB')),
+          subtitle: Text(file.mime + ' — ' + (file.size / 1024).toStringAsFixed(1) + ' KB'),
+          trailing: IconButton(onPressed: busy || file.size > maxChatFileBytes ? null : () => save(file),
+            tooltip: 'تنزيل المرفق', icon: const Icon(Icons.download))),
         if (more && files.isNotEmpty) TextButton(onPressed: busy ? null : () => load(append: true), child: const Text('تحميل المزيد')),
       ])),
     ])));
