@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
+import 'trade_card.dart';
 
 class MerchantChatDirectory extends StatefulWidget {
   final MerchantChatService service;
@@ -79,6 +80,7 @@ class MerchantAccountThread extends StatefulWidget {
   State<MerchantAccountThread> createState() => _MerchantAccountThreadState();
 }
 class _MerchantAccountThreadState extends State<MerchantAccountThread> with WidgetsBindingObserver {
+  bool showCard = false;
   final composer = TextEditingController();
   List<ChatMessage> rows = [];
   bool loading = false, sending = false, allowed = false, more = true, foreground = true;
@@ -90,13 +92,13 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
     WidgetsBinding.instance.addObserver(this);
     load();
     timer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true && rows.length <= 50) load();
+      if (!showCard && foreground && mounted && ModalRoute.of(context)?.isCurrent == true && rows.length <= 50) load();
     });
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (!foreground && mounted) setState(() {allowed = false; rows = [];});
+    if (!foreground && mounted) setState(() {allowed = false; showCard = false; rows = [];});
     if (foreground && mounted) load();
   }
   Future<void> load({bool older = false}) async {
@@ -110,7 +112,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
         allowed = true; more = result.length == 50;
       });
     } catch (e) {
-      if (mounted) setState(() {rows = []; allowed = false; error = e is ChatFailure ? e.message : 'المحادثة غير متاحة.';});
+      if (mounted) setState(() {rows = []; allowed = false; showCard = false; error = e is ChatFailure ? e.message : 'المحادثة غير متاحة.';});
     } finally {if (mounted) setState(() => loading = false);}
   }
   Future<void> send() async {
@@ -134,12 +136,29 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.account.name), actions: [
-      IconButton(onPressed: loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
+      IconButton(onPressed: showCard || loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
     ]),
     body: SafeArea(child: Column(children: [
       Padding(padding: const EdgeInsets.all(8), child: Text(widget.familyMode ? 'محادثة أسرية خاصة' : 'محادثة خاصة بالحساب التجاري')),
       if (loading || sending) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (showCard && allowed && !widget.familyMode)
+        Expanded(child: TradeCard(
+          merchant: widget.company != null,
+          onCancel: () => setState(() => showCard = false),
+          onInsert: (line) {
+            final text = composer.text.isEmpty ? line : '${composer.text}\n$line';
+            if (text.length > 4000) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('اختصر الرسالة قبل إضافة البطاقة.')));
+              return;
+            }
+            composer.value = TextEditingValue(text: text,
+              selection: TextSelection.collapsed(offset: text.length));
+            setState(() => showCard = false);
+          },
+        ))
+      else
       Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12), itemCount: rows.length + 1,
         itemBuilder: (_, index) {
           if (index == rows.length) return more && rows.isNotEmpty
@@ -157,7 +176,19 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
               ])));
         })),
       if (retryKey != null) const Text('حُفظ مفتاح المحاولة لهذه الرسالة حتى تأكيدها.'),
+      if (!showCard)
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
+        if (!widget.familyMode)
+          IconButton(
+            tooltip: widget.company == null ? 'استفسار عن صنف' : 'رد عن صنف',
+            icon: const Icon(Icons.add_box_outlined),
+            onPressed: allowed && !loading && !sending && retryKey == null
+                ? () {
+                    FocusScope.of(context).unfocus();
+                    setState(() => showCard = true);
+                  }
+                : null,
+          ),
         Expanded(child: TextField(controller: composer, enabled: allowed && !sending && retryKey == null,
           maxLength: 4000, minLines: 1, maxLines: 3,
           decoration: const InputDecoration(hintText: 'اكتب رسالة…', counterText: '', border: OutlineInputBorder()))),
