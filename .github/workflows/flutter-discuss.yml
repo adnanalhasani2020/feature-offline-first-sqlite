@@ -20,5 +20,5 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter analyze lib test/discuss_test.dart
-      - run: flutter test test/discuss_test.dart
+      - run: flutter analyze --no-fatal-infos lib test
+      - run: flutter test
