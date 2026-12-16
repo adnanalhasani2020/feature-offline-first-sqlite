@@ -163,6 +163,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   bool loading = false, sending = false, more = true, active = true;
   String? error;
   Timer? timer;
+  ChatMessage? reply, editing;
   int get channel => widget.conversation.id;
   @override
   void initState() {
@@ -199,10 +200,50 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
     final draft = composer.text;
     setState(() {sending = true; error = null;});
     try {
-      await widget.service.send(channel, draft);
-      if (mounted && composer.text == draft) composer.clear();
+      final target = editing;
+      if (target != null) {
+        await widget.service.edit(channel, target.id, draft);
+      } else {
+        await widget.service.send(channel, draft, replyTo: reply?.id);
+      }
+      if (mounted && composer.text == draft) {
+        composer.clear();
+        setState(() {reply = null; editing = null;});
+      }
     } catch (e) {
       if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر تأكيد الإرسال. حدّث المحادثة قبل إعادة المحاولة.');
+      return;
+    } finally {if (mounted) setState(() => sending = false);}
+    if (mounted) load();
+  }
+  void chooseAction(String action, ChatMessage message) {
+    if (sending || loading) return;
+    if (action == 'reply') {
+      setState(() {reply = message; editing = null;});
+    } else if (action == 'edit') {
+      setState(() {editing = message; reply = null; composer.text = message.body;});
+    } else if (action == 'remove') {
+      removeMessage(message);
+    }
+  }
+  Future<void> removeMessage(ChatMessage message) async {
+    final accepted = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('حذف نص الرسالة؟'),
+      content: const Text('سيزال محتوى رسالتك من المحادثة. لا يمكن استعادته من هذه الشاشة.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حذف')),
+      ]));
+    if (!mounted || accepted != true || sending || loading) return;
+    setState(() {sending = true; error = null;});
+    try {
+      await widget.service.remove(channel, message.id);
+      if (mounted && editing?.id == message.id) {
+        composer.clear();
+        setState(() => editing = null);
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر تأكيد الحذف.');
       return;
     } finally {if (mounted) setState(() => sending = false);}
     if (mounted) load();
@@ -212,6 +253,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.conversation.name), actions: [
+      IconButton(onPressed: sending ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttachmentLibrary(service: widget.service, channel: channel))), tooltip: 'المرفقات', icon: const Icon(Icons.attach_file)),
       IconButton(onPressed: loading || sending ? null : () => load(), tooltip: 'تحديث', icon: const Icon(Icons.refresh))
     ]),
     body: SafeArea(child: Column(children: [
@@ -230,16 +272,37 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
                 color: m.mine ? Theme.of(context).colorScheme.primaryContainer : Theme.of(context).colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(14)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(m.author.isEmpty ? 'رسالة' : m.author, style: Theme.of(context).textTheme.labelMedium),
-                SelectableText(m.body),
-                if (m.attachments > 0) Text('مرفقات: ' + m.attachments.toString() + ' (العرض لاحقاً)'),
+                Row(mainAxisSize: MainAxisSize.min, children: [
+                  Flexible(child: Text(m.author.isEmpty ? 'رسالة' : m.author, style: Theme.of(context).textTheme.labelMedium)),
+                  if (m.type == 'comment' && (m.body.isNotEmpty || m.attachments > 0))
+                    PopupMenuButton<String>(enabled: !sending && !loading,
+                      tooltip: 'خيارات الرسالة', onSelected: (action) => chooseAction(action, m),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(value: 'reply', child: Text('رد')),
+                        if (m.canEdit) const PopupMenuItem(value: 'edit', child: Text('تعديل')),
+                        if (m.canEdit) const PopupMenuItem(value: 'remove', child: Text('حذف')),
+                      ]),
+                ]),
+                if (m.parentId != null) Text('رد على رسالة #' + m.parentId.toString(),
+                  style: Theme.of(context).textTheme.labelSmall),
+                SelectableText(m.body.isEmpty && m.attachments == 0 ? 'رسالة بلا محتوى' : m.body),
+                if (m.attachments > 0) Text('مرفقات: ' + m.attachments.toString()),
                 Text(m.date, style: Theme.of(context).textTheme.labelSmall),
               ])));
         })),
+      if (reply != null || editing != null)
+        ListTile(dense: true,
+          leading: Icon(editing != null ? Icons.edit : Icons.reply),
+          title: Text(editing != null ? 'تعديل رسالتك' : 'رد على ' + (reply?.author ?? '')),
+          subtitle: Text((editing ?? reply)!.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: IconButton(tooltip: 'إلغاء', onPressed: sending ? null : () {
+            if (editing != null) composer.clear();
+            setState(() {reply = null; editing = null;});
+          }, icon: const Icon(Icons.close))),
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
-        Expanded(child: TextField(controller: composer, minLines: 1, maxLines: 4,
+        Expanded(child: TextField(controller: composer, enabled: !sending, minLines: 1, maxLines: 4,
           maxLength: 10000, decoration: const InputDecoration(hintText: 'اكتب رسالة…', counterText: '', border: OutlineInputBorder()))),
-        IconButton.filled(onPressed: sending || loading ? null : send, tooltip: 'إرسال', icon: const Icon(Icons.send)),
+        IconButton.filled(onPressed: sending || loading ? null : send, tooltip: editing == null ? 'إرسال' : 'حفظ التعديل', icon: Icon(editing == null ? Icons.send : Icons.check)),
       ])),
     ])));
 }
@@ -328,4 +391,51 @@ class _NewConversationState extends State<NewConversation> {
         onPressed: creating || uncertain || selected.isEmpty || (group && name.text.trim().isEmpty) ? null : create,
         child: Text(group ? 'إنشاء المجموعة' : 'فتح المحادثة'))),
     ]))));
+}
+
+class AttachmentLibrary extends StatefulWidget {
+  final DiscussService service;
+  final int channel;
+  const AttachmentLibrary({super.key, required this.service, required this.channel});
+  @override
+  State<AttachmentLibrary> createState() => _AttachmentLibraryState();
+}
+class _AttachmentLibraryState extends State<AttachmentLibrary> {
+  List<ChatAttachment> files = [];
+  bool busy = false, more = true;
+  String? error;
+  @override
+  void initState() {super.initState(); load();}
+  Future<void> load({bool append = false}) async {
+    if (busy) return;
+    setState(() {busy = true; error = null;});
+    try {
+      final result = await widget.service.attachments(widget.channel,
+        before: append && files.isNotEmpty ? files.last.id : null);
+      if (mounted) setState(() {
+        files = append ? [...files, ...result.where((f) => !files.any((old) => old.id == f.id))] : result;
+        more = result.length == 30;
+      });
+    } catch (e) {
+      if (mounted) setState(() {files = []; more = false; error = e is ChatFailure ? e.message : 'تعذر تحميل المرفقات.';});
+    } finally {if (mounted) setState(() => busy = false);}
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('مرفقات المحادثة'), actions: [
+      IconButton(onPressed: busy ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
+    ]),
+    body: SafeArea(child: Column(children: [
+      if (busy) const LinearProgressIndicator(),
+      const Padding(padding: EdgeInsets.all(12), child: Text('عرض معلومات الملفات فقط؛ فتح الملفات وإرسالها في مرحلة لاحقة.')),
+      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      Expanded(child: ListView(children: [
+        if (files.isEmpty && !busy && error == null) const ListTile(title: Text('لا توجد مرفقات')),
+        for (final file in files) ListTile(
+          leading: Icon(file.mime.startsWith('image/') ? Icons.image_outlined : Icons.insert_drive_file_outlined),
+          title: Text(file.name),
+          subtitle: Text(file.mime + ' — ' + (file.size / 1024).toStringAsFixed(1) + ' KB')),
+        if (more && files.isNotEmpty) TextButton(onPressed: busy ? null : () => load(append: true), child: const Text('تحميل المزيد')),
+      ])),
+    ])));
 }
