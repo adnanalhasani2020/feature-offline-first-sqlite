@@ -5,7 +5,8 @@ import 'odoo_discuss.dart';
 
 class MerchantChatDirectory extends StatefulWidget {
   final MerchantChatService service;
-  const MerchantChatDirectory({super.key, required this.service});
+  final bool familyMode;
+  const MerchantChatDirectory({super.key, required this.service, this.familyMode = false});
   @override
   State<MerchantChatDirectory> createState() => _MerchantChatDirectoryState();
 }
@@ -38,26 +39,26 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
   }
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('المحادثات التجارية'), actions: [
+    appBar: AppBar(title: Text(widget.familyMode ? 'محادثات الأسرة' : 'المحادثات التجارية'), actions: [
       IconButton(onPressed: busy ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
     ]),
     body: SafeArea(child: Column(children: [
-      if (company != null) SegmentedButton<bool>(segments: const [
+      if (!widget.familyMode && company != null) SegmentedButton<bool>(segments: const [
         ButtonSegment(value: false, label: Text('تجار حساباتي')),
         ButtonSegment(value: true, label: Text('عملاء مؤسستي')),
       ], selected: {merchant}, onSelectionChanged: busy ? null : (value) {
         setState(() {merchant = value.single; rows = []; next = null;});
         load();
       }),
-      const Padding(padding: EdgeInsets.all(12), child: Text('المحادثات متاحة للحسابات التجارية النشطة والمعتمدة فقط.')),
+      Padding(padding: const EdgeInsets.all(12), child: Text(widget.familyMode ? 'المحادثة الخاصة بين رب الأسرة والعضو المعتمد.' : 'المحادثات متاحة للحسابات التجارية النشطة والمعتمدة فقط.')),
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       Expanded(child: ListView(children: [
-        if (!busy && error == null && rows.isEmpty) const ListTile(title: Text('لا توجد حسابات نشطة')),
-        for (final account in rows) ListTile(leading: Icon(merchant ? Icons.person : Icons.storefront),
-          title: Text(account.name), subtitle: const Text('حساب معتمد'),
+        if (!busy && error == null && rows.isEmpty) ListTile(title: Text(widget.familyMode ? 'لا توجد عضويات أسرية نشطة' : 'لا توجد حسابات نشطة')),
+        for (final account in rows) ListTile(leading: Icon(widget.familyMode || merchant ? Icons.person : Icons.storefront),
+          title: Text(account.name), subtitle: Text(widget.familyMode ? 'عضوية معتمدة' : 'حساب معتمد'),
           onTap: busy ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
-            MerchantAccountThread(service: widget.service, account: account, company: merchant ? company : null)))),
+            MerchantAccountThread(service: widget.service, account: account, company: merchant ? company : null, familyMode: widget.familyMode)))),
         if (next != null) TextButton(onPressed: busy ? null : () => load(append: true), child: const Text('تحميل المزيد'))
       ])),
     ])));
@@ -72,7 +73,8 @@ class MerchantAccountThread extends StatefulWidget {
   final MerchantChatService service;
   final MerchantChatAccount account;
   final int? company;
-  const MerchantAccountThread({super.key, required this.service, required this.account, this.company});
+  final bool familyMode;
+  const MerchantAccountThread({super.key, required this.service, required this.account, this.company, this.familyMode = false});
   @override
   State<MerchantAccountThread> createState() => _MerchantAccountThreadState();
 }
@@ -135,7 +137,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
       IconButton(onPressed: loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
     ]),
     body: SafeArea(child: Column(children: [
-      const Padding(padding: EdgeInsets.all(8), child: Text('محادثة خاصة بالحساب التجاري')),
+      Padding(padding: const EdgeInsets.all(8), child: Text(widget.familyMode ? 'محادثة أسرية خاصة' : 'محادثة خاصة بالحساب التجاري')),
       if (loading || sending) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12), itemCount: rows.length + 1,
