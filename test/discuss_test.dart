@@ -103,6 +103,15 @@ class FakeMerchantChat implements MerchantChatService {
 }
 
 void main() {
+  testWidgets('family mode reuses scoped directory without merchant switch', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: MerchantChatDirectory(
+      service: FakeMerchantChat(), familyMode: true)));
+    await tester.pumpAndSettle();
+    expect(find.text('محادثات الأسرة'), findsOneWidget);
+    expect(find.text('عضوية معتمدة'), findsOneWidget);
+    expect(find.text('عملاء مؤسستي'), findsNothing);
+  });
+
   test('merchant retry keys have 128 bits of random input', () {
     final first = merchantRequestKey();
     expect(RegExp(r'^[a-f0-9]{32}$').hasMatch(first), isTrue);
