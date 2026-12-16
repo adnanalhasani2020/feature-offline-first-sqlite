@@ -97,4 +97,18 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'طلب سكر');
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('social conversation is readable but cannot send before provider integration', (tester) async {
+    final service = RecoveryService();
+    const social = Conversation(7, 'واتساب التاجر', 'om_social', 0);
+    await tester.pumpWidget(MaterialApp(home: ChatThread(service: service, conversation: social)));
+    await tester.pumpAndSettle();
+    expect(find.text('رسالة سابقة'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byTooltip('إرسال'), findsNothing);
+    expect(find.byTooltip('تسجيل صوتي'), findsNothing);
+    expect(find.textContaining('عرض محادثات التواصل فقط'), findsOneWidget);
+    expect(service.sendCalls, 0);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
 }
