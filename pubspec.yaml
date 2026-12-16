@@ -6,6 +6,7 @@ environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:
   html: ^0.15.6
+  file_picker: ^8.3.7
   flutter:
     sdk: flutter
   flutter_localizations:
