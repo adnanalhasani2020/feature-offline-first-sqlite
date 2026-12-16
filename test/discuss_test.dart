@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matjari_merchant/chat/discuss_screens.dart';
+import 'package:matjari_merchant/chat/chat_media.dart';
 import 'package:matjari_merchant/main.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 
@@ -45,6 +46,26 @@ class FakeDiscuss implements DiscussService {
 }
 
 void main() {
+  test('media preview allows supported raster images and audio only', () {
+    expect(canPreviewImage('image/png'), isTrue);
+    expect(canPreviewImage('image/svg+xml'), isFalse);
+    expect(canPreviewImage('text/html'), isFalse);
+    expect(canPlayAudio('audio/mp4'), isTrue);
+    expect(canPlayAudio('application/pdf'), isFalse);
+  });
+  testWidgets('voice recorder requires an explicit start', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: VoiceRecorderPage()));
+    expect(find.text('بدء التسجيل'), findsOneWidget);
+    expect(find.text('استخدام التسجيل'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('voice composer is offered in a conversation', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: ChatThread(service: FakeDiscuss(),
+      conversation: const Conversation(12, 'أحمد', 'chat', 0))));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('تسجيل صوتي'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   test('file limits and filename sanitation', () async {
     expect(safeFileName('../a"\r\n.pdf'), '.._a___.pdf');
     expect(safeFileName('..'), 'attachment');
