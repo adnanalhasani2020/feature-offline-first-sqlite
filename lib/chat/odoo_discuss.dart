@@ -169,7 +169,40 @@ PendingAttachment parsePendingAttachment(Object? result) {
   throw const ChatFailure('لم يؤكد أودو رفع الملف. لم تُرسل رسالة.');
 }
 
+class GroupMember {
+  final int id, partnerId;
+  final String name, role, presence;
+  const GroupMember(this.id, this.partnerId, this.name, this.role, this.presence);
+}
+
+List<GroupMember> parseGroupMembers(Object? data, int channel) {
+  if (data is! Map) throw const ChatFailure('تعذر قراءة أعضاء المحادثة.');
+  final rows = data['discuss.channel.member'];
+  if (rows is! List) return [];
+  final partners = <int, Map>{};
+  final users = <int, Map>{};
+  for (final row in data['res.partner'] is List ? data['res.partner'] as List : []) {
+    if (row is Map && row['id'] is int) partners[row['id'] as int] = row;
+  }
+  for (final row in data['res.users'] is List ? data['res.users'] as List : []) {
+    if (row is Map && row['id'] is int) users[row['id'] as int] = row;
+  }
+  return [
+    for (final row in rows)
+      if (row is Map && row['id'] is int && row['channel_id'] == channel)
+        GroupMember(row['id'] as int, row['partner_id'] is int ? row['partner_id'] as int : 0,
+          partners[row['partner_id']]?['name']?.toString() ?? 'عضو',
+          row['channel_role'] is String ? row['channel_role'] as String : '',
+          users[partners[row['partner_id']]?['main_user_id']]?['im_status']?.toString() ?? '')
+  ];
+}
+
 abstract class DiscussService {
+  Future<List<GroupMember>> groupMembers(int channel, {String? search, List<int> known = const []});
+  Future<void> addGroupMember(int channel, ChatContact contact);
+  Future<void> removeGroupMember(int channel, int member);
+  Future<void> changeGroupRole(int channel, int member, bool admin);
+  Future<void> renameGroup(int channel, String name);
   Stream<BusEvent> get busEvents;
   Stream<bool> get busStatus;
   bool get busConnected;
@@ -424,6 +457,104 @@ class OdooDiscuss implements DiscussService {
       ['share', '=', false], ['active', '=', true], ['company_id', '=', company],
       ['id', '!=', _uid], ...extra
     ], ['name', 'partner_id'], limit: 30, order: 'name asc, id asc');
+
+  @override
+  Future<List<GroupMember>> groupMembers(int channel, {String? search, List<int> known = const []}) async {
+    await _checkMember(channel);
+    final data = await _rpc('/mail/store', {
+      'fetch_params': [['/discuss/channel/members', {
+        'channel_id': channel, if (search != null && search.isNotEmpty) 'search_term': search,
+        if (known.isNotEmpty) 'known_member_ids': known,
+      }]], 'context': {'uid': _uid}
+    });
+    return parseGroupMembers(data, channel);
+  }
+
+  Future<GroupMember> _groupActor(int channel, {bool ownerOnly = false}) async {
+    await _checkMember(channel);
+    final channels = await _read('discuss.channel', [['id', '=', channel]], ['channel_type'], limit: 1);
+    if (channels.length != 1 || channels.single['channel_type'] != 'group') {
+      throw const ChatFailure('الإدارة متاحة للمجموعات فقط.');
+    }
+    final own = await _members(channel: channel);
+    if (own.length != 1) throw const ChatFailure('لا توجد عضوية صالحة.');
+    final actorId = own.single['id'];
+    final actor = await _lookupGroupMember(channel, actorId as int);
+    if (actor.partnerId != _partner || (actor.role != 'owner' && (ownerOnly || actor.role != 'admin'))) {
+      throw const ChatFailure('لا تملك صلاحية إدارة المجموعة.');
+    }
+    return actor;
+  }
+
+  Future<GroupMember> _lookupGroupMember(int channel, int id) async {
+    // Verify the target in the channel; roles come from the native Store.
+    final rows = await _read('discuss.channel.member',
+      [['id', '=', id], ['channel_id', '=', channel]], ['partner_id'], limit: 1);
+    if (rows.length != 1) throw const ChatFailure('العضو غير موجود في المجموعة.');
+    final partner = _relationId(rows.single['partner_id']);
+    final name = _relationName(rows.single['partner_id']);
+    if (partner == null || name.isEmpty) throw const ChatFailure('إدارة الضيوف غير متاحة حالياً.');
+    final members = await groupMembers(channel, search: name);
+    for (final member in members) {
+      if (member.id == id && member.partnerId == partner) return member;
+    }
+    throw const ChatFailure('تعذر التحقق من دور العضو.');
+  }
+
+  @override
+  Future<void> addGroupMember(int channel, ChatContact contact) async {
+    await _groupActor(channel);
+    final company = await _ownCompany();
+    final verified = await _colleagues(company, [['id', '=', contact.userId]]);
+    if (verified.length != 1 || _relationId(verified.single['partner_id']) != contact.partnerId) {
+      throw const ChatFailure('هذا المستخدم ليس زميلاً مؤهلاً.');
+    }
+    await _rpc('/mail/store', {'fetch_params': [['/discuss/channel/add_members', {
+      'channel_id': channel, 'user_ids': [contact.userId]
+    }]], 'context': {'uid': _uid}});
+    final rows = await _read('discuss.channel.member', [
+      ['channel_id', '=', channel], ['partner_id', '=', contact.partnerId]
+    ], ['id'], limit: 1);
+    if (rows.isEmpty) throw const ChatFailure('لم يتأكد انضمام العضو.');
+  }
+
+  @override
+  Future<void> removeGroupMember(int channel, int member) async {
+    final actor = await _groupActor(channel);
+    final target = await _lookupGroupMember(channel, member);
+    if (target.id == actor.id || target.role == 'owner' || (actor.role != 'owner' && target.role == 'admin')) {
+      throw const ChatFailure('لا يمكن إزالة هذا العضو.');
+    }
+    await _rpc('/discuss/channel/remove_member', {'member_id': member});
+    final rows = await _read('discuss.channel.member',
+      [['id', '=', member], ['channel_id', '=', channel]], ['id'], limit: 1);
+    if (rows.isNotEmpty) throw const ChatFailure('لم يتأكد حذف العضو.');
+  }
+
+  @override
+  Future<void> changeGroupRole(int channel, int member, bool admin) async {
+    final actor = await _groupActor(channel, ownerOnly: true);
+    final target = await _lookupGroupMember(channel, member);
+    if (target.id == actor.id || target.role == 'owner') throw const ChatFailure('لا يمكن تعديل دور المالك.');
+    await _rpc('/discuss/channel/member/set_role', {
+      'member_id': member, 'channel_role': admin ? 'admin' : false,
+    });
+    final updated = await _lookupGroupMember(channel, member);
+    if (updated.role != (admin ? 'admin' : '')) throw const ChatFailure('لم يتأكد تغيير الدور.');
+  }
+
+  @override
+  Future<void> renameGroup(int channel, String name) async {
+    final value = name.trim();
+    if (value.isEmpty || value.length > 100) throw const ChatFailure('أدخل اسم مجموعة صالحاً.');
+    await _groupActor(channel);
+    await _rpc('/web/dataset/call_kw', {
+      'model': 'discuss.channel', 'method': 'channel_rename',
+      'args': [[channel], value], 'kwargs': {},
+    });
+    final rows = await _read('discuss.channel', [['id', '=', channel]], ['name'], limit: 1);
+    if (rows.length != 1 || rows.single['name'] != value) throw const ChatFailure('لم يتأكد تغيير الاسم.');
+  }
 
   @override
   Future<List<ChatContact>> findContacts(String query) async {
