@@ -6,6 +6,7 @@ import 'odoo_discuss.dart';
 import 'odoo_bus.dart';
 import 'chat_media.dart';
 import 'conversation_info.dart';
+import 'merchant_chat.dart';
 
 class DiscussLogin extends StatefulWidget {
   const DiscussLogin({super.key});
@@ -206,6 +207,10 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
               }),
             if (more && rows.isNotEmpty) TextButton(onPressed: busy ? null : () => refresh(append: true), child: const Text('تحميل المزيد')),
           ]))),
+        if (widget.service is MerchantChatService) Padding(padding: const EdgeInsets.all(8), child: OutlinedButton.icon(
+          onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
+            MerchantChatDirectory(service: widget.service as MerchantChatService))),
+          icon: const Icon(Icons.storefront), label: const Text('محادثات العملاء والتجار'))),
         const Padding(padding: EdgeInsets.all(10), child: Text('الذكاء الاصطناعي وواتساب: الربط في مرحلة لاحقة.', textAlign: TextAlign.center)),
       ])));
   }
