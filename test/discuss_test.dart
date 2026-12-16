@@ -6,6 +6,7 @@ import 'package:matjari_merchant/chat/discuss_screens.dart';
 import 'package:matjari_merchant/chat/chat_media.dart';
 import 'package:matjari_merchant/chat/conversation_info.dart';
 import 'package:matjari_merchant/chat/merchant_chat.dart';
+import 'package:matjari_merchant/chat/assistant_chat.dart';
 import 'package:matjari_merchant/main.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 
@@ -102,7 +103,55 @@ class FakeMerchantChat implements MerchantChatService {
   }
 }
 
+class FakeAssistant implements AssistantService {
+  String? question, selectedMerchant;
+  int? selectedAccount;
+  @override
+  Future<AssistantReply> askAssistant(String value) async {
+    question = value;
+    return const AssistantReply('choose_account', 'اختر الحساب المقصود.',
+      merchant: 'بقالة النور', choices: [
+        AssistantChoice(1, 'بقالة النور', 'active'),
+        AssistantChoice(2, 'بقالة النور', 'closed'),
+      ]);
+  }
+  @override
+  Future<AssistantReply> selectAssistantAccount(String merchant, int accountId) async {
+    selectedMerchant = merchant; selectedAccount = accountId;
+    return const AssistantReply('balance', 'رصيدك من أودو', merchant: 'بقالة النور',
+      accountId: 2, balance: -125, currency: 'YER', date: '2026-12-16');
+  }
+}
+
 void main() {
+  test('assistant cards require native typed financial values', () {
+    final reply = parseAssistantReply({'kind': 'balance', 'text': 'رصيد', 'data': {
+      'merchant': 'بقالة النور', 'account_id': 2, 'net_receivable': -125,
+      'currency': 'YER', 'date': '2026-12-16',
+    }});
+    expect(reply.balance, -125);
+    expect(() => parseAssistantReply({'kind': 'balance', 'text': 'رصيد', 'data': {}}),
+      throwsA(isA<ChatFailure>()));
+  });
+  testWidgets('assistant chat asks for explicit account choice and displays credit', (tester) async {
+    final service = FakeAssistant();
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    await tester.enterText(find.byType(TextField), 'كم علي عند بقالة النور؟');
+    await tester.tap(find.byTooltip('إرسال السؤال'));
+    await tester.pumpAndSettle();
+    expect(service.question, 'كم علي عند بقالة النور؟');
+    expect(find.text('اختيار'), findsNWidgets(2));
+    await tester.tap(find.text('اختيار').last);
+    await tester.pumpAndSettle();
+    expect(service.selectedAccount, 2);
+    expect(service.selectedMerchant, 'بقالة النور');
+    expect(find.text('رصيد لصالحك'), findsOneWidget);
+    expect(find.text('125 YER'), findsOneWidget);
+    await tester.tap(find.byTooltip('مسح المحادثة'));
+    await tester.pumpAndSettle();
+    expect(find.text('125 YER'), findsNothing);
+  });
+
   testWidgets('family mode reuses scoped directory without merchant switch', (tester) async {
     await tester.pumpWidget(MaterialApp(home: MerchantChatDirectory(
       service: FakeMerchantChat(), familyMode: true)));
