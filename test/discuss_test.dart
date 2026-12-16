@@ -4,10 +4,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matjari_merchant/chat/discuss_screens.dart';
 import 'package:matjari_merchant/chat/chat_media.dart';
+import 'package:matjari_merchant/chat/conversation_info.dart';
 import 'package:matjari_merchant/main.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 
 class FakeDiscuss implements DiscussService {
+  List<GroupMember> members = [];
+  int? removedMember;
+  @override
+  Future<List<GroupMember>> groupMembers(int channel, {String? search, List<int> known = const []}) async => members;
+  @override
+  Future<void> addGroupMember(int channel, ChatContact contact) async {}
+  @override
+  Future<void> removeGroupMember(int channel, int member) async {removedMember = member;}
+  @override
+  Future<void> changeGroupRole(int channel, int member, bool admin) async {}
+  @override
+  Future<void> renameGroup(int channel, String name) async {}
   @override
   Stream<BusEvent> get busEvents => const Stream.empty();
   @override
@@ -72,6 +85,51 @@ class FakeDiscuss implements DiscussService {
 }
 
 void main() {
+  test('native membership parser excludes unrelated channels and reads presence', () {
+    final members = parseGroupMembers({
+      'discuss.channel.member': [
+        {'id': 1, 'channel_id': 12, 'partner_id': 8, 'channel_role': 'owner'},
+        {'id': 2, 'channel_id': 99, 'partner_id': 9},
+      ],
+      'res.partner': [{'id': 8, 'name': 'أحمد', 'main_user_id': 4}],
+      'res.users': [{'id': 4, 'im_status': 'online'}],
+    }, 12);
+    expect(members.single.name, 'أحمد');
+    expect(members.single.role, 'owner');
+    expect(members.single.presence, 'online');
+    expect(presenceLabel(''), 'الحضور غير متاح');
+  });
+  testWidgets('group owner can manage members after confirmation', (tester) async {
+    final service = FakeDiscuss()..members = [
+      const GroupMember(1, 8, 'أنا', 'owner', 'online'),
+      const GroupMember(2, 9, 'أحمد', '', 'away'),
+    ];
+    await tester.pumpWidget(MaterialApp(home: ConversationInfo(service: service,
+      conversation: const Conversation(12, 'المجموعة', 'group', 0))));
+    await tester.pumpAndSettle();
+    expect(find.text('إضافة عضو'), findsOneWidget);
+    expect(find.text('مالك · متصل'), findsOneWidget);
+    await tester.tap(find.byTooltip('إدارة العضو'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('إزالة العضو'));
+    await tester.pumpAndSettle();
+    expect(service.removedMember, isNull);
+    await tester.tap(find.text('تأكيد'));
+    await tester.pumpAndSettle();
+    expect(service.removedMember, 2);
+  });
+  testWidgets('ordinary members cannot administer the group', (tester) async {
+    final service = FakeDiscuss()..members = [
+      const GroupMember(1, 8, 'أنا', '', ''),
+      const GroupMember(2, 9, 'أحمد', 'owner', 'online'),
+    ];
+    await tester.pumpWidget(MaterialApp(home: ConversationInfo(service: service,
+      conversation: const Conversation(12, 'المجموعة', 'group', 0))));
+    await tester.pumpAndSettle();
+    expect(find.text('إضافة عضو'), findsNothing);
+    expect(find.byTooltip('إدارة العضو'), findsNothing);
+    expect(find.byTooltip('تغيير اسم المجموعة'), findsNothing);
+  });
   test('Bus invalidates message changes but not bare read receipts', () {
     final events = parseBusEvents([
       {'id': 1, 'message': {'type': 'mail.record/insert', 'payload': {
