@@ -126,7 +126,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
         more = data.length == 50;
       });
     } catch (e) {
-      if (mounted) setState(() {error = e is ChatFailure ? e.message : 'تعذر تحميل المحادثات.'; rows = []; more = false;});
+      if (mounted) setState(() {error = e is ChatFailure ? e.message : 'تعذر تحميل المحادثات.';});
     } finally {if (mounted) setState(() => busy = false);}
   }
   Future<void> favorite(Conversation row) async {
@@ -244,7 +244,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   bool typingSent = false;
   DateTime? lastTyping;
   ChatMessage? reply, editing;
-  bool fileUncertain = false;
+  bool fileUncertain = false, textUncertain = false;
   int get channel => widget.conversation.id;
   @override
   void initState() {
@@ -326,11 +326,11 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
         try {await widget.service.markRead(channel, data.first.id);} catch (_) {}
       }
     } catch (e) {
-      if (mounted) setState(() {rows = []; more = false; error = e is ChatFailure ? e.message : 'تعذر تحميل الرسائل.';});
+      if (mounted) setState(() {error = e is ChatFailure ? e.message : 'تعذر تحميل الرسائل.';});
     } finally {if (mounted) setState(() => loading = false);}
   }
   Future<void> send() async {
-    if (sending || loading || composer.text.trim().isEmpty) return;
+    if (sending || loading || textUncertain || composer.text.trim().isEmpty) return;
     final draft = composer.text;
     stopTyping();
     setState(() {sending = true; error = null;});
@@ -346,10 +346,31 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
         setState(() {reply = null; editing = null;});
       }
     } catch (e) {
-      if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر تأكيد الإرسال. حدّث المحادثة قبل إعادة المحاولة.');
+      if (mounted) setState(() {
+        textUncertain = true;
+        error = e is ChatFailure ? e.message : 'تعذر تأكيد الإرسال. حدّث المحادثة قبل إعادة المحاولة.';
+      });
       return;
     } finally {if (mounted) setState(() => sending = false);}
     if (mounted) load();
+  }
+  Future<void> verifyTextSend() async {
+    if (sending || loading || !textUncertain) return;
+    await load();
+    if (!mounted || error != null || !textUncertain) return;
+    final decision = await showDialog<String>(context: context, builder: (context) => AlertDialog(
+      title: const Text('تحقق من الرسالة السابقة'),
+      content: const Text('راجع المحادثة وتأكد من وصول الرسالة أو حفظ التعديل قبل المتابعة. لن تتم إعادة الإرسال تلقائياً.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+        TextButton(onPressed: () => Navigator.pop(context, 'arrived'), child: const Text('وصلت الرسالة')),
+        TextButton(onPressed: () => Navigator.pop(context, 'retry'), child: const Text('لم تصل؛ احتفظ بالنص')),
+      ]));
+    if (!mounted || decision == null) return;
+    setState(() {
+      textUncertain = false;
+      if (decision == 'arrived') {composer.clear(); reply = null; editing = null;}
+    });
   }
   Future<void> chooseFile() async {
     if (sending || loading || editing != null || fileUncertain) return;
@@ -532,7 +553,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   Flexible(child: Text(m.author.isEmpty ? 'رسالة' : m.author, style: Theme.of(context).textTheme.labelMedium)),
                   if (m.type == 'comment' && (m.body.isNotEmpty || m.attachments > 0))
-                    PopupMenuButton<String>(enabled: !sending && !loading,
+                    PopupMenuButton<String>(enabled: !sending && !loading && !textUncertain,
                       tooltip: 'خيارات الرسالة', onSelected: (action) => chooseAction(action, m),
                       itemBuilder: (_) => [
                         const PopupMenuItem(value: 'reply', child: Text('رد')),
@@ -562,10 +583,14 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
           leading: Icon(editing != null ? Icons.edit : Icons.reply),
           title: Text(editing != null ? 'تعديل رسالتك' : 'رد على ' + (reply?.author ?? '')),
           subtitle: Text((editing ?? reply)!.body, maxLines: 1, overflow: TextOverflow.ellipsis),
-          trailing: IconButton(tooltip: 'إلغاء', onPressed: sending ? null : () {
+          trailing: IconButton(tooltip: 'إلغاء', onPressed: sending || textUncertain ? null : () {
             if (editing != null) composer.clear();
             setState(() {reply = null; editing = null;});
           }, icon: const Icon(Icons.close))),
+      if (textUncertain) ListTile(
+        title: const Text('لم يتأكد إرسال النص أو حفظ التعديل.'),
+        subtitle: const Text('احتفظنا بالنص. تحقق قبل إعادة الإرسال.'),
+        trailing: TextButton(onPressed: sending || loading ? null : verifyTextSend, child: const Text('تحقق'))),
       if (fileUncertain) ListTile(
         title: const Text('لم يتأكد إرسال المرفق.'),
         subtitle: const Text('راجع الرسائل أولاً لتجنب التكرار.'),
@@ -584,11 +609,11 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
         IconButton(onPressed: sending || loading || editing != null || fileUncertain ? null : chooseFile,
           tooltip: 'إرفاق ملف', icon: const Icon(Icons.attach_file)),
-        Expanded(child: TextField(controller: composer, onChanged: composerChanged, enabled: !sending, minLines: 1, maxLines: 4,
+        Expanded(child: TextField(controller: composer, onChanged: composerChanged, enabled: !sending && !textUncertain, minLines: 1, maxLines: 4,
           maxLength: 10000, decoration: const InputDecoration(hintText: 'اكتب رسالة…', counterText: '', border: OutlineInputBorder()))),
         IconButton(onPressed: sending || loading || editing != null || fileUncertain ? null : recordVoice,
           tooltip: 'تسجيل صوتي', icon: const Icon(Icons.mic_none)),
-        IconButton.filled(onPressed: sending || loading ? null : send, tooltip: editing == null ? 'إرسال' : 'حفظ التعديل', icon: Icon(editing == null ? Icons.send : Icons.check)),
+        IconButton.filled(onPressed: sending || loading || textUncertain ? null : send, tooltip: editing == null ? 'إرسال' : 'حفظ التعديل', icon: Icon(editing == null ? Icons.send : Icons.check)),
       ])),
     ])));
 }
