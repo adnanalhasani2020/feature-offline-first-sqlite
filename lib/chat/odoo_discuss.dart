@@ -41,7 +41,10 @@ class ChatMessage {
   final String author, body, date;
   final bool mine;
   final int attachments;
-  const ChatMessage(this.id, this.author, this.body, this.date, this.mine, this.attachments);
+  final int? parentId;
+  final String type;
+  const ChatMessage(this.id, this.author, this.body, this.date, this.mine, this.attachments, {this.parentId, this.type = 'comment'});
+  bool get canEdit => mine && type == 'comment' && attachments == 0 && body.trim().isNotEmpty;
 }
 
 class ChatContact {
@@ -62,12 +65,37 @@ int createdChannelId(Object? data) {
   throw const ChatFailure('لم يصل تأكيد الإنشاء. حدّث القائمة قبل إعادة المحاولة.');
 }
 
+class ChatAttachment {
+  final int id, size;
+  final String name, mime;
+  const ChatAttachment(this.id, this.name, this.mime, this.size);
+}
+
+List<ChatAttachment> parseAttachments(Object? value) {
+  if (value is! Map || value['store_data'] is! Map || value['count'] is! int) {
+    throw const ChatFailure('تعذر قراءة قائمة المرفقات.');
+  }
+  final rows = (value['store_data'] as Map)['ir.attachment'];
+  if (rows == null && value['count'] == 0) return [];
+  if (rows is! List) throw const ChatFailure('صيغة المرفقات غير متوقعة.');
+  return [
+    for (final row in rows)
+      if (row is Map && row['id'] is int && row['name'] is String)
+        ChatAttachment(row['id'] as int, row['name'] as String,
+          row['mimetype'] is String ? row['mimetype'] as String : '',
+          row['file_size'] is int ? row['file_size'] as int : 0)
+  ];
+}
+
 abstract class DiscussService {
+  Future<List<ChatAttachment>> attachments(int channel, {int? before});
+  Future<void> edit(int channel, int message, String text);
+  Future<void> remove(int channel, int message);
   Future<List<ChatContact>> findContacts(String query);
   Future<Conversation> createConversation(List<ChatContact> contacts, {String? groupName});
   Future<List<Conversation>> conversations({int offset = 0});
   Future<List<ChatMessage>> messages(int channel, {int? before});
-  Future<void> send(int channel, String text);
+  Future<void> send(int channel, String text, {int? replyTo});
   Future<void> markRead(int channel, int message);
   Future<void> logout();
   void close();
@@ -252,27 +280,73 @@ class OdooDiscuss implements DiscussService {
     final records = await _read('mail.message', [
       ['model', '=', 'discuss.channel'], ['res_id', '=', channel],
       if (before != null) ['id', '<', before],
-    ], ['author_id', 'body', 'date', 'attachment_ids']);
+    ], ['author_id', 'body', 'date', 'attachment_ids', 'parent_id', 'message_type']);
     return records.map((r) => ChatMessage(r['id'] as int, _relationName(r['author_id']),
       plainBody(r['body']), r['date'].toString(), _relationId(r['author_id']) == _partner,
-      (r['attachment_ids'] as List?)?.length ?? 0)).toList();
+      (r['attachment_ids'] as List?)?.length ?? 0,
+      parentId: _relationId(r['parent_id']), type: r['message_type'].toString())).toList();
   }
 
   @override
-  Future<void> send(int channel, String text) async {
+  Future<void> send(int channel, String text, {int? replyTo}) async {
     final body = text.trim();
     if (body.isEmpty || body.length > 10000) throw const ChatFailure('أدخل رسالة لا تتجاوز 10000 حرف.');
     await _checkMember(channel);
+    if (replyTo != null) await _checkMessage(channel, replyTo);
     final escaped = const HtmlEscape().convert(body).replaceAll('\n', '<br>');
     final result = await _rpc('/mail/message/post', {
       'thread_model': 'discuss.channel', 'thread_id': channel,
       'post_data': {'body': '<p>$escaped</p>', 'message_type': 'comment',
-        'subtype_xmlid': 'mail.mt_comment'}
+        'subtype_xmlid': 'mail.mt_comment', if (replyTo != null) 'parent_id': replyTo}
     });
     if (result is! Map || result['message_id'] is! int) {
       throw const ChatFailure('لم يصل تأكيد إرسال الرسالة. حدّث المحادثة قبل إعادة الإرسال.');
     }
   }
+
+  Future<Map<String, dynamic>> _checkMessage(int channel, int message) async {
+    await _checkMember(channel);
+    final rows = await _read('mail.message', [
+      ['id', '=', message], ['model', '=', 'discuss.channel'], ['res_id', '=', channel],
+    ], ['author_id', 'message_type', 'attachment_ids', 'body'], limit: 1);
+    if (rows.length != 1) throw const ChatFailure('الرسالة غير متاحة في هذه المحادثة.');
+    return rows.single;
+  }
+
+  @override
+  Future<List<ChatAttachment>> attachments(int channel, {int? before}) async {
+    await _checkMember(channel);
+    return parseAttachments(await _rpc('/discuss/channel/attachments', {
+      'channel_id': channel, 'limit': 30, if (before != null) 'before': before,
+    }));
+  }
+
+  Future<void> _changeMessage(int channel, int message, String body) async {
+    final row = await _checkMessage(channel, message);
+    if (_relationId(row['author_id']) != _partner || row['message_type'] != 'comment' ||
+        row['attachment_ids'] is! List || (row['attachment_ids'] as List).isNotEmpty ||
+        plainBody(row['body']).trim().isEmpty) {
+      throw const ChatFailure('التعديل والحذف متاحان لرسائلك النصية فقط.');
+    }
+    final result = await _rpc('/mail/message/update_content', {
+      'message_id': message, 'update_data': {'body': body},
+    });
+    if (result is! Map || result['mail.message'] is! List ||
+        !(result['mail.message'] as List).any((r) => r is Map && r['id'] == message)) {
+      throw const ChatFailure('لم يصل تأكيد تعديل الرسالة. حدّث المحادثة.');
+    }
+  }
+
+  @override
+  Future<void> edit(int channel, int message, String text) async {
+    final body = text.trim();
+    if (body.isEmpty || body.length > 10000) throw const ChatFailure('أدخل نصاً صالحاً.');
+    final escaped = const HtmlEscape().convert(body).replaceAll('\n', '<br>');
+    await _changeMessage(channel, message, '<p>$escaped</p>');
+  }
+
+  @override
+  Future<void> remove(int channel, int message) => _changeMessage(channel, message, '');
 
   @override
   Future<void> markRead(int channel, int message) async {
