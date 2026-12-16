@@ -7,6 +7,7 @@ import 'odoo_bus.dart';
 import 'chat_media.dart';
 import 'conversation_info.dart';
 import 'merchant_chat.dart';
+import 'assistant_chat.dart';
 
 class DiscussLogin extends StatefulWidget {
   const DiscussLogin({super.key});
@@ -215,7 +216,11 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
           onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
             MerchantChatDirectory(service: FamilyChatAdapter(widget.service as OdooDiscuss), familyMode: true))),
           icon: const Icon(Icons.family_restroom), label: const Text('محادثات الأسرة'))),
-        const Padding(padding: EdgeInsets.all(10), child: Text('الذكاء الاصطناعي وواتساب: الربط في مرحلة لاحقة.', textAlign: TextAlign.center)),
+        if (widget.service is AssistantService) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: OutlinedButton.icon(
+          onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
+            AssistantChatPage(service: widget.service as AssistantService))),
+          icon: const Icon(Icons.auto_awesome), label: const Text('مساعد متجري'))),
+        const Padding(padding: EdgeInsets.all(10), child: Text('واتساب: الربط في مرحلة لاحقة.', textAlign: TextAlign.center)),
       ])));
   }
 }
