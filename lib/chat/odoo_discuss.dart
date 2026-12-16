@@ -248,6 +248,53 @@ abstract class MerchantChatService {
   Future<void> merchantSend(int account, String text, String requestKey, {int? companyId});
 }
 
+class FamilyChatAdapter implements MerchantChatService {
+  final OdooDiscuss session;
+  const FamilyChatAdapter(this.session);
+  @override
+  Future<int?> merchantCompany() async => null;
+  @override
+  Future<MerchantChatAccountsPage> merchantAccounts({int? companyId, int? before}) async {
+    if (companyId != null) throw const ChatFailure('نطاق الأسرة غير صالح.');
+    final data = await session._rpc('/family/v1/chat/directory', {
+      if (before != null) 'before_id': before
+    });
+    if (data is! Map || data['rows'] is! List) throw const ChatFailure('تعذر تحميل محادثات الأسرة.');
+    final rows = <MerchantChatAccount>[];
+    for (final row in data['rows'] as List) {
+      if (row is Map && row['id'] is int && row['family_id'] is int && row['name'] is String && row['family'] is String) {
+        rows.add(MerchantChatAccount(row['id'] as int, row['family_id'] as int,
+          row['name'].toString() + ' — ' + row['family'].toString()));
+      }
+    }
+    return MerchantChatAccountsPage(rows, data['next_before_id'] is int ? data['next_before_id'] as int : null);
+  }
+  @override
+  Future<List<ChatMessage>> merchantMessages(int account, {int? companyId, int? before}) async {
+    if (companyId != null) throw const ChatFailure('نطاق الأسرة غير صالح.');
+    final data = await session._rpc('/family/v1/chat/messages', {
+      'membership_id': account, if (before != null) 'before_id': before
+    });
+    if (data is! Map || data['rows'] is! List) throw const ChatFailure('تعذر فتح محادثة الأسرة.');
+    return [
+      for (final row in data['rows'] as List)
+        if (row is Map && row['id'] is int && row['mine'] is bool)
+          ChatMessage(row['id'] as int, row['author'].toString(), plainBody(row['body']),
+            row['date'].toString(), row['mine'] as bool, 0)
+    ];
+  }
+  @override
+  Future<void> merchantSend(int account, String text, String requestKey, {int? companyId}) async {
+    if (companyId != null) throw const ChatFailure('نطاق الأسرة غير صالح.');
+    final data = await session._rpc('/family/v1/chat/send', {
+      'membership_id': account, 'text': text.trim(), 'request_key': requestKey,
+    });
+    if (data is! Map || data['id'] is! int || data['mine'] != true) {
+      throw const ChatFailure('لم يصل تأكيد الإرسال.');
+    }
+  }
+}
+
 class OdooDiscuss implements DiscussService, MerchantChatService {
   final Uri origin;
   final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
