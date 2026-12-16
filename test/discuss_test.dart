@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:matjari_merchant/chat/odoo_bus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matjari_merchant/chat/discuss_screens.dart';
@@ -7,6 +8,20 @@ import 'package:matjari_merchant/main.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 
 class FakeDiscuss implements DiscussService {
+  @override
+  Stream<BusEvent> get busEvents => const Stream.empty();
+  @override
+  Stream<bool> get busStatus => const Stream.empty();
+  @override
+  bool get busConnected => false;
+  @override
+  int? get currentPartner => 8;
+  @override
+  void resumeBus() {}
+  @override
+  void pauseBus() {}
+  @override
+  Future<void> notifyTyping(int channel, bool typing) async {}
   List<ChatContact>? chosen;
   String? group;
   int? replyId;
@@ -57,6 +72,26 @@ class FakeDiscuss implements DiscussService {
 }
 
 void main() {
+  test('Bus invalidates message changes but not bare read receipts', () {
+    final events = parseBusEvents([
+      {'id': 1, 'message': {'type': 'mail.record/insert', 'payload': {
+        'mail.message': [{'id': 5, 'body': 'hello'}]
+      }}},
+      {'id': 2, 'message': {'type': 'mail.record/insert', 'payload': {
+        'discuss.channel.member': [{'id': 3, 'seen_message_id': 5}]
+      }}},
+      {'id': 3, 'message': {'type': 'mail.record/insert', 'payload': {
+        'discuss.channel.member': [{'id': 3, 'channel_id': 12, 'partner_id': 9, 'isTyping': true}]
+      }}},
+    ]);
+    expect(events.length, 2);
+    expect(events.first.refresh, isTrue);
+    expect(events.last.channel, 12);
+    expect(events.last.partner, 9);
+    expect(events.last.typing, isTrue);
+    expect(parseBusEvents([{'internal': true, 'type': 'bus/last_id_reset'}]).single.refresh, isTrue);
+    expect(parseBusEvents({'not': 'a list'}), isEmpty);
+  });
   test('reaction summary uses native grouped counts and current partner', () {
     final groups = parseReactionGroups({'mail.message': [
       {'id': 7, 'reactions': [
@@ -83,6 +118,7 @@ void main() {
     await tester.tap(find.byTooltip('إزالة من المفضلة'));
     await tester.pumpAndSettle();
     expect(service.favorite, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('reaction chip removes current reaction', (tester) async {
     final service = FakeDiscuss()..history = [
