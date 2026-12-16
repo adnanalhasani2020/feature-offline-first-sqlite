@@ -1,0 +1,216 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:html/parser.dart' as html;
+
+class ChatFailure implements Exception {
+  final String message;
+  const ChatFailure(this.message);
+  @override
+  String toString() => message;
+}
+
+Uri validatedOrigin(String input) {
+  final uri = Uri.tryParse(input.trim());
+  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty ||
+      uri.hasQuery || uri.hasFragment || (uri.path.isNotEmpty && uri.path != '/') ||
+      (uri.scheme != 'https' && !(uri.scheme == 'http' &&
+          ['localhost', '127.0.0.1', '::1'].contains(uri.host)))) {
+    throw const ChatFailure('أدخل عنوان HTTPS لخادم أودو، أو عنوان localhost للاختبار.');
+  }
+  return uri;
+}
+
+String plainBody(Object? body) {
+  if (body is! String) return '';
+  final document = html.parseFragment(body);
+  for (final element in document.querySelectorAll('script,style,iframe,object')) {
+    element.remove();
+  }
+  return document.text ?? '';
+}
+
+class Conversation {
+  final int id, unread;
+  final String name, type;
+  const Conversation(this.id, this.name, this.type, this.unread);
+}
+
+class ChatMessage {
+  final int id;
+  final String author, body, date;
+  final bool mine;
+  final int attachments;
+  const ChatMessage(this.id, this.author, this.body, this.date, this.mine, this.attachments);
+}
+
+abstract class DiscussService {
+  Future<List<Conversation>> conversations({int offset = 0});
+  Future<List<ChatMessage>> messages(int channel, {int? before});
+  Future<void> send(int channel, String text);
+  Future<void> markRead(int channel, int message);
+  Future<void> logout();
+  void close();
+}
+
+class OdooDiscuss implements DiscussService {
+  final Uri origin;
+  final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  String? _session;
+  int? _uid, _partner;
+  int _requestId = 0;
+  OdooDiscuss(String url) : origin = validatedOrigin(url);
+
+  Future<dynamic> _rpc(String path, Map<String, dynamic> params) async {
+    try {
+      return await _request(path, params).timeout(const Duration(seconds: 25));
+    } on TimeoutException {
+      throw const ChatFailure('انتهت مهلة الاتصال. تحقق من الخادم؛ قد تكون العملية قد وصلت.');
+    } on SocketException {
+      throw const ChatFailure('تعذر الاتصال بخادم أودو.');
+    } on HandshakeException {
+      throw const ChatFailure('تعذر التحقق من شهادة الخادم.');
+    } on FormatException {
+      throw const ChatFailure('استجابة أودو غير صالحة.');
+    }
+  }
+
+  Future<dynamic> _request(String path, Map<String, dynamic> params) async {
+    final request = await _http.postUrl(origin.resolve(path));
+    request.followRedirects = false;
+    request.headers.contentType = ContentType.json;
+    if (_session != null) request.cookies.add(Cookie('session_id', _session!));
+    request.write(jsonEncode({'jsonrpc': '2.0', 'method': 'call',
+      'id': ++_requestId, 'params': params}));
+    final response = await request.close();
+    final raw = await utf8.decoder.bind(response).join();
+    if (response.statusCode != 200) {
+      throw const ChatFailure('رفض الخادم الطلب أو أن مسار الخدمة غير متاح.');
+    }
+    for (final cookie in response.cookies) {
+      if (cookie.name == 'session_id') _session = cookie.value.isEmpty ? null : cookie.value;
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map || decoded['error'] != null || !decoded.containsKey('result')) {
+      throw const ChatFailure('لم يقبل أودو العملية. تحقق من الجلسة والصلاحيات.');
+    }
+    return decoded['result'];
+  }
+
+  Future<void> login(String database, String login, String password) async {
+    final result = await _rpc('/web/session/authenticate',
+        {'db': database, 'login': login, 'password': password});
+    if (result is! Map || result['uid'] is! int || _session == null) {
+      throw const ChatFailure('تعذر الدخول. قد يلزم التحقق الإضافي من واجهة أودو.');
+    }
+    _uid = result['uid'] as int;
+    final partner = result['partner_id'];
+    if (partner is int) _partner = partner;
+    // Resolve the user's own partner if the portal session omits it.
+    if (_partner == null) {
+      final records = await _read('res.users', [['id', '=', _uid]], ['partner_id'], limit: 1);
+      if (records.isNotEmpty) _partner = _relationId(records.first['partner_id']);
+    }
+    if (_partner == null) throw const ChatFailure('لم يتم التحقق من هوية صاحب الجلسة.');
+  }
+
+  static int? _relationId(dynamic value) =>
+      value is List && value.isNotEmpty && value.first is int ? value.first as int : null;
+  static String _relationName(dynamic value) =>
+      value is List && value.length > 1 ? value[1].toString() : '';
+
+  Future<List<Map<String, dynamic>>> _read(String model, List<dynamic> domain,
+      List<String> fields, {int limit = 50, int offset = 0, String order = 'id desc'}) async {
+    final result = await _rpc('/web/dataset/call_kw', {
+      'model': model, 'method': 'search_read', 'args': [domain],
+      'kwargs': {'fields': fields, 'limit': limit, 'offset': offset, 'order': order}
+    });
+    if (result is! List) throw const ChatFailure('صيغة قائمة أودو غير متوقعة.');
+    return result.map((r) => Map<String, dynamic>.from(r as Map)).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _members({int? channel, int offset = 0}) async {
+    if (_partner == null) throw const ChatFailure('سجل الدخول أولاً.');
+    return _read('discuss.channel.member', [
+      ['partner_id', '=', _partner], ['channel_id.active', '=', true],
+      if (channel != null) ['channel_id', '=', channel],
+    ], ['channel_id', 'message_unread_counter'], limit: channel == null ? 50 : 1,
+        offset: offset, order: 'last_interest_dt desc, id desc');
+  }
+
+  Future<void> _checkMember(int channel) async {
+    if (channel <= 0 || (await _members(channel: channel)).isEmpty) {
+      throw const ChatFailure('هذه المحادثة لم تعد متاحة لحسابك.');
+    }
+  }
+
+  @override
+  Future<List<Conversation>> conversations({int offset = 0}) async {
+    final members = await _members(offset: offset);
+    final ids = members.map((m) => _relationId(m['channel_id'])).whereType<int>().toList();
+    if (ids.isEmpty) return [];
+    final records = await _read('discuss.channel', [['id', 'in', ids]],
+        ['name', 'channel_type'], limit: 50);
+    final byId = {for (final row in records) row['id']: row};
+    return [
+      for (final m in members)
+        if (byId.containsKey(_relationId(m['channel_id'])))
+          Conversation(_relationId(m['channel_id'])!,
+            byId[_relationId(m['channel_id'])]!['name'].toString(),
+            byId[_relationId(m['channel_id'])]!['channel_type'].toString(),
+            (m['message_unread_counter'] as num?)?.toInt() ?? 0)
+    ];
+  }
+
+  @override
+  Future<List<ChatMessage>> messages(int channel, {int? before}) async {
+    await _checkMember(channel);
+    final records = await _read('mail.message', [
+      ['model', '=', 'discuss.channel'], ['res_id', '=', channel],
+      if (before != null) ['id', '<', before],
+    ], ['author_id', 'body', 'date', 'attachment_ids']);
+    return records.map((r) => ChatMessage(r['id'] as int, _relationName(r['author_id']),
+      plainBody(r['body']), r['date'].toString(), _relationId(r['author_id']) == _partner,
+      (r['attachment_ids'] as List?)?.length ?? 0)).toList();
+  }
+
+  @override
+  Future<void> send(int channel, String text) async {
+    final body = text.trim();
+    if (body.isEmpty || body.length > 10000) throw const ChatFailure('أدخل رسالة لا تتجاوز 10000 حرف.');
+    await _checkMember(channel);
+    final escaped = const HtmlEscape().convert(body).replaceAll('\n', '<br>');
+    final result = await _rpc('/mail/message/post', {
+      'thread_model': 'discuss.channel', 'thread_id': channel,
+      'post_data': {'body': '<p>$escaped</p>', 'message_type': 'comment',
+        'subtype_xmlid': 'mail.mt_comment'}
+    });
+    if (result is! Map || result['message_id'] is! int) {
+      throw const ChatFailure('لم يصل تأكيد إرسال الرسالة. حدّث المحادثة قبل إعادة الإرسال.');
+    }
+  }
+
+  @override
+  Future<void> markRead(int channel, int message) async {
+    await _checkMember(channel);
+    await _rpc('/discuss/channel/mark_as_read',
+      {'channel_id': channel, 'last_message_id': message});
+  }
+
+  @override
+  Future<void> logout() async {
+    try {
+      if (_session != null) await _rpc('/web/session/destroy', {});
+    } finally {
+      close();
+    }
+  }
+
+  @override
+  void close() {
+    _session = null;
+    _uid = null;
+    _partner = null;
+    _http.close(force: true);
+  }
+}
