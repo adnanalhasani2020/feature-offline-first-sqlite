@@ -57,7 +57,7 @@ class OdooBus {
   final StreamController<BusEvent> _events = StreamController.broadcast();
   final StreamController<bool> _status = StreamController.broadcast();
   WebSocket? _socket;
-  Timer? _retry, _presence;
+  Timer? _retry;
   bool _active = false, _disposed = false, _connecting = false;
   int _generation = 0, _attempt = 0;
   int last;
@@ -78,7 +78,7 @@ class OdooBus {
   }
   void _schedule() {
     if (!_active || _disposed || _retry?.isActive == true) return;
-    final seconds = [2, 4, 8, 16, 30][_attempt.clamp(0, 4)];
+    final seconds = [2, 4, 8, 16, 30][_attempt < 4 ? _attempt : 4];
     _attempt++;
     _retry = Timer(Duration(seconds: seconds), _connect);
   }
@@ -91,10 +91,12 @@ class OdooBus {
     try {
       final url = origin.replace(scheme: origin.scheme == 'https' ? 'wss' : 'ws',
         path: '/websocket', queryParameters: {'version': version});
-      final socket = await WebSocket.connect(url.toString(), headers: {
+      final opening = WebSocket.connect(url.toString(), headers: {
         HttpHeaders.cookieHeader: 'session_id=' + token,
         'Origin': origin.toString(),
-      }).timeout(const Duration(seconds: 12), onTimeout: () {
+      });
+      final socket = await opening.timeout(const Duration(seconds: 12), onTimeout: () {
+        unawaited(opening.then<void>((lateSocket) async {await lateSocket.close();}, onError: (Object _) {}));
         throw TimeoutException('Bus connection timeout');
       });
       if (!_active || _disposed || generation != _generation) {
@@ -109,21 +111,13 @@ class OdooBus {
       _attempt = 0;
       _setStatus(true);
       _events.add(const BusEvent(refresh: true));
-      _presence = Timer.periodic(const Duration(seconds: 55), (_) => _sendPresence());
-      _sendPresence();
+
     } catch (_) {
       if (generation == _generation) {_setStatus(false); _schedule();}
     } finally {
       _connecting = false;
       if (_active && _socket == null) _schedule();
     }
-  }
-  void _sendPresence() {
-    final socket = _socket;
-    if (socket == null || !_active) return;
-    try {
-      socket.add(jsonEncode({'event_name': 'update_presence', 'data': {'inactivity_period': 0}}));
-    } catch (_) {_lost(socket);}
   }
   void _receive(WebSocket socket, Object? data) {
     if (_socket != socket || !_active || _disposed || data is! String) return;
@@ -155,7 +149,6 @@ class OdooBus {
   void _lost(WebSocket socket) {
     if (_socket != socket) return;
     _socket = null;
-    _presence?.cancel();
     _setStatus(false);
     unawaited(socket.close().then<void>((_) {}, onError: (Object _) {}));
     _schedule();
@@ -164,7 +157,6 @@ class OdooBus {
     _active = false;
     _generation++;
     _retry?.cancel();
-    _presence?.cancel();
     final socket = _socket;
     _socket = null;
     _setStatus(false);
