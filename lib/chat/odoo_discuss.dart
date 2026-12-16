@@ -295,7 +295,61 @@ class FamilyChatAdapter implements MerchantChatService {
   }
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService {
+class AssistantChoice {
+  final int id;
+  final String merchant, state;
+  const AssistantChoice(this.id, this.merchant, this.state);
+}
+
+class AssistantReply {
+  final String kind, text;
+  final String? merchant, currency, date;
+  final num? balance;
+  final int? accountId;
+  final List<AssistantChoice> choices;
+  const AssistantReply(this.kind, this.text, {this.merchant, this.currency, this.date,
+    this.balance, this.accountId, this.choices = const []});
+}
+
+AssistantReply parseAssistantReply(Object? data) {
+  if (data is! Map || data['text'] is! String) throw const ChatFailure('استجابة المساعد غير صالحة.');
+  final text = data['text'] as String;
+  switch (data['kind']) {
+    case 'help':
+    case 'notice':
+      return AssistantReply(data['kind'] as String, text);
+    case 'balance':
+      final row = data['data'];
+      if (row is Map && row['merchant'] is String && row['currency'] is String &&
+          row['date'] is String && row['account_id'] is int && row['net_receivable'] is num &&
+          (row['net_receivable'] as num).isFinite) {
+        return AssistantReply('balance', text, merchant: row['merchant'] as String,
+          currency: row['currency'] as String, date: row['date'] as String,
+          balance: row['net_receivable'] as num, accountId: row['account_id'] as int);
+      }
+      break;
+    case 'choose_account':
+      if (data['merchant'] is String && data['choices'] is List) {
+        final choices = <AssistantChoice>[];
+        for (final row in data['choices'] as List) {
+          if (row is Map && row['account_id'] is int && row['merchant'] is String && row['state'] is String) {
+            choices.add(AssistantChoice(row['account_id'] as int, row['merchant'] as String, row['state'] as String));
+          }
+        }
+        if (choices.isNotEmpty) return AssistantReply('choose_account', text,
+          merchant: data['merchant'] as String, choices: choices);
+      }
+      break;
+  }
+  throw const ChatFailure('تعذر التحقق من استجابة المساعد.');
+}
+
+abstract class AssistantService {
+  Future<AssistantReply> askAssistant(String question);
+  Future<AssistantReply> selectAssistantAccount(String merchant, int accountId);
+}
+
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService {
   final Uri origin;
   final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   String? _session;
@@ -523,6 +577,21 @@ class OdooDiscuss implements DiscussService, MerchantChatService {
       ['share', '=', false], ['active', '=', true], ['company_id', '=', company],
       ['id', '!=', _uid], ...extra
     ], ['name', 'partner_id'], limit: 30, order: 'name asc, id asc');
+
+  @override
+  Future<AssistantReply> askAssistant(String question) async {
+    final text = question.trim();
+    if (text.isEmpty || text.length > 500) throw const ChatFailure('اكتب سؤالاً صالحاً.');
+    return parseAssistantReply(await _rpc('/matjari/v1/assistant/chat', {'question': text}));
+  }
+
+  @override
+  Future<AssistantReply> selectAssistantAccount(String merchant, int accountId) async {
+    if (merchant.trim().isEmpty || accountId <= 0) throw const ChatFailure('اختر حساباً صالحاً.');
+    return parseAssistantReply(await _rpc('/matjari/v1/assistant/chat', {
+      'merchant': merchant, 'account_id': accountId,
+    }));
+  }
 
   @override
   Future<int?> merchantCompany() async {
