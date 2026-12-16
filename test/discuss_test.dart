@@ -104,6 +104,17 @@ class FakeMerchantChat implements MerchantChatService {
 }
 
 class FakeAssistant implements AssistantService {
+  int? searchedAccount;
+  String? searchedQuery;
+  @override
+  Future<MerchantChatAccountsPage> assistantMerchants({int? before}) async =>
+    const MerchantChatAccountsPage([MerchantChatAccount(12, 4, 'متجر النور')], null);
+  @override
+  Future<AssistantCatalog> searchAssistantCatalog(int accountId, String query) async {
+    searchedAccount = accountId; searchedQuery = query;
+    return const AssistantCatalog([AssistantProduct(9, 'سكر', 'كيلو', 'available')], false);
+  }
+
   String? question, selectedMerchant;
   int? selectedAccount;
   @override
@@ -124,6 +135,31 @@ class FakeAssistant implements AssistantService {
 }
 
 void main() {
+  test('assistant catalog rejects unverified pricing contracts', () {
+    expect(() => parseAssistantCatalog({'products': [], 'pricing': 'model_guess', 'more': false}),
+      throwsA(isA<ChatFailure>()));
+    final catalog = parseAssistantCatalog({'products': [
+      {'product_id': 9, 'name': 'سكر', 'unit': 'كيلو', 'availability': 'available'}
+    ], 'pricing': 'native_quotation', 'more': false});
+    expect(catalog.products.single.id, 9);
+  });
+  testWidgets('catalog search uses explicitly selected merchant account', (tester) async {
+    final service = FakeAssistant();
+    await tester.pumpWidget(MaterialApp(home: AssistantCatalogPage(service: service)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('اختر حساب التاجر'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('متجر النور — 12').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'سكر');
+    await tester.tap(find.byTooltip('بحث في الكتالوج'));
+    await tester.pumpAndSettle();
+    expect(service.searchedAccount, 12);
+    expect(service.searchedQuery, 'سكر');
+    expect(find.text('متوفر'), findsOneWidget);
+    expect(find.text('الوحدة: كيلو'), findsOneWidget);
+  });
+
   test('assistant cards require native typed financial values', () {
     final reply = parseAssistantReply({'kind': 'balance', 'text': 'رصيد', 'data': {
       'merchant': 'بقالة النور', 'account_id': 2, 'net_receivable': -125,
