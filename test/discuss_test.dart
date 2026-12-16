@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matjari_merchant/chat/discuss_screens.dart';
@@ -26,6 +27,10 @@ class FakeDiscuss implements DiscussService {
   @override
   Future<void> send(int channel, String text, {int? replyTo}) async {replyId = replyTo; sentText = text;}
   @override
+  Future<void> sendFile(int channel, String name, Uint8List bytes, {String caption = '', int? replyTo}) async {}
+  @override
+  Future<Uint8List> downloadFile(int channel, ChatAttachment file) async => Uint8List(0);
+  @override
   Future<void> edit(int channel, int message, String text) async {}
   @override
   Future<void> remove(int channel, int message) async {}
@@ -40,6 +45,24 @@ class FakeDiscuss implements DiscussService {
 }
 
 void main() {
+  test('file limits and filename sanitation', () async {
+    expect(safeFileName('../a"\r\n.pdf'), '.._a___.pdf');
+    expect(safeFileName('..'), 'attachment');
+    expect(await boundedFile(Stream.value([1, 2]), limit: 2), [1, 2]);
+    await expectLater(boundedFile(Stream.value([1, 2, 3]), limit: 2), throwsA(isA<ChatFailure>()));
+  });
+  test('upload response must match its attachment and ownership token', () {
+    final pending = parsePendingAttachment({'data': {'attachment_id': 8, 'store_data': {
+      'ir.attachment': [{'id': 8, 'ownership_token': 'opaque'}]
+    }}});
+    expect(pending.id, 8);
+    expect(pending.token, 'opaque');
+    expect(() => parsePendingAttachment({'data': {'attachment_id': 8, 'store_data': {
+      'ir.attachment': [{'id': 9, 'ownership_token': 'opaque'}]
+    }}}), throwsA(isA<ChatFailure>()));
+    expect(csrfFromPage('<script>var odoo = {csrf_token: "token_123"};</script>'), 'token_123');
+    expect(() => csrfFromPage('<p>csrf_token: "fake"</p>'), throwsA(isA<ChatFailure>()));
+  });
   test('attachment parser exposes metadata but no access tokens', () {
     final files = parseAttachments({'count': 1, 'store_data': {'ir.attachment': [
       {'id': 7, 'name': 'invoice.pdf', 'mimetype': 'application/pdf', 'file_size': 1024, 'raw_access_token': 'secret'}
