@@ -7,6 +7,9 @@ import 'package:matjari_merchant/chat/odoo_discuss.dart';
 class FakeDiscuss implements DiscussService {
   List<ChatContact>? chosen;
   String? group;
+  int? replyId;
+  String? sentText;
+  List<ChatMessage> history = [];
   @override
   Future<List<ChatContact>> findContacts(String query) async => [
     const ChatContact(2, 22, 'أحمد'), const ChatContact(3, 33, 'علي')];
@@ -19,9 +22,15 @@ class FakeDiscuss implements DiscussService {
   @override
   Future<List<Conversation>> conversations({int offset = 0}) async => [];
   @override
-  Future<List<ChatMessage>> messages(int channel, {int? before}) async => [];
+  Future<List<ChatMessage>> messages(int channel, {int? before}) async => history;
   @override
-  Future<void> send(int channel, String text) async {}
+  Future<void> send(int channel, String text, {int? replyTo}) async {replyId = replyTo; sentText = text;}
+  @override
+  Future<void> edit(int channel, int message, String text) async {}
+  @override
+  Future<void> remove(int channel, int message) async {}
+  @override
+  Future<List<ChatAttachment>> attachments(int channel, {int? before}) async => [const ChatAttachment(7, 'invoice.pdf', 'application/pdf', 1024)];
   @override
   Future<void> markRead(int channel, int message) async {}
   @override
@@ -31,6 +40,44 @@ class FakeDiscuss implements DiscussService {
 }
 
 void main() {
+  test('attachment parser exposes metadata but no access tokens', () {
+    final files = parseAttachments({'count': 1, 'store_data': {'ir.attachment': [
+      {'id': 7, 'name': 'invoice.pdf', 'mimetype': 'application/pdf', 'file_size': 1024, 'raw_access_token': 'secret'}
+    ]}});
+    expect(files.single.name, 'invoice.pdf');
+    expect(files.single.size, 1024);
+    expect(parseAttachments({'count': 0, 'store_data': {}}), isEmpty);
+    expect(() => parseAttachments({}), throwsA(isA<ChatFailure>()));
+  });
+  test('only own nonempty text comments may be changed', () {
+    expect(const ChatMessage(1, 'أنا', 'نص', '', true, 0).canEdit, isTrue);
+    expect(const ChatMessage(1, 'أحمد', 'نص', '', false, 0).canEdit, isFalse);
+    expect(const ChatMessage(1, 'أنا', 'نص', '', true, 1).canEdit, isFalse);
+    expect(const ChatMessage(1, 'أنا', 'نص', '', true, 0, type: 'notification').canEdit, isFalse);
+  });
+  testWidgets('attachment library displays file metadata', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: AttachmentLibrary(service: FakeDiscuss(), channel: 12)));
+    await tester.pumpAndSettle();
+    expect(find.text('invoice.pdf'), findsOneWidget);
+    expect(find.text('application/pdf — 1.0 KB'), findsOneWidget);
+  });
+  testWidgets('reply composer sends native parent id', (tester) async {
+    final service = FakeDiscuss()..history = [const ChatMessage(51, 'أحمد', 'سؤال', '', false, 0)];
+    await tester.pumpWidget(MaterialApp(home: ChatThread(service: service,
+      conversation: const Conversation(12, 'أحمد', 'chat', 0))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('خيارات الرسالة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('رد'));
+    await tester.pumpAndSettle();
+    expect(find.text('رد على أحمد'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'جواب');
+    await tester.tap(find.byTooltip('إرسال'));
+    await tester.pumpAndSettle();
+    expect(service.replyId, 51);
+    expect(service.sentText, 'جواب');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   test('native store creation response is tied to the requested result', () {
     expect(createdChannelId({'DataResponse': [{'id': 1, '_resolve': true, 'channel': 32}]}), 32);
     expect(() => createdChannelId({'DataResponse': [{'id': 2, '_resolve': true, 'channel': 32}]}),
