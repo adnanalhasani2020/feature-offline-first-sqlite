@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
+import 'chat_media.dart';
 
 class DiscussLogin extends StatefulWidget {
   const DiscussLogin({super.key});
@@ -256,6 +257,34 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
     } finally {if (mounted) setState(() => sending = false);}
     if (mounted) load();
   }
+  Future<void> recordVoice() async {
+    if (sending || loading || editing != null || fileUncertain) return;
+    setState(() {sending = true; error = null;});
+    bool attempted = false;
+    try {
+      final draft = await Navigator.of(context).push<VoiceDraft>(MaterialPageRoute(
+        builder: (_) => const VoiceRecorderPage()));
+      if (!mounted || draft == null) return;
+      final approved = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+        title: const Text('إرسال التسجيل الصوتي؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('إرسال الصوت')),
+        ]));
+      if (!mounted || approved != true) return;
+      attempted = true;
+      await widget.service.sendFile(channel, 'voice_' + DateTime.now().millisecondsSinceEpoch.toString() + '.m4a',
+        draft.bytes, caption: composer.text, replyTo: reply?.id);
+      if (mounted) {composer.clear(); setState(() => reply = null);}
+    } catch (e) {
+      if (mounted) setState(() {
+        error = e is ChatFailure ? e.message : 'تعذر إتمام إرسال الصوت.';
+        fileUncertain = attempted;
+      });
+      return;
+    } finally {if (mounted) setState(() => sending = false);}
+    if (mounted) load();
+  }
   void chooseAction(String action, ChatMessage message) {
     if (sending || loading) return;
     if (action == 'reply') {
@@ -359,6 +388,8 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
           tooltip: 'إرفاق ملف', icon: const Icon(Icons.attach_file)),
         Expanded(child: TextField(controller: composer, enabled: !sending, minLines: 1, maxLines: 4,
           maxLength: 10000, decoration: const InputDecoration(hintText: 'اكتب رسالة…', counterText: '', border: OutlineInputBorder()))),
+        IconButton(onPressed: sending || loading || editing != null || fileUncertain ? null : recordVoice,
+          tooltip: 'تسجيل صوتي', icon: const Icon(Icons.mic_none)),
         IconButton.filled(onPressed: sending || loading ? null : send, tooltip: editing == null ? 'إرسال' : 'حفظ التعديل', icon: Icon(editing == null ? Icons.send : Icons.check)),
       ])),
     ])));
@@ -504,7 +535,11 @@ class _AttachmentLibraryState extends State<AttachmentLibrary> {
       Expanded(child: ListView(children: [
         if (files.isEmpty && !busy && error == null) const ListTile(title: Text('لا توجد مرفقات')),
         for (final file in files) ListTile(
-          leading: Icon(file.mime.startsWith('image/') ? Icons.image_outlined : Icons.insert_drive_file_outlined),
+          leading: Icon(canPreviewImage(file.mime) ? Icons.image_outlined : canPlayAudio(file.mime) ? Icons.audiotrack : Icons.insert_drive_file_outlined),
+          onTap: busy || file.size > maxChatFileBytes || !(canPreviewImage(file.mime) || canPlayAudio(file.mime)) ? null : () async {
+            await Navigator.of(context).push(MaterialPageRoute(builder: (_) => MediaPreviewPage(service: widget.service, channel: widget.channel, file: file)));
+            if (mounted) load();
+          },
           title: Text(file.name),
           subtitle: Text(file.mime + ' — ' + (file.size / 1024).toStringAsFixed(1) + ' KB'),
           trailing: IconButton(onPressed: busy || file.size > maxChatFileBytes ? null : () => save(file),
