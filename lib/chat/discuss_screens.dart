@@ -182,7 +182,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'بحث في المحادثات المحملة', border: OutlineInputBorder()))),
         SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12),
           child: Row(children: [
-            for (final entry in const {'all':'الكل','favorite':'المفضلة','unread':'غير مقروء','chat':'فردية','group':'مجموعات','channel':'قنوات'}.entries)
+            for (final entry in const {'all':'الكل','favorite':'المفضلة','unread':'غير مقروء','chat':'فردية','group':'مجموعات','channel':'قنوات','om_social':'واتساب / التواصل'}.entries)
               Padding(padding: const EdgeInsetsDirectional.only(end: 6), child: ChoiceChip(
                 label: Text(entry.value), selected: filter == entry.key, onSelected: (_) => setState(() => filter = entry.key)))
           ])),
@@ -193,9 +193,9 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
             if (visible.isEmpty && !busy && error == null)
               const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد محادثات مطابقة.')),
             for (final row in ordered) ListTile(
-              leading: CircleAvatar(child: Icon(row.type == 'chat' ? Icons.person : Icons.groups)),
+              leading: CircleAvatar(child: Icon(row.type == 'om_social' ? Icons.chat_outlined : row.type == 'chat' ? Icons.person : Icons.groups)),
               title: Text(row.name),
-              subtitle: Text(row.type == 'chat' ? 'محادثة فردية' : row.type == 'group' ? 'مجموعة' : 'قناة'),
+              subtitle: Text(row.type == 'om_social' ? 'صندوق التواصل الاجتماعي' : row.type == 'chat' ? 'محادثة فردية' : row.type == 'group' ? 'مجموعة' : 'قناة'),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (row.unread > 0) Badge(label: Text(row.unread.toString())),
                 IconButton(onPressed: busy || leaving ? null : () => favorite(row),
@@ -220,7 +220,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
           onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
             AssistantChatPage(service: widget.service as AssistantService))),
           icon: const Icon(Icons.auto_awesome), label: const Text('مساعد متجري'))),
-        const Padding(padding: EdgeInsets.all(10), child: Text('واتساب: الربط في مرحلة لاحقة.', textAlign: TextAlign.center)),
+        const Padding(padding: EdgeInsets.all(10), child: Text('واتساب: تظهر المحادثات المتاحة بعد تفعيل إضافة التواصل في أودو.', textAlign: TextAlign.center)),
       ])));
   }
 }
@@ -246,6 +246,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   ChatMessage? reply, editing;
   bool fileUncertain = false, textUncertain = false;
   int get channel => widget.conversation.id;
+  bool get socialReadOnly => widget.conversation.type == 'om_social';
   @override
   void initState() {
     super.initState(); WidgetsBinding.instance.addObserver(this);
@@ -330,7 +331,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
     } finally {if (mounted) setState(() => loading = false);}
   }
   Future<void> send() async {
-    if (sending || loading || textUncertain || composer.text.trim().isEmpty) return;
+    if (socialReadOnly || sending || loading || textUncertain || composer.text.trim().isEmpty) return;
     final draft = composer.text;
     stopTyping();
     setState(() {sending = true; error = null;});
@@ -526,11 +527,11 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
       Text(widget.conversation.name),
       if (remoteTyping.isNotEmpty) const Text('يكتب الآن…', style: TextStyle(fontSize: 12)),
     ]), actions: [
-      IconButton(onPressed: sending ? null : () async {
+      if (!socialReadOnly) IconButton(onPressed: sending ? null : () async {
         await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationInfo(service: widget.service, conversation: widget.conversation)));
         if (mounted) load();
       }, tooltip: 'معلومات المحادثة', icon: const Icon(Icons.info_outline)),
-      IconButton(onPressed: sending ? null : showPins, tooltip: 'الرسائل المثبتة', icon: const Icon(Icons.push_pin_outlined)),
+      if (!socialReadOnly) IconButton(onPressed: sending ? null : showPins, tooltip: 'الرسائل المثبتة', icon: const Icon(Icons.push_pin_outlined)),
       IconButton(onPressed: sending ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttachmentLibrary(service: widget.service, channel: channel))), tooltip: 'المرفقات', icon: const Icon(Icons.attach_file)),
       IconButton(onPressed: loading || sending ? null : () async {await load();}, tooltip: 'تحديث', icon: const Icon(Icons.refresh))
     ]),
@@ -552,7 +553,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   Flexible(child: Text(m.author.isEmpty ? 'رسالة' : m.author, style: Theme.of(context).textTheme.labelMedium)),
-                  if (m.type == 'comment' && (m.body.isNotEmpty || m.attachments > 0))
+                  if (!socialReadOnly && m.type == 'comment' && (m.body.isNotEmpty || m.attachments > 0))
                     PopupMenuButton<String>(enabled: !sending && !loading && !textUncertain,
                       tooltip: 'خيارات الرسالة', onSelected: (action) => chooseAction(action, m),
                       itemBuilder: (_) => [
@@ -573,7 +574,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
                   for (final reaction in m.reactions)
                     ActionChip(label: Text(reaction.emoji + ' ' + reaction.count.toString()),
                       backgroundColor: reaction.mine ? Theme.of(context).colorScheme.secondaryContainer : null,
-                      onPressed: sending || loading || !chatEmojis.contains(reaction.emoji) ? null : () => reactTo(m, reaction.emoji)),
+                      onPressed: socialReadOnly || sending || loading || !chatEmojis.contains(reaction.emoji) ? null : () => reactTo(m, reaction.emoji)),
                 ]),
                 Text(m.date, style: Theme.of(context).textTheme.labelSmall),
               ])));
@@ -606,7 +607,9 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
             ]));
           if (mounted && ok == true) setState(() => fileUncertain = false);
         }, child: const Text('تحقق'))),
-      Padding(padding: const EdgeInsets.all(8), child: Row(children: [
+      if (socialReadOnly)
+        const Padding(padding: EdgeInsets.all(12), child: Text('عرض محادثات التواصل فقط. أرسل من أودو حتى يكتمل ربط مزوّد واتساب وحالات التسليم.')),
+      if (!socialReadOnly) Padding(padding: const EdgeInsets.all(8), child: Row(children: [
         IconButton(onPressed: sending || loading || editing != null || fileUncertain ? null : chooseFile,
           tooltip: 'إرفاق ملف', icon: const Icon(Icons.attach_file)),
         Expanded(child: TextField(controller: composer, onChanged: composerChanged, enabled: !sending && !textUncertain, minLines: 1, maxLines: 4,
