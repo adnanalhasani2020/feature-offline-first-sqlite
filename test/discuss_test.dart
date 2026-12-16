@@ -12,6 +12,17 @@ class FakeDiscuss implements DiscussService {
   int? replyId;
   String? sentText;
   List<ChatMessage> history = [];
+  List<Conversation> inbox = [];
+  String? reacted;
+  bool? added, favorite;
+  @override
+  Future<void> setFavorite(int channel, bool value) async {favorite = value;}
+  @override
+  Future<void> setMessagePin(int channel, int message, bool pinned) async {}
+  @override
+  Future<List<ChatMessage>> pinnedMessages(int channel) async => history.where((m) => m.pinned).toList();
+  @override
+  Future<void> react(int channel, int message, String emoji, bool add) async {reacted = emoji; added = add;}
   @override
   Future<List<ChatContact>> findContacts(String query) async => [
     const ChatContact(2, 22, 'أحمد'), const ChatContact(3, 33, 'علي')];
@@ -22,7 +33,7 @@ class FakeDiscuss implements DiscussService {
     return Conversation(12, groupName ?? 'أحمد', groupName == null ? 'chat' : 'group', 0);
   }
   @override
-  Future<List<Conversation>> conversations({int offset = 0}) async => [];
+  Future<List<Conversation>> conversations({int offset = 0}) async => inbox;
   @override
   Future<List<ChatMessage>> messages(int channel, {int? before}) async => history;
   @override
@@ -46,6 +57,56 @@ class FakeDiscuss implements DiscussService {
 }
 
 void main() {
+  test('reaction summary uses native grouped counts and current partner', () {
+    final groups = parseReactionGroups({'mail.message': [
+      {'id': 7, 'reactions': [
+        {'message': 7, 'content': '👍', 'count': 2, 'partners': [8, 9]},
+        {'message': 99, 'content': '❤️', 'count': 1, 'partners': [8]}
+      ]}
+    ]}, 8);
+    expect(groups[7]!.single.emoji, '👍');
+    expect(groups[7]!.single.count, 2);
+    expect(groups[7]!.single.mine, isTrue);
+    expect(parseReactionGroups({}, 8), isEmpty);
+  });
+  testWidgets('favorite filter and toggle', (tester) async {
+    final service = FakeDiscuss()..inbox = [
+      const Conversation(1, 'أحمد', 'chat', 0, favorite: true),
+      const Conversation(2, 'علي', 'chat', 0)
+    ];
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: service)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('المفضلة'));
+    await tester.pumpAndSettle();
+    expect(find.text('أحمد'), findsOneWidget);
+    expect(find.text('علي'), findsNothing);
+    await tester.tap(find.byTooltip('إزالة من المفضلة'));
+    await tester.pumpAndSettle();
+    expect(service.favorite, isFalse);
+  });
+  testWidgets('reaction chip removes current reaction', (tester) async {
+    final service = FakeDiscuss()..history = [
+      const ChatMessage(51, 'أحمد', 'سؤال', '', false, 0, reactions: [ChatReaction('👍', 2, true)])
+    ];
+    await tester.pumpWidget(MaterialApp(home: ChatThread(service: service,
+      conversation: const Conversation(12, 'أحمد', 'chat', 0))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('👍 2'));
+    await tester.pumpAndSettle();
+    expect(service.reacted, '👍');
+    expect(service.added, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets('pinned messages screen shows pinned content', (tester) async {
+    final service = FakeDiscuss()..history = [
+      const ChatMessage(51, 'أحمد', 'مهم', '', false, 0, pinned: true),
+      const ChatMessage(52, 'علي', 'عادي', '', false, 0)
+    ];
+    await tester.pumpWidget(MaterialApp(home: PinnedMessagesPage(service: service, channel: 12)));
+    await tester.pumpAndSettle();
+    expect(find.text('مهم'), findsOneWidget);
+    expect(find.text('عادي'), findsNothing);
+  });
   test('media preview allows supported raster images and audio only', () {
     expect(canPreviewImage('image/png'), isTrue);
     expect(canPreviewImage('image/svg+xml'), isFalse);
