@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'odoo_bus.dart';
 import 'chat_media.dart';
+import 'conversation_info.dart';
 
 class DiscussLogin extends StatefulWidget {
   const DiscussLogin({super.key});
@@ -490,6 +491,10 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
       Text(widget.conversation.name),
       if (remoteTyping.isNotEmpty) const Text('يكتب الآن…', style: TextStyle(fontSize: 12)),
     ]), actions: [
+      IconButton(onPressed: sending ? null : () async {
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => ConversationInfo(service: widget.service, conversation: widget.conversation)));
+        if (mounted) load();
+      }, tooltip: 'معلومات المحادثة', icon: const Icon(Icons.info_outline)),
       IconButton(onPressed: sending ? null : showPins, tooltip: 'الرسائل المثبتة', icon: const Icon(Icons.push_pin_outlined)),
       IconButton(onPressed: sending ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttachmentLibrary(service: widget.service, channel: channel))), tooltip: 'المرفقات', icon: const Icon(Icons.attach_file)),
       IconButton(onPressed: loading || sending ? null : () async {await load();}, tooltip: 'تحديث', icon: const Icon(Icons.refresh))
