@@ -344,7 +344,39 @@ AssistantReply parseAssistantReply(Object? data) {
   throw const ChatFailure('تعذر التحقق من استجابة المساعد.');
 }
 
+class AssistantProduct {
+  final int id;
+  final String name, unit;
+  final String? availability;
+  const AssistantProduct(this.id, this.name, this.unit, this.availability);
+}
+
+class AssistantCatalog {
+  final List<AssistantProduct> products;
+  final bool more;
+  const AssistantCatalog(this.products, this.more);
+}
+
+AssistantCatalog parseAssistantCatalog(Object? data) {
+  if (data is! Map || data['products'] is! List || data['pricing'] != 'native_quotation' || data['more'] is! bool) {
+    throw const ChatFailure('تعذر التحقق من الكتالوج.');
+  }
+  final rows = <AssistantProduct>[];
+  for (final row in data['products'] as List) {
+    if (row is! Map || row['product_id'] is! int || (row['product_id'] as int) <= 0 ||
+        row['name'] is! String || row['unit'] is! String) {
+      throw const ChatFailure('استجابة الكتالوج غير صالحة.');
+    }
+    final availability = row['availability'];
+    rows.add(AssistantProduct(row['product_id'] as int, row['name'] as String, row['unit'] as String,
+      availability is String && ['available', 'out_of_stock', 'not_tracked'].contains(availability) ? availability : null));
+  }
+  return AssistantCatalog(rows, data['more'] as bool);
+}
+
 abstract class AssistantService {
+  Future<MerchantChatAccountsPage> assistantMerchants({int? before});
+  Future<AssistantCatalog> searchAssistantCatalog(int accountId, String query);
   Future<AssistantReply> askAssistant(String question);
   Future<AssistantReply> selectAssistantAccount(String merchant, int accountId);
 }
@@ -577,6 +609,18 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       ['share', '=', false], ['active', '=', true], ['company_id', '=', company],
       ['id', '!=', _uid], ...extra
     ], ['name', 'partner_id'], limit: 30, order: 'name asc, id asc');
+
+  @override
+  Future<MerchantChatAccountsPage> assistantMerchants({int? before}) => merchantAccounts(before: before);
+
+  @override
+  Future<AssistantCatalog> searchAssistantCatalog(int accountId, String query) async {
+    final text = query.trim();
+    if (accountId <= 0 || text.isEmpty || text.length > 100) throw const ChatFailure('اختر حساباً واكتب اسم الصنف.');
+    return parseAssistantCatalog(await _rpc('/matjari/v1/assistant/catalog', {
+      'account_id': accountId, 'query': text, 'limit': 20,
+    }));
+  }
 
   @override
   Future<AssistantReply> askAssistant(String question) async {
