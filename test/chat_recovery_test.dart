@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matjari_merchant/chat/discuss_screens.dart';
@@ -81,18 +82,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.sendCalls, 1);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'طلب سكر');
-    expect(tester.widget<IconButton>(find.byTooltip('إرسال')).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == 'إرسال')).onPressed, isNull);
     service.failRead = true;
     await tester.tap(find.text('تحقق'));
     await tester.pumpAndSettle();
-    expect(tester.widget<IconButton>(find.byTooltip('إرسال')).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == 'إرسال')).onPressed, isNull);
     service.failRead = false;
     await tester.tap(find.text('تحقق'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('لم تصل؛ احتفظ بالنص'));
     await tester.pumpAndSettle();
     expect(service.sendCalls, 1);
-    expect(tester.widget<IconButton>(find.byTooltip('إرسال')).onPressed, isNotNull);
+    expect(tester.widget<IconButton>(find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == 'إرسال')).onPressed, isNotNull);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'طلب سكر');
     await tester.pumpWidget(const SizedBox.shrink());
   });
