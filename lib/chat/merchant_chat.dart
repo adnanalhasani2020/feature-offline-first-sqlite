@@ -1,0 +1,166 @@
+import 'dart:async';
+import 'dart:math';
+import 'package:flutter/material.dart';
+import 'odoo_discuss.dart';
+
+class MerchantChatDirectory extends StatefulWidget {
+  final MerchantChatService service;
+  const MerchantChatDirectory({super.key, required this.service});
+  @override
+  State<MerchantChatDirectory> createState() => _MerchantChatDirectoryState();
+}
+class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
+  List<MerchantChatAccount> rows = [];
+  int? company, next;
+  bool merchant = false, busy = false;
+  String? error;
+  @override
+  void initState() {super.initState(); initialize();}
+  Future<void> initialize() async {
+    try {
+      final value = await widget.service.merchantCompany();
+      if (mounted) setState(() => company = value);
+    } catch (_) {}
+    if (mounted) await load();
+  }
+  Future<void> load({bool append = false}) async {
+    if (busy) return;
+    setState(() {busy = true; error = null;});
+    try {
+      final data = await widget.service.merchantAccounts(companyId: merchant ? company : null, before: append ? next : null);
+      if (mounted) setState(() {
+        rows = append ? [...rows, ...data.rows.where((r) => !rows.any((old) => old.id == r.id))] : data.rows;
+        next = data.next;
+      });
+    } catch (e) {
+      if (mounted) setState(() {rows = []; next = null; error = e is ChatFailure ? e.message : 'تعذر تحميل الحسابات.';});
+    } finally {if (mounted) setState(() => busy = false);}
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('المحادثات التجارية'), actions: [
+      IconButton(onPressed: busy ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
+    ]),
+    body: SafeArea(child: Column(children: [
+      if (company != null) SegmentedButton<bool>(segments: const [
+        ButtonSegment(value: false, label: Text('تجار حساباتي')),
+        ButtonSegment(value: true, label: Text('عملاء مؤسستي')),
+      ], selected: {merchant}, onSelectionChanged: busy ? null : (value) {
+        setState(() {merchant = value.single; rows = []; next = null;});
+        load();
+      }),
+      const Padding(padding: EdgeInsets.all(12), child: Text('المحادثات متاحة للحسابات التجارية النشطة والمعتمدة فقط.')),
+      if (busy) const LinearProgressIndicator(),
+      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      Expanded(child: ListView(children: [
+        if (!busy && error == null && rows.isEmpty) const ListTile(title: Text('لا توجد حسابات نشطة')),
+        for (final account in rows) ListTile(leading: Icon(merchant ? Icons.person : Icons.storefront),
+          title: Text(account.name), subtitle: const Text('حساب معتمد'),
+          onTap: busy ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
+            MerchantAccountThread(service: widget.service, account: account, company: merchant ? company : null)))),
+        if (next != null) TextButton(onPressed: busy ? null : () => load(append: true), child: const Text('تحميل المزيد'))
+      ])),
+    ])));
+}
+
+String merchantRequestKey() {
+  final random = Random.secure();
+  return List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+}
+
+class MerchantAccountThread extends StatefulWidget {
+  final MerchantChatService service;
+  final MerchantChatAccount account;
+  final int? company;
+  const MerchantAccountThread({super.key, required this.service, required this.account, this.company});
+  @override
+  State<MerchantAccountThread> createState() => _MerchantAccountThreadState();
+}
+class _MerchantAccountThreadState extends State<MerchantAccountThread> with WidgetsBindingObserver {
+  final composer = TextEditingController();
+  List<ChatMessage> rows = [];
+  bool loading = false, sending = false, allowed = false, more = true, foreground = true;
+  String? error, retryKey, retryText;
+  Timer? timer;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    load();
+    timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (foreground && mounted && ModalRoute.of(context)?.isCurrent == true && rows.length <= 50) load();
+    });
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (!foreground && mounted) setState(() {allowed = false; rows = [];});
+    if (foreground && mounted) load();
+  }
+  Future<void> load({bool older = false}) async {
+    if (loading || sending || !foreground) return;
+    setState(() {loading = true; error = null;});
+    try {
+      final result = await widget.service.merchantMessages(widget.account.id, companyId: widget.company,
+        before: older && rows.isNotEmpty ? rows.last.id : null);
+      if (mounted && foreground) setState(() {
+        rows = older ? [...rows, ...result.where((m) => !rows.any((old) => old.id == m.id))] : result;
+        allowed = true; more = result.length == 50;
+      });
+    } catch (e) {
+      if (mounted) setState(() {rows = []; allowed = false; error = e is ChatFailure ? e.message : 'المحادثة غير متاحة.';});
+    } finally {if (mounted) setState(() => loading = false);}
+  }
+  Future<void> send() async {
+    if (!allowed || sending || loading || composer.text.trim().isEmpty) return;
+    final body = composer.text.trim();
+    if (retryText != null && retryText != body) return;
+    retryKey ??= merchantRequestKey();
+    retryText = body;
+    setState(() {sending = true; error = null;});
+    try {
+      await widget.service.merchantSend(widget.account.id, body, retryKey!, companyId: widget.company);
+      if (mounted) {composer.clear(); retryKey = null; retryText = null;}
+    } catch (e) {
+      if (mounted) setState(() => error = 'لم يتأكد الإرسال. أعد المحاولة بنفس النص بعد التحديث.');
+      return;
+    } finally {if (mounted) setState(() => sending = false);}
+    if (mounted) load();
+  }
+  @override
+  void dispose() {timer?.cancel(); composer.dispose(); WidgetsBinding.instance.removeObserver(this); super.dispose();}
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.account.name), actions: [
+      IconButton(onPressed: loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
+    ]),
+    body: SafeArea(child: Column(children: [
+      const Padding(padding: EdgeInsets.all(8), child: Text('محادثة خاصة بالحساب التجاري')),
+      if (loading || sending) const LinearProgressIndicator(),
+      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12), itemCount: rows.length + 1,
+        itemBuilder: (_, index) {
+          if (index == rows.length) return more && rows.isNotEmpty
+            ? TextButton(onPressed: loading || sending ? null : () => load(older: true), child: const Text('رسائل أقدم'))
+            : const SizedBox.shrink();
+          final m = rows[index];
+          return Align(alignment: m.mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+            child: Container(margin: const EdgeInsets.symmetric(vertical: 4), padding: const EdgeInsets.all(12),
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .8),
+              decoration: BoxDecoration(color: m.mine ? Theme.of(context).colorScheme.primaryContainer
+                : Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(m.author, style: Theme.of(context).textTheme.labelMedium),
+                SelectableText(m.body), Text(m.date, style: Theme.of(context).textTheme.labelSmall)
+              ])));
+        })),
+      if (retryKey != null) const Text('حُفظ مفتاح المحاولة لهذه الرسالة حتى تأكيدها.'),
+      Padding(padding: const EdgeInsets.all(8), child: Row(children: [
+        Expanded(child: TextField(controller: composer, enabled: allowed && !sending && retryKey == null,
+          maxLength: 4000, minLines: 1, maxLines: 3,
+          decoration: const InputDecoration(hintText: 'اكتب رسالة…', counterText: '', border: OutlineInputBorder()))),
+        IconButton.filled(onPressed: allowed && !loading && !sending ? send : null,
+          tooltip: retryKey == null ? 'إرسال' : 'إعادة المحاولة', icon: const Icon(Icons.send)),
+      ])),
+    ])));
+}
