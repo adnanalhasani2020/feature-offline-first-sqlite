@@ -25,7 +25,17 @@ List<BusEvent> parseBusEvents(Object? raw) {
     final type = msg['type'] as String;
     final payload = msg['payload'];
     if (type == 'mail.record/insert' && payload is Map) {
-      if (payload.containsKey('mail.message') || payload.containsKey('discuss.channel')) {
+      final messages = payload['mail.message'];
+      if (messages is List && messages.any((row) => row is Map &&
+          (row.containsKey('body') || row.containsKey('reactions') ||
+           row.containsKey('pinned_at') || row.containsKey('attachment_ids') ||
+           row['_DELETE'] == true))) {
+        events.add(const BusEvent(refresh: true));
+      }
+      final channels = payload['discuss.channel'];
+      if (channels is List && channels.any((row) => row is Map &&
+          (row.containsKey('name') || row.containsKey('channel_type') ||
+           row['_DELETE'] == true))) {
         events.add(const BusEvent(refresh: true));
       }
       final members = payload['discuss.channel.member'];
@@ -37,7 +47,7 @@ List<BusEvent> parseBusEvents(Object? raw) {
             events.add(BusEvent(channel: row['channel_id'] as int,
               member: row['id'] as int, partner: row['partner_id'] as int,
               typing: row['isTyping'] as bool));
-          } else {
+          } else if (row.containsKey('is_favorite') || row['_DELETE'] == true) {
             events.add(const BusEvent(refresh: true));
           }
         }
