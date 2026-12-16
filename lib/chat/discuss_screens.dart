@@ -106,6 +106,18 @@ class _InboxState extends State<Inbox> {
         IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         IconButton(onPressed: leaving ? null : logout, tooltip: 'خروج', icon: const Icon(Icons.logout))
       ]),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: leaving || busy ? null : () async {
+          final created = await Navigator.of(context).push<Conversation>(MaterialPageRoute(
+            builder: (_) => NewConversation(service: widget.service)));
+          if (!mounted) return;
+          await refresh();
+          if (!mounted || created == null) return;
+          await Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => ChatThread(service: widget.service, conversation: created)));
+          if (mounted) refresh();
+        },
+        icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
       body: SafeArea(child: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(
           onChanged: (s) => setState(() => search = s),
@@ -119,7 +131,7 @@ class _InboxState extends State<Inbox> {
         if (busy) const LinearProgressIndicator(),
         if (error != null) Padding(padding: const EdgeInsets.all(12), child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
         Expanded(child: RefreshIndicator(onRefresh: () => refresh(), child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(), children: [
+          physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 80), children: [
             if (visible.isEmpty && !busy && error == null)
               const Padding(padding: EdgeInsets.all(24), child: Text('لا توجد محادثات مطابقة.')),
             for (final row in visible) ListTile(
@@ -230,4 +242,90 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
         IconButton.filled(onPressed: sending || loading ? null : send, tooltip: 'إرسال', icon: const Icon(Icons.send)),
       ])),
     ])));
+}
+
+class NewConversation extends StatefulWidget {
+  final DiscussService service;
+  const NewConversation({super.key, required this.service});
+  @override
+  State<NewConversation> createState() => _NewConversationState();
+}
+class _NewConversationState extends State<NewConversation> {
+  final query = TextEditingController(), name = TextEditingController();
+  final selected = <int, ChatContact>{};
+  List<ChatContact> contacts = [];
+  bool group = false, searching = false, creating = false, uncertain = false;
+  String? error;
+  int generation = 0;
+  Future<void> search() async {
+    final token = ++generation;
+    setState(() {searching = true; error = null; contacts = [];});
+    try {
+      final result = await widget.service.findContacts(query.text);
+      if (mounted && generation == token) setState(() => contacts = result);
+    } catch (e) {
+      if (mounted && generation == token) setState(() => error = e is ChatFailure ? e.message : 'تعذر البحث.');
+    } finally {
+      if (mounted && generation == token) setState(() => searching = false);
+    }
+  }
+  Future<void> create() async {
+    if (creating || uncertain || selected.isEmpty || (group && name.text.trim().isEmpty)) return;
+    setState(() {creating = true; error = null;});
+    try {
+      final result = await widget.service.createConversation(
+        selected.values.toList(), groupName: group ? name.text : null);
+      if (mounted) Navigator.of(context).pop(result);
+    } catch (e) {
+      if (mounted) setState(() {
+        error = (e is ChatFailure ? e.message : 'تعذر تأكيد الإنشاء.') + ' ارجع إلى القائمة وتحقق قبل إعادة المحاولة.';
+        uncertain = true;
+      });
+    } finally {if (mounted) setState(() => creating = false);}
+  }
+  @override
+  void dispose() {query.dispose(); name.dispose(); super.dispose();}
+  @override
+  Widget build(BuildContext context) => PopScope(canPop: !creating, child: Scaffold(
+    appBar: AppBar(title: const Text('محادثة جديدة')),
+    body: SafeArea(child: Column(children: [
+      Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+        SegmentedButton<bool>(segments: const [
+          ButtonSegment(value: false, label: Text('فردية'), icon: Icon(Icons.person)),
+          ButtonSegment(value: true, label: Text('مجموعة'), icon: Icon(Icons.group)),
+        ], selected: {group}, onSelectionChanged: creating || uncertain ? null : (values) {
+          setState(() {group = values.single; selected.clear();});
+        }),
+        const SizedBox(height: 8),
+        const Text('المرحلة الحالية: زملاء المؤسسة الداخلية فقط.'),
+        if (group) TextField(controller: name, enabled: !creating && !uncertain,
+          maxLength: 100, onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(labelText: 'اسم المجموعة')),
+        Row(children: [
+          Expanded(child: TextField(controller: query, enabled: !creating && !uncertain,
+            maxLength: 80, decoration: const InputDecoration(labelText: 'اسم الزميل', counterText: ''),
+            onSubmitted: (_) {if (!creating && !uncertain) search();})),
+          IconButton(onPressed: creating || uncertain ? null : search, icon: const Icon(Icons.search), tooltip: 'بحث')
+        ]),
+        if (selected.isNotEmpty) Wrap(spacing: 4, children: [
+          for (final c in selected.values) InputChip(label: Text(c.name),
+            onDeleted: creating || uncertain ? null : () => setState(() => selected.remove(c.userId)))
+        ]),
+        if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      ])),
+      if (searching || creating) const LinearProgressIndicator(),
+      Expanded(child: ListView(children: [
+        for (final c in contacts) CheckboxListTile(title: Text(c.name),
+          value: selected.containsKey(c.userId),
+          onChanged: creating || uncertain ? null : (checked) => setState(() {
+            if (checked == true) {
+              if (!group) selected.clear();
+              if (selected.length < 20) selected[c.userId] = c;
+            } else {selected.remove(c.userId);}
+          })),
+      ])),
+      Padding(padding: const EdgeInsets.all(12), child: FilledButton(
+        onPressed: creating || uncertain || selected.isEmpty || (group && name.text.trim().isEmpty) ? null : create,
+        child: Text(group ? 'إنشاء المجموعة' : 'فتح المحادثة'))),
+    ]))));
 }
