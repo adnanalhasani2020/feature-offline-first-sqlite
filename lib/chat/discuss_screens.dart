@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
+import 'odoo_bus.dart';
 import 'chat_media.dart';
 
 class DiscussLogin extends StatefulWidget {
@@ -69,14 +70,47 @@ class Inbox extends StatefulWidget {
   @override
   State<Inbox> createState() => _InboxState();
 }
-class _InboxState extends State<Inbox> {
+class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   List<Conversation> rows = [];
   String search = '', filter = 'all';
   String? error;
   bool busy = false, more = true, leaving = false;
   int offset = 0;
+  bool foreground = true, live = false;
+  Timer? fallback, debounce;
+  StreamSubscription<BusEvent>? events;
+  StreamSubscription<bool>? status;
   @override
-  void initState() {super.initState(); refresh();}
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    live = widget.service.busConnected;
+    events = widget.service.busEvents.listen((event) {
+      if (event.refresh) scheduleRefresh();
+    });
+    status = widget.service.busStatus.listen((connected) {
+      if (mounted) setState(() => live = connected);
+      if (connected) scheduleRefresh();
+    });
+    widget.service.resumeBus();
+    fallback = Timer.periodic(const Duration(seconds: 30), (_) => scheduleRefresh());
+    refresh();
+  }
+  void scheduleRefresh() {
+    if (!mounted || !foreground || leaving) return;
+    debounce ??= Timer(const Duration(milliseconds: 700), () {
+      debounce = null;
+      if (!mounted || !foreground || ModalRoute.of(context)?.isCurrent != true) return;
+      if (busy) {scheduleRefresh(); return;}
+      unawaited(refresh());
+    });
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (foreground) {widget.service.resumeBus(); scheduleRefresh();}
+    else {debounce?.cancel(); debounce = null; widget.service.pauseBus();}
+  }
   Future<void> refresh({bool append = false}) async {
     if (busy || leaving) return;
     setState(() {busy = true; error = null;});
@@ -110,7 +144,12 @@ class _InboxState extends State<Inbox> {
     if (mounted) Navigator.of(context).pop();
   }
   @override
-  void dispose() {widget.service.close(); super.dispose();}
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    fallback?.cancel(); debounce?.cancel();
+    unawaited(events?.cancel()); unawaited(status?.cancel());
+    widget.service.close(); super.dispose();
+  }
   @override
   Widget build(BuildContext context) {
     final visible = rows.where((r) => r.name.toLowerCase().contains(search.toLowerCase()) &&
@@ -118,6 +157,7 @@ class _InboxState extends State<Inbox> {
     final ordered = [...visible.where((r) => r.favorite), ...visible.where((r) => !r.favorite)];
     return Scaffold(
       appBar: AppBar(title: const Text('المحادثات'), actions: [
+        Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
         IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         IconButton(onPressed: leaving ? null : logout, tooltip: 'خروج', icon: const Icon(Icons.logout))
       ]),
@@ -182,22 +222,80 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   List<ChatMessage> rows = [];
   bool loading = false, sending = false, more = true, active = true;
   String? error;
-  Timer? timer;
+  Timer? timer, busDebounce, typingStop, remoteExpiry;
+  StreamSubscription<BusEvent>? threadEvents;
+  StreamSubscription<bool>? threadStatus;
+  final remoteTyping = <int, DateTime>{};
+  bool typingSent = false;
+  DateTime? lastTyping;
   ChatMessage? reply, editing;
   bool fileUncertain = false;
   int get channel => widget.conversation.id;
   @override
   void initState() {
     super.initState(); WidgetsBinding.instance.addObserver(this);
-    load();
-    timer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (active && !sending && ModalRoute.of(context)?.isCurrent == true && rows.length <= 50) load();
+    threadEvents = widget.service.busEvents.listen(onBus);
+    threadStatus = widget.service.busStatus.listen((connected) {
+      if (!connected && mounted) setState(() {remoteTyping.clear(); typingSent = false;});
+      if (connected) scheduleThreadRefresh();
     });
+    load();
+    timer = Timer.periodic(const Duration(seconds: 20), (_) => scheduleThreadRefresh());
+    remoteExpiry = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (!mounted || remoteTyping.isEmpty) return;
+      final now = DateTime.now();
+      if (remoteTyping.values.any((expires) => expires.isBefore(now))) {
+        setState(() => remoteTyping.removeWhere((_, expires) => expires.isBefore(now)));
+      }
+    });
+  }
+  void onBus(BusEvent event) {
+    if (!mounted || !active || ModalRoute.of(context)?.isCurrent != true) return;
+    if (event.refresh) scheduleThreadRefresh();
+    if (event.channel == channel && event.member != null && event.partner != null &&
+        event.partner != widget.service.currentPartner && event.typing != null) {
+      setState(() {
+        if (event.typing == true) {
+          remoteTyping[event.member!] = DateTime.now().add(const Duration(seconds: 8));
+        } else {remoteTyping.remove(event.member);}
+      });
+    }
+  }
+  void scheduleThreadRefresh() {
+    if (!mounted || !active || ModalRoute.of(context)?.isCurrent != true) return;
+    busDebounce ??= Timer(const Duration(milliseconds: 600), () {
+      busDebounce = null;
+      if (!mounted || !active || ModalRoute.of(context)?.isCurrent != true) return;
+      if (loading || sending) {scheduleThreadRefresh(); return;}
+      if (rows.length <= 50) unawaited(load());
+    });
+  }
+  Future<void> sendTyping(bool value) async {
+    try {await widget.service.notifyTyping(channel, value);} catch (_) {}
+  }
+  void stopTyping() {
+    typingStop?.cancel();
+    if (!typingSent) return;
+    typingSent = false;
+    lastTyping = null;
+    unawaited(sendTyping(false));
+  }
+  void composerChanged(String value) {
+    if (!active || !widget.service.busConnected || editing != null || value.trim().isEmpty) {
+      stopTyping(); return;
+    }
+    final now = DateTime.now();
+    if (!typingSent || lastTyping == null || now.difference(lastTyping!).inSeconds >= 4) {
+      typingSent = true; lastTyping = now; unawaited(sendTyping(true));
+    }
+    typingStop?.cancel();
+    typingStop = Timer(const Duration(seconds: 5), stopTyping);
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     active = state == AppLifecycleState.resumed;
-    if (active && mounted) load();
+    if (active && mounted) scheduleThreadRefresh();
+    else {stopTyping(); if (mounted) setState(() => remoteTyping.clear());}
   }
   Future<void> load({bool older = false}) async {
     if (loading || sending) return;
@@ -219,6 +317,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
   Future<void> send() async {
     if (sending || loading || composer.text.trim().isEmpty) return;
     final draft = composer.text;
+    stopTyping();
     setState(() {sending = true; error = null;});
     try {
       final target = editing;
@@ -380,10 +479,17 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
     if (mounted) load();
   }
   @override
-  void dispose() {timer?.cancel(); WidgetsBinding.instance.removeObserver(this); composer.dispose(); super.dispose();}
+  void dispose() {
+    timer?.cancel(); busDebounce?.cancel(); remoteExpiry?.cancel(); stopTyping();
+    unawaited(threadEvents?.cancel()); unawaited(threadStatus?.cancel());
+    WidgetsBinding.instance.removeObserver(this); composer.dispose(); super.dispose();
+  }
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.conversation.name), actions: [
+    appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(widget.conversation.name),
+      if (remoteTyping.isNotEmpty) const Text('يكتب الآن…', style: TextStyle(fontSize: 12)),
+    ]), actions: [
       IconButton(onPressed: sending ? null : showPins, tooltip: 'الرسائل المثبتة', icon: const Icon(Icons.push_pin_outlined)),
       IconButton(onPressed: sending ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AttachmentLibrary(service: widget.service, channel: channel))), tooltip: 'المرفقات', icon: const Icon(Icons.attach_file)),
       IconButton(onPressed: loading || sending ? null : () async {await load();}, tooltip: 'تحديث', icon: const Icon(Icons.refresh))
@@ -459,7 +565,7 @@ class _ChatThreadState extends State<ChatThread> with WidgetsBindingObserver {
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
         IconButton(onPressed: sending || loading || editing != null || fileUncertain ? null : chooseFile,
           tooltip: 'إرفاق ملف', icon: const Icon(Icons.attach_file)),
-        Expanded(child: TextField(controller: composer, enabled: !sending, minLines: 1, maxLines: 4,
+        Expanded(child: TextField(controller: composer, onChanged: composerChanged, enabled: !sending, minLines: 1, maxLines: 4,
           maxLength: 10000, decoration: const InputDecoration(hintText: 'اكتب رسالة…', counterText: '', border: OutlineInputBorder()))),
         IconButton(onPressed: sending || loading || editing != null || fileUncertain ? null : recordVoice,
           tooltip: 'تسجيل صوتي', icon: const Icon(Icons.mic_none)),
