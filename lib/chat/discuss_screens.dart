@@ -211,6 +211,10 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
           onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
             MerchantChatDirectory(service: widget.service as MerchantChatService))),
           icon: const Icon(Icons.storefront), label: const Text('محادثات العملاء والتجار'))),
+        if (widget.service is OdooDiscuss) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: OutlinedButton.icon(
+          onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
+            MerchantChatDirectory(service: FamilyChatAdapter(widget.service as OdooDiscuss), familyMode: true))),
+          icon: const Icon(Icons.family_restroom), label: const Text('محادثات الأسرة'))),
         const Padding(padding: EdgeInsets.all(10), child: Text('الذكاء الاصطناعي وواتساب: الربط في مرحلة لاحقة.', textAlign: TextAlign.center)),
       ])));
   }
