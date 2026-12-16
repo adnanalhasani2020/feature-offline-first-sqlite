@@ -58,6 +58,9 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       if (mounted && generation == token) setState(() => busy = false);
     }
   }
+  Future<void> openCatalog() async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AssistantCatalogPage(service: widget.service)));
+  }
   @override
   void dispose() {
     generation++;
@@ -68,6 +71,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('مساعد متجري'), actions: [
+      IconButton(onPressed: busy ? null : openCatalog, tooltip: 'البحث عن الأصناف', icon: const Icon(Icons.storefront)),
       IconButton(onPressed: clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
     ]),
     body: SafeArea(child: Column(children: [
@@ -127,4 +131,94 @@ class AssistantCard extends StatelessWidget {
               child: const Text('اختيار'))),
       ])));
   }
+}
+
+class AssistantCatalogPage extends StatefulWidget {
+  final AssistantService service;
+  const AssistantCatalogPage({super.key, required this.service});
+  @override
+  State<AssistantCatalogPage> createState() => _AssistantCatalogPageState();
+}
+class _AssistantCatalogPageState extends State<AssistantCatalogPage> with WidgetsBindingObserver {
+  final query = TextEditingController();
+  List<MerchantChatAccount> accounts = [];
+  int? selected, next;
+  AssistantCatalog? result;
+  bool busy = false, active = true;
+  int generation = 0;
+  String? error;
+  @override
+  void initState() {
+    super.initState(); WidgetsBinding.instance.addObserver(this); loadAccounts();
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    active = state == AppLifecycleState.resumed;
+    if (!mounted) return;
+    if (!active) {
+      generation++; query.clear();
+      setState(() {accounts = []; selected = null; next = null; result = null; error = null; busy = false;});
+    } else {loadAccounts();}
+  }
+  Future<void> loadAccounts({bool append = false}) async {
+    if (busy || !active) return;
+    final token = ++generation;
+    setState(() {busy = true; error = null;});
+    try {
+      final page = await widget.service.assistantMerchants(before: append ? next : null);
+      if (mounted && token == generation) setState(() {
+        accounts = append ? [...accounts, ...page.rows.where((r) => !accounts.any((a) => a.id == r.id))] : page.rows;
+        next = page.next;
+        if (!accounts.any((a) => a.id == selected)) selected = null;
+      });
+    } catch (e) {
+      if (mounted && token == generation) setState(() {
+        accounts = []; selected = null; next = null; result = null;
+        error = e is ChatFailure ? e.message : 'تعذر قراءة الحسابات المعتمدة.';
+      });
+    } finally {if (mounted && token == generation) setState(() => busy = false);}
+  }
+  Future<void> search() async {
+    final account = selected, text = query.text.trim();
+    if (!active || busy || account == null || text.isEmpty || text.length > 100) return;
+    final token = ++generation;
+    setState(() {busy = true; error = null; result = null;});
+    try {
+      final found = await widget.service.searchAssistantCatalog(account, text);
+      if (mounted && generation == token) setState(() => result = found);
+    } catch (e) {
+      if (mounted && generation == token) setState(() => error = e is ChatFailure ? e.message : 'تعذر البحث في كتالوج أودو.');
+    } finally {if (mounted && generation == token) setState(() => busy = false);}
+  }
+  @override
+  void dispose() {
+    generation++; WidgetsBinding.instance.removeObserver(this); query.dispose(); super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('مساعد المبيعات — البحث'), actions: [
+      IconButton(onPressed: busy ? null : () => loadAccounts(), tooltip: 'تحديث الحسابات', icon: const Icon(Icons.refresh))
+    ]),
+    body: SafeArea(child: ListView(padding: const EdgeInsets.all(12), children: [
+      const Text('اختر التاجر المعتمد قبل البحث. الأسعار النهائية تحددها عروض أودو.'),
+      const SizedBox(height: 8),
+      DropdownButton<int>(isExpanded: true, value: selected, hint: const Text('اختر حساب التاجر'),
+        items: accounts.map((a) => DropdownMenuItem(value: a.id, child: Text(a.name + ' — ' + a.id.toString()))).toList(),
+        onChanged: busy ? null : (id) => setState(() {selected = id; result = null; error = null;})),
+      if (next != null) TextButton(onPressed: busy ? null : () => loadAccounts(append: true), child: const Text('المزيد من الحسابات')),
+      Row(children: [
+        Expanded(child: TextField(controller: query, enabled: selected != null && !busy,
+          maxLength: 100, onSubmitted: (_) => search(),
+          decoration: const InputDecoration(labelText: 'اسم الصنف', counterText: ''))),
+        IconButton(onPressed: selected == null || busy ? null : search, tooltip: 'بحث في الكتالوج', icon: const Icon(Icons.search)),
+      ]),
+      if (busy) const LinearProgressIndicator(),
+      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (result?.products.isEmpty == true) const Text('لا توجد أصناف مطابقة.'),
+      if (result != null)
+        for (final p in result!.products) Card(child: ListTile(
+          title: Text(p.name), subtitle: Text('الوحدة: ' + p.unit),
+          trailing: Text(p.availability == 'available' ? 'متوفر' : p.availability == 'out_of_stock' ? 'غير متوفر' : 'غير محدد'))),
+      if (result?.more == true) const Text('هناك نتائج إضافية. ضيّق البحث باسم أكثر تحديداً.'),
+    ])));
 }
