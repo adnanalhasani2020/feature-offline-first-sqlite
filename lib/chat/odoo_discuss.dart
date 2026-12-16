@@ -35,7 +35,33 @@ String plainBody(Object? body) {
 class Conversation {
   final int id, unread;
   final String name, type;
-  const Conversation(this.id, this.name, this.type, this.unread);
+  final bool favorite;
+  const Conversation(this.id, this.name, this.type, this.unread, {this.favorite = false});
+}
+
+const chatEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+class ChatReaction {
+  final String emoji;
+  final int count;
+  final bool mine;
+  const ChatReaction(this.emoji, this.count, this.mine);
+}
+
+Map<int, List<ChatReaction>> parseReactionGroups(Object? result, int partner) {
+  final parsed = <int, List<ChatReaction>>{};
+  if (result is! Map || result['mail.message'] is! List) return parsed;
+  for (final message in result['mail.message'] as List) {
+    if (message is! Map || message['id'] is! int || message['reactions'] is! List) continue;
+    parsed[message['id'] as int] = [
+      for (final group in message['reactions'] as List)
+        if (group is Map && group['content'] is String && group['count'] is int &&
+            (group['count'] as int) > 0 && group['message'] == message['id'])
+          ChatReaction(group['content'] as String, group['count'] as int,
+            group['partners'] is List && (group['partners'] as List).contains(partner))
+    ];
+  }
+  return parsed;
 }
 
 class ChatMessage {
@@ -45,7 +71,9 @@ class ChatMessage {
   final int attachments;
   final int? parentId;
   final String type;
-  const ChatMessage(this.id, this.author, this.body, this.date, this.mine, this.attachments, {this.parentId, this.type = 'comment'});
+  final bool pinned;
+  final List<ChatReaction> reactions;
+  const ChatMessage(this.id, this.author, this.body, this.date, this.mine, this.attachments, {this.parentId, this.type = 'comment', this.pinned = false, this.reactions = const []});
   bool get canEdit => mine && type == 'comment' && attachments == 0 && body.trim().isNotEmpty;
 }
 
@@ -141,6 +169,10 @@ PendingAttachment parsePendingAttachment(Object? result) {
 }
 
 abstract class DiscussService {
+  Future<void> setFavorite(int channel, bool favorite);
+  Future<void> setMessagePin(int channel, int message, bool pinned);
+  Future<List<ChatMessage>> pinnedMessages(int channel);
+  Future<void> react(int channel, int message, String emoji, bool add);
   Future<void> sendFile(int channel, String name, Uint8List bytes, {String caption = '', int? replyTo});
   Future<Uint8List> downloadFile(int channel, ChatAttachment file);
   Future<List<ChatAttachment>> attachments(int channel, {int? before});
@@ -331,7 +363,7 @@ class OdooDiscuss implements DiscussService {
     return _read('discuss.channel.member', [
       ['partner_id', '=', _partner], ['channel_id.active', '=', true],
       if (channel != null) ['channel_id', '=', channel],
-    ], ['channel_id', 'message_unread_counter'], limit: channel == null ? 50 : 1,
+    ], ['channel_id', 'message_unread_counter', 'is_favorite'], limit: channel == null ? 50 : 1,
         offset: offset, order: 'last_interest_dt desc, id desc');
   }
 
@@ -419,21 +451,88 @@ class OdooDiscuss implements DiscussService {
           Conversation(_relationId(m['channel_id'])!,
             byId[_relationId(m['channel_id'])]!['name'].toString(),
             byId[_relationId(m['channel_id'])]!['channel_type'].toString(),
-            (m['message_unread_counter'] as num?)?.toInt() ?? 0)
+            (m['message_unread_counter'] as num?)?.toInt() ?? 0, favorite: m['is_favorite'] == true)
     ];
   }
+
+  ChatMessage _messageFromRow(Map<String, dynamic> row, {List<ChatReaction> reactions = const []}) =>
+    ChatMessage(row['id'] as int, _relationName(row['author_id']),
+      plainBody(row['body']), row['date'].toString(), _relationId(row['author_id']) == _partner,
+      (row['attachment_ids'] as List?)?.length ?? 0,
+      parentId: _relationId(row['parent_id']), type: row['message_type'].toString(),
+      pinned: row['pinned_at'] is String, reactions: reactions);
+
+  static const _messageFields = ['author_id', 'body', 'date', 'attachment_ids', 'parent_id',
+    'message_type', 'pinned_at'];
 
   @override
   Future<List<ChatMessage>> messages(int channel, {int? before}) async {
     await _checkMember(channel);
     final records = await _read('mail.message', [
       ['model', '=', 'discuss.channel'], ['res_id', '=', channel],
+      ['message_type', '!=', 'user_notification'],
       if (before != null) ['id', '<', before],
-    ], ['author_id', 'body', 'date', 'attachment_ids', 'parent_id', 'message_type']);
-    return records.map((r) => ChatMessage(r['id'] as int, _relationName(r['author_id']),
-      plainBody(r['body']), r['date'].toString(), _relationId(r['author_id']) == _partner,
-      (r['attachment_ids'] as List?)?.length ?? 0,
-      parentId: _relationId(r['parent_id']), type: r['message_type'].toString())).toList();
+    ], _messageFields);
+    // Reactions are exposed by Discuss Store, not the administrator-only reaction_ids field.
+    final data = await _rpc('/mail/store', {
+      'fetch_params': [['/discuss/channel/messages', {
+        'channel_id': channel, 'fetch_params': {'limit': 50, if (before != null) 'before': before}
+      }, 1]], 'context': {'uid': _uid}
+    });
+    final groups = parseReactionGroups(data, _partner!);
+    return records.map((r) => _messageFromRow(r, reactions: groups[r['id']] ?? const [])).toList();
+  }
+
+  @override
+  Future<List<ChatMessage>> pinnedMessages(int channel) async {
+    await _checkMember(channel);
+    final records = await _read('mail.message', [
+      ['model', '=', 'discuss.channel'], ['res_id', '=', channel],
+      ['pinned_at', '!=', false], ['message_type', '!=', 'user_notification'],
+    ], _messageFields, order: 'pinned_at desc, id desc');
+    return records.map((row) => _messageFromRow(row)).toList();
+  }
+
+  @override
+  Future<void> setFavorite(int channel, bool favorite) async {
+    await _checkMember(channel);
+    await _rpc('/mail/store', {
+      'fetch_params': [['/discuss/channel/favorite', {'channel_id': channel, 'is_favorite': favorite}]],
+      'context': {'uid': _uid}
+    });
+    final members = await _members(channel: channel);
+    if (members.length != 1 || members.single['is_favorite'] != favorite) {
+      throw const ChatFailure('لم يتأكد تحديث المفضلة.');
+    }
+  }
+
+  @override
+  Future<void> setMessagePin(int channel, int message, bool pinned) async {
+    await _checkMessage(channel, message);
+    await _rpc('/web/dataset/call_kw', {
+      'model': 'discuss.channel', 'method': 'set_message_pin',
+      'args': [[channel]], 'kwargs': {'message_id': message, 'pinned': pinned}
+    });
+    final rows = await _read('mail.message', [
+      ['id', '=', message], ['model', '=', 'discuss.channel'], ['res_id', '=', channel]
+    ], ['pinned_at'], limit: 1);
+    if (rows.length != 1 || (rows.single['pinned_at'] is String) != pinned) {
+      throw const ChatFailure('لم يتأكد تثبيت الرسالة.');
+    }
+  }
+
+  @override
+  Future<void> react(int channel, int message, String emoji, bool add) async {
+    if (!chatEmojis.contains(emoji)) throw const ChatFailure('رمز غير مدعوم.');
+    final row = await _checkMessage(channel, message);
+    if (row['message_type'] != 'comment') throw const ChatFailure('لا يمكن التفاعل مع هذه الرسالة.');
+    final data = await _rpc('/mail/message/reaction', {
+      'message_id': message, 'content': emoji, 'action': add ? 'add' : 'remove'
+    });
+    if (data is! Map || data['mail.message'] is! List ||
+        !(data['mail.message'] as List).any((r) => r is Map && r['id'] == message)) {
+      throw const ChatFailure('لم يتأكد التفاعل. حدّث المحادثة.');
+    }
   }
 
   @override
