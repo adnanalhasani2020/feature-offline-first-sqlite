@@ -44,7 +44,27 @@ class ChatMessage {
   const ChatMessage(this.id, this.author, this.body, this.date, this.mine, this.attachments);
 }
 
+class ChatContact {
+  final int userId, partnerId;
+  final String name;
+  const ChatContact(this.userId, this.partnerId, this.name);
+}
+
+int createdChannelId(Object? data) {
+  if (data is Map && data['DataResponse'] is List) {
+    for (final row in data['DataResponse'] as List) {
+      if (row is Map && row['id'] == 1 && row['_resolve'] == true &&
+          row['channel'] is int && (row['channel'] as int) > 0) {
+        return row['channel'] as int;
+      }
+    }
+  }
+  throw const ChatFailure('لم يصل تأكيد الإنشاء. حدّث القائمة قبل إعادة المحاولة.');
+}
+
 abstract class DiscussService {
+  Future<List<ChatContact>> findContacts(String query);
+  Future<Conversation> createConversation(List<ChatContact> contacts, {String? groupName});
   Future<List<Conversation>> conversations({int offset = 0});
   Future<List<ChatMessage>> messages(int channel, {int? before});
   Future<void> send(int channel, String text);
@@ -142,6 +162,70 @@ class OdooDiscuss implements DiscussService {
     if (channel <= 0 || (await _members(channel: channel)).isEmpty) {
       throw const ChatFailure('هذه المحادثة لم تعد متاحة لحسابك.');
     }
+  }
+
+  // Internal colleagues only for this milestone. Merchant/customer discovery
+  // needs the verified merchant-account and family relationship adapters.
+  Future<int> _ownCompany() async {
+    final uid = _uid;
+    if (uid == null) throw const ChatFailure('سجل الدخول أولاً.');
+    final rows = await _read('res.users', [['id', '=', uid]], ['share', 'company_id'], limit: 1);
+    if (rows.length != 1 || rows.first['share'] != false) {
+      throw const ChatFailure('إنشاء المحادثات حالياً للموظفين الداخليين فقط.');
+    }
+    final company = _relationId(rows.first['company_id']);
+    if (company == null) throw const ChatFailure('لم يتم تحديد مؤسسة الحساب.');
+    return company;
+  }
+
+  Future<List<Map<String, dynamic>>> _colleagues(int company, List<dynamic> extra) =>
+    _read('res.users', [
+      ['share', '=', false], ['active', '=', true], ['company_id', '=', company],
+      ['id', '!=', _uid], ...extra
+    ], ['name', 'partner_id'], limit: 30, order: 'name asc, id asc');
+
+  @override
+  Future<List<ChatContact>> findContacts(String query) async {
+    final term = query.trim();
+    if (term.length < 2 || term.length > 80) return [];
+    final company = await _ownCompany();
+    final rows = await _colleagues(company, [['name', 'ilike', term]]);
+    return [
+      for (final row in rows)
+        if (row['id'] is int && _relationId(row['partner_id']) != null)
+          ChatContact(row['id'] as int, _relationId(row['partner_id'])!, row['name'].toString())
+    ];
+  }
+
+  @override
+  Future<Conversation> createConversation(List<ChatContact> contacts, {String? groupName}) async {
+    final name = groupName?.trim();
+    final ids = contacts.map((c) => c.userId).toSet();
+    if (ids.isEmpty || ids.length != contacts.length || ids.length > 20 ||
+        (name == null && ids.length != 1) ||
+        (name != null && (name.isEmpty || name.length > 100))) {
+      throw const ChatFailure('تحقق من الأعضاء واسم المجموعة.');
+    }
+    final company = await _ownCompany();
+    final verified = await _colleagues(company, [['id', 'in', ids.toList()]]);
+    if (verified.length != ids.length || verified.any((row) =>
+        !contacts.any((c) => c.userId == row['id'] && c.partnerId == _relationId(row['partner_id'])))) {
+      throw const ChatFailure('أحد الأعضاء لم يعد متاحاً.');
+    }
+    final result = await _rpc('/mail/store', {
+      'fetch_params': [[
+        name == null ? '/discuss/get_or_create_chat' : '/discuss/create_group',
+        name == null ? {'partners_to': [contacts.single.partnerId]} :
+          {'users_to': [_uid, ...ids], 'name': name},
+        1
+      ]],
+      'context': {'uid': _uid}
+    });
+    final channel = createdChannelId(result);
+    await _checkMember(channel);
+    final rows = await _read('discuss.channel', [['id', '=', channel]], ['name', 'channel_type'], limit: 1);
+    if (rows.length != 1) throw const ChatFailure('تم الطلب لكن تعذر فتح المحادثة. حدّث القائمة.');
+    return Conversation(channel, rows.first['name'].toString(), rows.first['channel_type'].toString(), 0);
   }
 
   @override
