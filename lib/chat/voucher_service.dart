@@ -85,3 +85,81 @@ Map<String, dynamic> voucherDecisionPayload(int account, int? company,
   return {'voucher_id': row.id, 'revision': row.revision, 'action': action,
     if (company != null) 'company_id': company, 'reason': reason.trim()};
 }
+
+abstract class VoucherSubmissionService {
+  Future<VoucherCurrencies> voucherCurrencies(int account, int? company);
+  Future<VoucherRow> submitVoucher(int account, int? company, String key, VoucherDraft draft);
+}
+
+class VoucherCurrency {
+  final int id;
+  final String code;
+  final num rounding;
+  const VoucherCurrency(this.id, this.code, this.rounding);
+}
+
+class VoucherCurrencies {
+  final int companyCurrency;
+  final List<VoucherCurrency> rows;
+  const VoucherCurrencies(this.companyCurrency, this.rows);
+}
+
+VoucherCurrencies parseVoucherCurrencies(Object? raw) {
+  if (raw is! Map || !_id(raw['company_currency_id']) ||
+      raw['rows'] is! List || (raw['rows'] as List).length > 300) _invalid();
+  final rows = <VoucherCurrency>[];
+  final ids = <int>{};
+  for (final item in raw['rows'] as List) {
+    if (item is! Map || !_id(item['id']) || !_text(item['code'], 16) ||
+        item['code'] == '' || item['rounding'] is! num ||
+        !(item['rounding'] as num).isFinite || (item['rounding'] as num) <= 0 ||
+        !ids.add(item['id'] as int)) _invalid();
+    rows.add(VoucherCurrency(item['id'] as int, item['code'] as String, item['rounding'] as num));
+  }
+  if (!ids.contains(raw['company_currency_id'])) _invalid();
+  return VoucherCurrencies(raw['company_currency_id'] as int, List.unmodifiable(rows));
+}
+
+String? normalizeVoucherAmount(String input, num rounding) {
+  var value = input.trim().replaceAll('٫', '.').replaceAll(',', '.');
+  for (var i = 0; i < 10; i++) {
+    value = value.replaceAll('٠١٢٣٤٥٦٧٨٩'[i], '$i').replaceAll('۰۱۲۳۴۵۶۷۸۹'[i], '$i');
+  }
+  if (!RegExp(r'^[0-9]{1,12}(\.[0-9]{1,6})?$').hasMatch(value) ||
+      !rounding.isFinite || rounding <= 0) return null;
+  BigInt scaled(String text) {
+    final parts = text.split('.');
+    return BigInt.parse(parts.first + (parts.length == 2 ? parts.last : '').padRight(6,'0'));
+  }
+  final stepText = rounding.toStringAsFixed(6);
+  if (num.tryParse(stepText) != rounding) return null;
+  final step = scaled(stepText), amount = scaled(value);
+  if (step <= BigInt.zero || amount <= BigInt.zero || amount % step != BigInt.zero) return null;
+  final numeric = num.tryParse(value);
+  if (numeric == null || !numeric.isFinite ||
+      scaled(numeric.toStringAsFixed(6)) != amount) return null;
+  return value;
+}
+
+class VoucherDraft {
+  final String kind, amount, date, method, reference, note;
+  final VoucherCurrency currency;
+  const VoucherDraft({required this.kind, required this.amount, required this.date,
+    required this.method, required this.currency, this.reference = '', this.note = ''});
+}
+
+Map<String, dynamic> voucherSubmitPayload(int account, int? company, String key, VoucherDraft draft) {
+  final amount = normalizeVoucherAmount(draft.amount, draft.currency.rounding);
+  if (!_id(account) || (company != null && !_id(company)) ||
+      !RegExp(r'^[A-Za-z0-9_-]{16,80}$').hasMatch(key) ||
+      !['receipt','disbursement'].contains(draft.kind) ||
+      !['cash','bank','other'].contains(draft.method) || !_id(draft.currency.id) ||
+      amount == null || parseStatementDate(draft.date) == null ||
+      draft.date.compareTo(statementDate(DateTime.now())) > 0 ||
+      draft.reference.length > 120 || draft.note.length > 1000 ||
+      draft.reference.contains('\u0000') || draft.note.contains('\u0000')) _invalid();
+  return {'account_id': account, if (company != null) 'company_id': company,
+    'request_key': key, 'kind': draft.kind, 'currency_id': draft.currency.id,
+    'amount': amount, 'payment_date': draft.date, 'method': draft.method,
+    'reference': draft.reference.trim(), 'note': draft.note.trim()};
+}
