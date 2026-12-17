@@ -9,6 +9,7 @@ import 'financial_documents.dart';
 import 'voucher_service.dart';
 import 'voucher_proofs.dart';
 import 'voucher_approval.dart';
+import 'voucher_settlement.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -490,7 +491,32 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService {
+  @override
+  Future<SettlementOptions> settlementOptions(int account,int company,VoucherRow row,{int? before}) async {
+    checkSettlementScope(account,company,row);
+    if (before != null && before <= 0) throw const ChatFailure('صفحة غير صالحة.');
+    return parseSettlementOptions(await _rpc('/vouchers/v1/settlement/options',{
+      'voucher_id':row.id,'company_id':company,if (before != null) 'before_id':before,
+    }),row,before:before);
+  }
+
+  @override
+  Future<SettlementPlan> previewSettlement(int account,int company,VoucherRow row,
+      SettlementOptions options,List<int> invoices) async {
+    final payload = settlementPreviewPayload(account,company,row,options,invoices);
+    return parseSettlementPlan(await _rpc('/vouchers/v1/settlement/batch/preview',payload),
+      row,invoices,options.currencyId);
+  }
+
+  @override
+  Future<VoucherRow> confirmSettlement(int account,int company,VoucherRow row,
+      SettlementPlan plan,{required bool confirmed}) async {
+    final payload = settlementConfirmPayload(account,company,row,plan,confirmed:confirmed);
+    return parseSettlementResult(await _rpc('/vouchers/v1/settlement/batch/confirm',payload),
+      account,company,row,plan);
+  }
+
   @override
   Future<VoucherApprovalOptions> voucherApprovalOptions(int account, int company, VoucherRow row) async {
     checkApprovalScope(account, company, row);
