@@ -355,12 +355,21 @@ AssistantReply parseAssistantReply(Object? data) {
   throw const ChatFailure('تعذر التحقق من استجابة المساعد.');
 }
 
+class SaleUnit {
+  final int id;
+  final String name;
+  final num baseQuantity;
+  const SaleUnit(this.id,this.name,this.baseQuantity);
+}
 class AssistantProduct {
   final int id;
   final String name, unit;
   final String? availability;
   final num? availableQuantity;
-  const AssistantProduct(this.id, this.name, this.unit, this.availability, {this.availableQuantity});
+  final int? baseUnitId;
+  final List<SaleUnit> saleUnits;
+  const AssistantProduct(this.id, this.name, this.unit, this.availability,
+    {this.availableQuantity,this.baseUnitId,this.saleUnits=const []});
 }
 
 class AssistantCatalog {
@@ -426,8 +435,28 @@ RemoteCatalogPage parseRemoteCatalog(Object? data, int after) {
     final quantity = rawQuantity is num && rawQuantity.isFinite && rawQuantity >= 0 &&
       ((status == 'available' && rawQuantity > 0) || (status == 'out_of_stock' && rawQuantity == 0))
       ? rawQuantity : null;
+    final baseId=row['base_unit_id'];
+    final rawUnits=row['sale_units'];
+    final units=<SaleUnit>[];
+    if(baseId!=null||rawUnits!=null){
+      if(baseId is! int||baseId<=0||rawUnits is! List||rawUnits.isEmpty||rawUnits.length>50){
+        throw const ChatFailure('وحدات البيع غير صالحة.');
+      }
+      final ids=<int>{};
+      for(final u in rawUnits){
+        if(u is! Map||u['id'] is! int||(u['id'] as int)<=0||!ids.add(u['id'] as int)||
+          u['name'] is! String||(u['name'] as String).trim().isEmpty||
+          u['base_quantity'] is! num||!(u['base_quantity'] as num).isFinite||(u['base_quantity'] as num)<=0){
+          throw const ChatFailure('وحدة بيع غير صالحة.');
+        }
+        units.add(SaleUnit(u['id'] as int,u['name'] as String,u['base_quantity'] as num));
+      }
+      if(!units.any((u)=>u.id==baseId&&u.baseQuantity==1&&u.name==row['unit'])){
+        throw const ChatFailure('وحدة المخزون غير صالحة.');
+      }
+    }
     products.add(AssistantProduct(last, row['name'] as String, row['unit'] as String, status,
-      availableQuantity: quantity));
+      availableQuantity: quantity,baseUnitId:baseId as int?,saleUnits:List.unmodifiable(units)));
   }
   final next = data['next_after_id'];
   if (next != null && (next is! int || next != last || next <= after)) {
@@ -486,14 +515,19 @@ abstract class RemoteOrderService {
       {String fulfillment = 'pickup', String paymentMethod = 'credit'});
 }
 
+abstract class RemoteUnitOrderService {
+  Future<String> submitRemoteUnitOrder(int account,String key,Map<int,num> quantities,
+    Map<int,int> units,{required String fulfillment,required String paymentMethod});
+}
+
 Map<String, dynamic> remoteOrderPayload(int account, String key, Map<int, num> quantities,
-    {String fulfillment = 'pickup', String paymentMethod = 'credit'}) {
+    {String fulfillment = 'pickup', String paymentMethod = 'credit',Map<int,int> units=const {}}) {
   if (!['pickup', 'delivery'].contains(fulfillment) ||
       !['credit', 'cash', 'bank'].contains(paymentMethod)) {
     throw const ChatFailure('خيارات الطلب غير صالحة.');
   }
   if (account <= 0 || !RegExp(r'^[a-f0-9]{32}$').hasMatch(key) ||
-      quantities.isEmpty || quantities.length > 50 ||
+      quantities.isEmpty || quantities.length > 50 || units.entries.any((e)=>!quantities.containsKey(e.key)||e.value<=0||e.value>2147483647) ||
       quantities.entries.any((entry) => entry.key <= 0 || !entry.value.isFinite || entry.value <= 0 || entry.value > 100000)) {
     throw const ChatFailure('تحقق من الأصناف والكميات.');
   }
@@ -502,7 +536,7 @@ Map<String, dynamic> remoteOrderPayload(int account, String key, Map<int, num> q
     if (paymentMethod != 'credit') 'payment_method': paymentMethod,
     'lines': [
     for (final entry in quantities.entries)
-      {'product_id': entry.key, 'quantity': entry.value},
+      {'product_id': entry.key, 'quantity': entry.value,if(units.containsKey(entry.key))'unit_id':units[entry.key]},
   ]};
 }
 
@@ -566,7 +600,19 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService {
+  @override
+  Future<String> submitRemoteUnitOrder(int account,String key,Map<int,num> quantities,
+    Map<int,int> units,{required String fulfillment,required String paymentMethod}) async {
+    final result=await _rpc('/merchant/v1/remote/submit',remoteOrderPayload(account,key,quantities,
+      fulfillment:fulfillment,paymentMethod:paymentMethod,units:units));
+    if(result is! Map||result['id'] is! int||(result['id'] as int)<=0||
+      result['number'] is! String||(result['number'] as String).trim().isEmpty){
+      throw const ChatFailure('لم يتأكد تسجيل الطلب.');
+    }
+    return result['number'] as String;
+  }
+
   @override
   Future<Uint8List?> catalogImage(int company,CatalogAdminProduct product) async =>
     parseCatalogImage(await _rpc('/merchant/v1/catalog/admin/image',catalogImageScope(company,product)),product);
