@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'stock_admin.dart';
+import 'supplier_return_panel.dart';
 import 'remote_catalog_panel.dart' show formatOdooQuantity, parseOdooQuantity;
 
 String receiptStateLabel(String state)=>const {'waiting':'بانتظار عملية سابقة','confirmed':'بانتظار التجهيز',
@@ -55,6 +56,16 @@ class _StockReceiptPanelState extends State<StockReceiptPanel> with WidgetsBindi
     }catch(_){
       if(mounted&&token==generation)setState(()=>notice='تعذر قراءة تفاصيل الاستلام.');
     }finally{if(mounted&&token==generation)setState(()=>busy=false);}
+  }
+  Future<void> openReturn()async{
+    final service=widget.service,value=detail;
+    if(busy||reviewing||!foreground||value==null||value.receipt.state!='done'||service is! SupplierReturnService)return;
+    final number=await Navigator.of(context).push<String>(MaterialPageRoute(builder:(_)=>SupplierReturnPanel(
+      service:service as SupplierReturnService,company:widget.company,warehouse:widget.warehouse,receipt:value.receipt.id)));
+    if(!mounted||!foreground)return;
+    await open(value.receipt.id);
+    if(number!=null&&mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content:Text('تم إنشاء مسودة المرتجع: $number')));
   }
   Map<int,num>? reviewedQuantities(){
     final value=detail;
@@ -152,6 +163,9 @@ class _StockReceiptPanelState extends State<StockReceiptPanel> with WidgetsBindi
             FilledButton.icon(onPressed:busy||reviewing?null:()=>setState((){editing=true;inputs.clear();}),
               icon:const Icon(Icons.fact_check_outlined),label:const Text('تسجيل الاستلام الفعلي')),
           if(editing)const Text('أدخل العدد المستلم فعلياً لكل صنف، واكتب صفر للأصناف غير المستلمة.'),
+          if(detail!.receipt.state=='done'&&widget.service is SupplierReturnService)
+            OutlinedButton.icon(onPressed:busy||reviewing?null:openReturn,icon:const Icon(Icons.assignment_return_outlined),
+              label:const Text('إرجاع للمورد')),
           if(detail!.lines.isEmpty)const Text('لا توجد أصناف في العملية.'),
           for(final line in detail!.lines)
             Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
