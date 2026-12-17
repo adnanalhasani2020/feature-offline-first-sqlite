@@ -312,3 +312,73 @@ StockReceiptDetail parseValidatedReceipt(Object? raw,int company,int warehouse,S
   if(old.lines.any((l)=>quantities[l.id]!<l.demand)&&result.backorders.isEmpty)_invalid();
   return result;
 }
+
+abstract class SupplierReturnService {
+  Future<SupplierReturnOptions> supplierReturnOptions(int company,int warehouse,int receipt);
+  Future<String> createSupplierReturn(int company,int warehouse,int receipt,SupplierReturnOptions options,Map<int,num> quantities);
+}
+class SupplierReturnLine {
+  final int id;
+  final String product,unit;
+  final num received,returned,pending,remaining;
+  const SupplierReturnLine(this.id,this.product,this.unit,this.received,this.returned,this.pending,this.remaining);
+}
+class SupplierReturnOptions {
+  final String revision;
+  final bool canCreate;
+  final int precision;
+  final List<SupplierReturnLine> rows;
+  final List<String> returns;
+  const SupplierReturnOptions(this.revision,this.canCreate,this.precision,this.rows,this.returns);
+}
+SupplierReturnOptions parseSupplierReturnOptions(Object? raw,int company,int warehouse,int receipt){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||raw['receipt_id']!=receipt||
+    !_digest(raw['revision'])||raw['can_create'] is! bool||raw['quantity_precision'] is! int||
+    (raw['quantity_precision'] as int)<0||(raw['quantity_precision'] as int)>15||
+    raw['rows'] is! List||(raw['rows'] as List).isEmpty||(raw['rows'] as List).length>50||
+    raw['returns'] is! List||(raw['returns'] as List).length>50)_invalid();
+  final rows=<SupplierReturnLine>[];
+  var last=0;
+  for(final r in raw['rows'] as List){
+    if(r is! Map||!_id(r['id'])||(r['id'] as int)<=last||!_text(r['product'],500)||!_text(r['unit'],200)||
+      ['received','returned','pending','remaining'].any((k)=>!_number(r[k])||(r[k] as num)<0))_invalid();
+    final received=r['received'] as num,returned=r['returned'] as num,pending=r['pending'] as num,remaining=r['remaining'] as num;
+    if((received-returned-pending-remaining).abs()>1e-8)_invalid();
+    last=r['id'] as int;
+    rows.add(SupplierReturnLine(last,r['product'] as String,r['unit'] as String,received,returned,pending,remaining));
+  }
+  final returns=<String>[];
+  last=0;var open=false;
+  for(final r in raw['returns'] as List){
+    if(r is! Map||!_id(r['id'])||(r['id'] as int)<=last||!_text(r['number'],300)||
+      !['draft','waiting','confirmed','assigned','done'].contains(r['state']))_invalid();
+    last=r['id'] as int;open=open||r['state']!='done';
+    returns.add('${r['number']} — ${r['state']=='done'?'منفذ':'غير منفذ'}');
+  }
+  if(raw['can_create']==true&&(open||!rows.any((r)=>r.remaining>0)))_invalid();
+  return SupplierReturnOptions(raw['revision'] as String,raw['can_create'] as bool,
+    raw['quantity_precision'] as int,List.unmodifiable(rows),List.unmodifiable(returns));
+}
+Map<String,dynamic> supplierReturnPayload(int company,int warehouse,int receipt,SupplierReturnOptions options,Map<int,num> quantities){
+  if(!_id(receipt)||!options.canCreate||!_digest(options.revision)||quantities.length!=options.rows.length||
+      !quantities.values.any((q)=>q>0))_invalid();
+  for(final r in options.rows){
+    final qty=quantities[r.id];
+    if(qty==null||!qty.isFinite||qty<0||qty>r.remaining||qty>100000)_invalid();
+  }
+  return {...stockReceiptScope(company,warehouse),'picking_id':receipt,'revision':options.revision,'confirmed':true,
+    'quantities':[for(final r in options.rows){'move_id':r.id,'quantity':quantities[r.id]}]};
+}
+String parseSupplierReturnCreated(Object? raw,int company,int warehouse,int receipt,Map<int,num> quantities){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||raw['receipt_id']!=receipt||
+    !_id(raw['return_id'])||raw['return_id']==receipt||!_text(raw['number'],300)||raw['state']!='draft'||
+    raw['stock_changed']!=false||raw['quantities'] is! List)_invalid();
+  final expected=quantities.entries.where((e)=>e.value>0).toList()..sort((a,b)=>a.key.compareTo(b.key));
+  final rows=raw['quantities'] as List;
+  if(rows.length!=expected.length)_invalid();
+  for(var i=0;i<rows.length;i++){
+    final r=rows[i];
+    if(r is! Map||r['move_id']!=expected[i].key||r['quantity']!=expected[i].value)_invalid();
+  }
+  return raw['number'] as String;
+}
