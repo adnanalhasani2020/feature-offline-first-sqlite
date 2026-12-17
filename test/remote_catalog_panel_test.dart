@@ -37,6 +37,26 @@ class OrderStub extends CatalogStub implements RemoteOrderService {
 }
 
 void main() {
+  test('native sale units preserve base stock unit and explicit selected unit in request',(){
+    final raw={'pricing':'native_quotation','quantity_precision':3,'rows':[
+      {'id':8,'name':'سكر','unit':'كيلو','base_unit_id':5,'sale_units':[
+        {'id':5,'name':'كيلو','base_quantity':1},
+        {'id':6,'name':'كيس','base_quantity':25},
+      ]},
+    ]};
+    final product=parseRemoteCatalog(raw,0).products.single;
+    expect(product.baseUnitId,5);
+    expect(product.saleUnits.last.baseQuantity,25);
+    expect(remoteOrderPayload(4,'a'*32,{8:2},units:{8:6})['lines'],
+      [{'product_id':8,'quantity':2,'unit_id':6}]);
+    expect(()=>remoteOrderPayload(4,'a'*32,{8:2},units:{9:6}),throwsA(isA<ChatFailure>()));
+    expect(()=>parseRemoteCatalog({...raw,'rows':[
+      {'id':8,'name':'سكر','unit':'كيلو','base_unit_id':5,'sale_units':[
+        {'id':6,'name':'كيس','base_quantity':25},
+      ]},
+    ]},0),throwsA(isA<ChatFailure>()));
+  });
+
   test('stock snapshot honors optional quantity publication and never infers availability', () {
     final raw=<String,dynamic>{
       'pricing':'native_quotation','quantity_precision':3,
