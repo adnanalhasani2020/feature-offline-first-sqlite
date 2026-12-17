@@ -323,13 +323,19 @@ class SupplierReturnLine {
   final num received,returned,pending,remaining;
   const SupplierReturnLine(this.id,this.product,this.unit,this.received,this.returned,this.pending,this.remaining);
 }
+class SupplierReturnRef {
+  final int id;
+  final String number,state;
+  const SupplierReturnRef(this.id,this.number,this.state);
+}
 class SupplierReturnOptions {
   final String revision;
   final bool canCreate;
   final int precision;
   final List<SupplierReturnLine> rows;
   final List<String> returns;
-  const SupplierReturnOptions(this.revision,this.canCreate,this.precision,this.rows,this.returns);
+  final List<SupplierReturnRef> refs;
+  const SupplierReturnOptions(this.revision,this.canCreate,this.precision,this.rows,this.returns,{this.refs=const []});
 }
 SupplierReturnOptions parseSupplierReturnOptions(Object? raw,int company,int warehouse,int receipt){
   if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||raw['receipt_id']!=receipt||
@@ -347,17 +353,18 @@ SupplierReturnOptions parseSupplierReturnOptions(Object? raw,int company,int war
     last=r['id'] as int;
     rows.add(SupplierReturnLine(last,r['product'] as String,r['unit'] as String,received,returned,pending,remaining));
   }
-  final returns=<String>[];
+  final returns=<String>[],refs=<SupplierReturnRef>[];
   last=0;var open=false;
   for(final r in raw['returns'] as List){
     if(r is! Map||!_id(r['id'])||(r['id'] as int)<=last||!_text(r['number'],300)||
       !['draft','waiting','confirmed','assigned','done'].contains(r['state']))_invalid();
     last=r['id'] as int;open=open||r['state']!='done';
+    refs.add(SupplierReturnRef(last,r['number'] as String,r['state'] as String));
     returns.add('${r['number']} — ${r['state']=='done'?'منفذ':'غير منفذ'}');
   }
   if(raw['can_create']==true&&(open||!rows.any((r)=>r.remaining>0)))_invalid();
   return SupplierReturnOptions(raw['revision'] as String,raw['can_create'] as bool,
-    raw['quantity_precision'] as int,List.unmodifiable(rows),List.unmodifiable(returns));
+    raw['quantity_precision'] as int,List.unmodifiable(rows),List.unmodifiable(returns),refs:List.unmodifiable(refs));
 }
 Map<String,dynamic> supplierReturnPayload(int company,int warehouse,int receipt,SupplierReturnOptions options,Map<int,num> quantities){
   if(!_id(receipt)||!options.canCreate||!_digest(options.revision)||quantities.length!=options.rows.length||
@@ -381,4 +388,63 @@ String parseSupplierReturnCreated(Object? raw,int company,int warehouse,int rece
     if(r is! Map||r['move_id']!=expected[i].key||r['quantity']!=expected[i].value)_invalid();
   }
   return raw['number'] as String;
+}
+
+abstract class SupplierReturnDispatchService {
+  Future<ReturnDispatchPreview> returnDispatchOptions(int company,int warehouse,int receipt,int returned);
+  Future<void> dispatchSupplierReturn(int company,int warehouse,int receipt,int returned,ReturnDispatchPreview preview);
+}
+class ReturnDispatchLine {
+  final int id;
+  final String product,unit;
+  final num quantity,available;
+  final bool eligible;
+  const ReturnDispatchLine(this.id,this.product,this.unit,this.quantity,this.available,this.eligible);
+}
+class ReturnDispatchPreview {
+  final int returnId;
+  final String number,revision;
+  final bool canDispatch;
+  final List<ReturnDispatchLine> rows;
+  const ReturnDispatchPreview(this.returnId,this.number,this.revision,this.canDispatch,this.rows);
+}
+Map<String,dynamic> returnDispatchScope(int company,int warehouse,int receipt,int returned){
+  if(!_id(receipt)||!_id(returned)||receipt==returned)_invalid();
+  return {...stockReceiptScope(company,warehouse),'picking_id':receipt,'return_id':returned};
+}
+ReturnDispatchPreview parseReturnDispatch(Object? raw,int company,int warehouse,int receipt,int returned){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['receipt_id']!=receipt||raw['return_id']!=returned||!_text(raw['number'],300)||
+    !_digest(raw['revision'])||raw['can_dispatch'] is! bool||raw['rows'] is! List||
+    (raw['rows'] as List).isEmpty||(raw['rows'] as List).length>50)_invalid();
+  final rows=<ReturnDispatchLine>[];
+  var last=0;
+  for(final r in raw['rows'] as List){
+    if(r is! Map||!_id(r['id'])||(r['id'] as int)<=last||!_text(r['product'],500)||
+      !_text(r['unit'],200)||!_number(r['quantity'])||!_number(r['available'])||
+      (r['quantity'] as num)<=0||(r['quantity'] as num)>100000||r['eligible'] is! bool||
+      (r['eligible']==true&&(r['available'] as num)<(r['quantity'] as num)))_invalid();
+    last=r['id'] as int;
+    rows.add(ReturnDispatchLine(last,r['product'] as String,r['unit'] as String,r['quantity'] as num,
+      r['available'] as num,r['eligible'] as bool));
+  }
+  if(raw['can_dispatch']!=rows.every((r)=>r.eligible))_invalid();
+  return ReturnDispatchPreview(returned,raw['number'] as String,raw['revision'] as String,
+    raw['can_dispatch'] as bool,List.unmodifiable(rows));
+}
+Map<String,dynamic> returnDispatchPayload(int company,int warehouse,int receipt,int returned,ReturnDispatchPreview preview){
+  if(preview.returnId!=returned||!preview.canDispatch||!_digest(preview.revision)||
+    preview.rows.isEmpty||preview.rows.any((r)=>!r.eligible))_invalid();
+  return {...returnDispatchScope(company,warehouse,receipt,returned),'revision':preview.revision,'confirmed':true};
+}
+void validateReturnDispatched(Object? raw,int company,int warehouse,int receipt,int returned,ReturnDispatchPreview preview){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['receipt_id']!=receipt||raw['return_id']!=returned||raw['number']!=preview.number||
+    raw['state']!='done'||raw['stock_changed']!=true||raw['rows'] is! List||
+    (raw['rows'] as List).length!=preview.rows.length)_invalid();
+  final rows=raw['rows'] as List;
+  for(var i=0;i<rows.length;i++){
+    final r=rows[i];
+    if(r is! Map||r['id']!=preview.rows[i].id||r['quantity']!=preview.rows[i].quantity)_invalid();
+  }
 }
