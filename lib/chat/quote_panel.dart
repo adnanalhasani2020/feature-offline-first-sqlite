@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'dynamic_chat_card.dart';
@@ -8,8 +9,9 @@ class QuotePanel extends StatefulWidget {
   final int? company;
   final VoidCallback close;
   final ValueChanged<String> draft;
+  final Duration? refreshInterval;
   const QuotePanel({super.key, required this.service, required this.account,
-    required this.company, required this.close, required this.draft});
+    required this.company, required this.close, required this.draft, this.refreshInterval});
 
   @override
   State<QuotePanel> createState() => _QuotePanelState();
@@ -19,7 +21,8 @@ class _QuotePanelState extends State<QuotePanel> {
   List<Map> rows = [];
   int? next, selected;
   String? pending, notice;
-  bool busy = false;
+  bool busy = false, olderPage = false;
+  Timer? timer;
   static const labels = {'accept': 'قبول العرض', 'withdraw': 'سحب الطلب', 'reject': 'رفض الطلب'};
   static const stages = {'requested': 'طلب جديد', 'offered': 'عرض سعر',
     'accepted': 'وافق العميل', 'confirmed': 'مؤكد', 'withdrawn': 'مسحوب', 'rejected': 'مرفوض'};
@@ -28,29 +31,59 @@ class _QuotePanelState extends State<QuotePanel> {
   void initState() {
     super.initState();
     refresh();
+    final interval = widget.refreshInterval;
+    if (interval != null) {
+      timer = Timer.periodic(interval, (_) {
+        if (mounted && !busy && pending == null && !olderPage &&
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+            ModalRoute.of(context)?.isCurrent == true) {
+          refresh(automatic: true);
+        }
+      });
+    }
   }
 
-  Future<void> refresh({int? before, String? message}) async {
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> refresh({int? before, String? message, bool automatic = false}) async {
+    if (automatic && (busy || pending != null || olderPage)) return;
+    final previous = {for (final row in rows) row['id']: row};
+    if (!automatic) olderPage = before != null;
     setState(() {
       busy = true;
       pending = null;
       selected = null;
-      notice = message;
-      if (before == null) rows = [];
+      if (!automatic) notice = message;
+      if (before == null && !automatic) rows = [];
       next = null;
     });
     try {
       final data = await widget.service.quotes(widget.account, widget.company, before);
       final page = List<Map>.from(data['rows'] as List);
       for (final row in page) {
-        if (row['id'] is! int || row['lines'] is! List ||
+        if (row['id'] is! int || (row['id'] as int) <= 0 || row['lines'] is! List ||
             !(row['lines'] as List).every((line) => line is Map)) {
           throw const FormatException();
         }
       }
       final cursor = data['next_before_id'];
       if (mounted) setState(() {
-        rows = [...rows, ...page];
+        if (automatic) {
+          final changed = page.any((row) {
+            final old = previous[row['id']];
+            if (old == null) return row['stage'] == 'offered' || row['stage'] == 'requested';
+            return ['state', 'stage', 'offer_current', 'offer_digest'].any((key) => old[key] != row[key]);
+          });
+          rows = page;
+          if (changed) notice = 'توجد تحديثات جديدة على الطلبات.';
+          else if (notice?.contains('تعذر تحميل العروض') == true) notice = null;
+        } else {
+          rows = [...rows, ...page.where((row) => !rows.any((old) => old['id'] == row['id']))];
+        }
         if (cursor is int && cursor > 0 && (before == null || cursor < before)) next = cursor;
       });
     } catch (_) {
@@ -142,7 +175,7 @@ class _QuotePanelState extends State<QuotePanel> {
     Row(children: [
       Expanded(child: TextButton.icon(onPressed: widget.close,
         icon: const Icon(Icons.chat_outlined), label: const Text('العودة للمحادثة'))),
-      IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث العروض',
+      IconButton(onPressed: busy || pending != null ? null : () => refresh(), tooltip: 'تحديث العروض',
         icon: const Icon(Icons.refresh)),
     ]),
     if (busy) const LinearProgressIndicator(),
