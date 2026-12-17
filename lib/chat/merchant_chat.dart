@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'trade_card.dart';
@@ -11,6 +12,7 @@ import 'financial_documents.dart';
 import 'financial_documents_panel.dart';
 import 'voucher_service.dart';
 import 'voucher_panel.dart';
+import 'voucher_proof_panel.dart';
 
 class MerchantChatDirectory extends StatefulWidget {
   final MerchantChatService service;
@@ -88,7 +90,7 @@ class MerchantAccountThread extends StatefulWidget {
   State<MerchantAccountThread> createState() => _MerchantAccountThreadState();
 }
 class _MerchantAccountThreadState extends State<MerchantAccountThread> with WidgetsBindingObserver {
-  bool showCard = false, quotesOpen = false, catalogOpen = false, statementOpen = false, documentsOpen = false, vouchersOpen = false;
+  bool showCard = false, quotesOpen = false, catalogOpen = false, statementOpen = false, documentsOpen = false, vouchersOpen = false, pickingProof = false;
   final composer = TextEditingController();
   List<ChatMessage> rows = [];
   bool loading = false, sending = false, allowed = false, more = true, foreground = true;
@@ -106,11 +108,11 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (!foreground && mounted) setState(() {allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; statementOpen = false; documentsOpen = false; vouchersOpen = false; rows = [];});
-    if (foreground && mounted) load();
+    if (!foreground && mounted) setState(() {allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; statementOpen = false; documentsOpen = false; if (!pickingProof) vouchersOpen = false; rows = [];});
+    if (foreground && mounted && !pickingProof) load();
   }
   Future<void> load({bool older = false}) async {
-    if (loading || sending || !foreground) return;
+    if (loading || sending || !foreground || pickingProof) return;
     setState(() {loading = true; error = null;});
     try {
       final result = await widget.service.merchantMessages(widget.account.id, companyId: widget.company,
@@ -123,6 +125,33 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
       if (mounted) setState(() {rows = []; allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; statementOpen = false; documentsOpen = false; vouchersOpen = false; error = e is ChatFailure ? e.message : 'المحادثة غير متاحة.';});
     } finally {if (mounted) setState(() => loading = false);}
   }
+  Future<Uint8List?> selectProof() async {
+    if (!mounted || !foreground || !allowed || pickingProof || !vouchersOpen ||
+        widget.familyMode) return null;
+    setState(() {pickingProof = true; allowed = false; rows = [];});
+    Uint8List? selected;
+    Object? pickerError;
+    try {
+      selected = await pickVoucherProof();
+    } catch (e) {
+      pickerError = e;
+    }
+    if (!mounted) return null;
+    try {
+      if (!foreground || !vouchersOpen) return null;
+      final result = await widget.service.merchantMessages(widget.account.id, companyId: widget.company);
+      if (!mounted || !foreground || !vouchersOpen) return null;
+      setState(() {allowed = true; rows = result; more = result.length == 50;});
+      if (pickerError != null) throw const FormatException('Invalid selected image');
+      return selected;
+    } finally {
+      if (mounted) setState(() {
+        pickingProof = false;
+        if (!allowed || !foreground) {vouchersOpen = false; allowed = false; rows = [];}
+      });
+    }
+  }
+
   Future<void> send() async {
     if (!allowed || sending || loading || composer.text.trim().isEmpty) return;
     final body = composer.text.trim();
@@ -175,10 +204,13 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
       Padding(padding: const EdgeInsets.all(8), child: Text(widget.familyMode ? 'محادثة أسرية خاصة' : 'محادثة خاصة بالحساب التجاري')),
       if (loading || sending) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      if (vouchersOpen && allowed && !widget.familyMode)
-        Expanded(child: VoucherPanel(
-          service: widget.service as VoucherService, account: widget.account.id, company: widget.company,
-          close: () {setState(() => vouchersOpen = false); load();}))
+      if (vouchersOpen && (allowed || pickingProof) && !widget.familyMode)
+        Expanded(child: Offstage(
+          offstage: !allowed || !foreground || pickingProof,
+          child: VoucherPanel(
+            service: widget.service as VoucherService, account: widget.account.id, company: widget.company,
+            pickProof: selectProof,
+            close: () {setState(() => vouchersOpen = false); load();})))
       else if (documentsOpen && allowed && !widget.familyMode && widget.company == null)
         Expanded(child: FinancialDocumentsPanel(
           service: widget.service as FinancialDocumentService, account: widget.account.id,
