@@ -18,7 +18,15 @@ class OrderStub extends CatalogStub implements RemoteOrderService {
   final keys = <String>[];
   final requests = <Map<int, num>>[];
   @override
-  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities) async {
+  Future<RemoteOrderOptions> remoteOrderOptions(int account) async {
+    expect(account, 4);
+    return const RemoteOrderOptions(['pickup'], ['credit'], null);
+  }
+  @override
+  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities,
+      {String fulfillment = 'pickup', String paymentMethod = 'credit'}) async {
+    expect(fulfillment, 'pickup');
+    expect(paymentMethod, 'credit');
     expect(account, 4);
     keys.add(key);
     requests.add(Map.of(quantities));
@@ -28,6 +36,22 @@ class OrderStub extends CatalogStub implements RemoteOrderService {
 }
 
 void main() {
+  test('native options require approved methods and complete delivery address', () {
+    final data = <String, dynamic>{
+      'fulfillment': ['pickup', 'delivery'], 'payment_methods': ['credit', 'bank'],
+      'cash_checkout_supported': false, 'bank_checkout_supported': false,
+      'delivery_address': {'street': 'شارع 1', 'city': 'إب', 'country': 'اليمن'},
+    };
+    final options = parseRemoteOrderOptions(data);
+    expect(options.paymentMethods, ['credit', 'bank']);
+    expect(options.address, contains('إب'));
+    expect(() => parseRemoteOrderOptions({...data, 'delivery_address': null}), throwsA(isA<ChatFailure>()));
+    expect(() => parseRemoteOrderOptions({...data, 'payment_methods': ['unknown']}), throwsA(isA<ChatFailure>()));
+    expect(remoteOrderPayload(4, 'a' * 32, {8: 0.5}, fulfillment: 'delivery', paymentMethod: 'bank'),
+      {'account_id': 4, 'key': 'a' * 32, 'fulfillment': 'delivery',
+       'payment_method': 'bank', 'lines': [{'product_id': 8, 'quantity': 0.5}]});
+  });
+
   test('Odoo quantity precision accepts exact decimals and Arabic digits', () {
     expect(parseOdooQuantity('٥', 0), 5);
     expect(parseOdooQuantity('٢٫٧٥', 2), 2.75);
@@ -91,10 +115,14 @@ void main() {
     await tester.tap(find.text('مراجعة طلب عرض السعر'));
     await tester.pumpAndSettle();
     expect(service.keys, isEmpty);
+    await tester.ensureVisible(find.text('إرسال طلب عرض السعر'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('إرسال طلب عرض السعر'));
     await tester.pumpAndSettle();
     expect(service.requests.single, {8: 2});
-    expect(tester.widget<IconButton>(find.byTooltip('زيادة سكر')).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'زيادة سكر')).onPressed, isNull);
+    await tester.ensureVisible(find.text('إعادة إرسال الطلب نفسه'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('إعادة إرسال الطلب نفسه'));
     await tester.pumpAndSettle();
     expect(service.keys.length, 2);
