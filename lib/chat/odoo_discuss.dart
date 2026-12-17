@@ -384,7 +384,8 @@ abstract class AssistantService {
 class RemoteCatalogPage {
   final List<AssistantProduct> products;
   final int? next;
-  const RemoteCatalogPage(this.products, this.next);
+  final int? quantityPrecision;
+  const RemoteCatalogPage(this.products, this.next, {this.quantityPrecision});
 }
 
 RemoteCatalogPage parseRemoteCatalog(Object? data, int after) {
@@ -407,7 +408,11 @@ RemoteCatalogPage parseRemoteCatalog(Object? data, int after) {
   if (next != null && (next is! int || next != last || next <= after)) {
     throw const ChatFailure('تعذر متابعة الكتالوج.');
   }
-  return RemoteCatalogPage(products, next as int?);
+  final precision = data['quantity_precision'];
+  if (precision != null && (precision is! int || precision < 0 || precision > 15)) {
+    throw const ChatFailure('دقة الكميات غير صالحة.');
+  }
+  return RemoteCatalogPage(products, next as int?, quantityPrecision: precision as int?);
 }
 
 abstract class RemoteCatalogService {
@@ -415,13 +420,13 @@ abstract class RemoteCatalogService {
 }
 
 abstract class RemoteOrderService {
-  Future<String> submitRemoteOrder(int account, String key, Map<int, int> quantities);
+  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities);
 }
 
-Map<String, dynamic> remoteOrderPayload(int account, String key, Map<int, int> quantities) {
+Map<String, dynamic> remoteOrderPayload(int account, String key, Map<int, num> quantities) {
   if (account <= 0 || !RegExp(r'^[a-f0-9]{32}$').hasMatch(key) ||
       quantities.isEmpty || quantities.length > 50 ||
-      quantities.entries.any((entry) => entry.key <= 0 || entry.value <= 0 || entry.value > 100000)) {
+      quantities.entries.any((entry) => entry.key <= 0 || !entry.value.isFinite || entry.value <= 0 || entry.value > 100000)) {
     throw const ChatFailure('تحقق من الأصناف والكميات.');
   }
   return {'account_id': account, 'key': key, 'lines': [
@@ -437,7 +442,7 @@ abstract class QuoteService {
 
 class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService {
   @override
-  Future<String> submitRemoteOrder(int account, String key, Map<int, int> quantities) async {
+  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities) async {
     final result = await _rpc('/merchant/v1/remote/submit',
       remoteOrderPayload(account, key, quantities));
     if (result is! Map || result['id'] is! int || (result['id'] as int) <= 0 ||
