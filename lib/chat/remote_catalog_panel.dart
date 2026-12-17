@@ -48,6 +48,34 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
   int? precision;
   String? requestKey, receipt;
   bool reviewing = false;
+  RemoteOrderOptions? options;
+  String? fulfillment, paymentMethod;
+  static const fulfillmentLabels = {'pickup': 'استلام من المتجر', 'delivery': 'توصيل'};
+  static const paymentLabels = {'credit': 'آجل', 'cash': 'نقدي — طلب فقط', 'bank': 'تحويل بنكي — طلب فقط'};
+
+  Future<void> review() async {
+    if (locked || reviewing || quantities.isEmpty || !canOrder) return;
+    final token = ++generation;
+    setState(() {busy = true; error = null; options = null; fulfillment = null; paymentMethod = null;});
+    try {
+      final available = await (widget.service as RemoteOrderService).remoteOrderOptions(widget.account);
+      if (!mounted || token != generation) return;
+      if (available.fulfillment.isEmpty || available.paymentMethods.isEmpty) {
+        setState(() => error = 'لا توجد خيارات دفع واستلام معتمدة لهذا الحساب.');
+        return;
+      }
+      setState(() {
+        options = available;
+        fulfillment = available.fulfillment.length == 1 ? available.fulfillment.single : null;
+        paymentMethod = available.paymentMethods.length == 1 ? available.paymentMethods.single : null;
+        reviewing = true;
+      });
+    } catch (_) {
+      if (mounted && token == generation) setState(() => error = 'تعذر تحميل خيارات الطلب من أودو.');
+    } finally {
+      if (mounted && token == generation) setState(() => busy = false);
+    }
+  }
   bool get locked => busy || requestKey != null;
   bool get canOrder => widget.service is RemoteOrderService;
 
@@ -105,6 +133,8 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
 
   Future<void> submit() async {
     if (busy || !reviewing || quantities.isEmpty || !canOrder ||
+        options == null || !options!.fulfillment.contains(fulfillment) ||
+        !options!.paymentMethods.contains(paymentMethod) ||
         quantities.values.any((q) => parseOdooQuantity(formatOdooQuantity(q), precision) == null)) return;
     final random = Random.secure();
     requestKey ??= List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
@@ -112,9 +142,10 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
     setState(() {busy = true; error = null; receipt = null;});
     try {
       final number = await (widget.service as RemoteOrderService).submitRemoteOrder(
-        widget.account, requestKey!, Map<int, num>.unmodifiable(quantities));
+        widget.account, requestKey!, Map<int, num>.unmodifiable(quantities),
+        fulfillment: fulfillment!, paymentMethod: paymentMethod!);
       if (mounted && token == generation) setState(() {
-        receipt = number; requestKey = null; reviewing = false;
+        receipt = number; requestKey = null; reviewing = false; options = null; fulfillment = null; paymentMethod = null;
         cart.clear(); quantities.clear();
       });
     } catch (_) {
@@ -194,11 +225,28 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
             ])),
         if (!reviewing)
           FilledButton(onPressed: locked || quantities.values.any((q) => parseOdooQuantity(formatOdooQuantity(q), precision) == null)
-              ? null : () => setState(() => reviewing = true),
+              ? null : review,
             child: const Text('مراجعة طلب عرض السعر'))
         else ...[
-          const Text('طلب عرض سعر للشراء الآجل والاستلام من المتجر. يحدد أودو السعر والصلاحية. لا يتم تأكيد البيع أو تحصيل مبلغ.'),
-          FilledButton(onPressed: busy ? null : submit,
+          const Text('حدد الخيارات التي يسمح بها أودو لهذا الحساب. السعر النهائي في عرض السعر.'),
+          DropdownButtonFormField<String>(
+            value: fulfillment, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'طريقة الاستلام'),
+            items: [for (final value in options!.fulfillment)
+              DropdownMenuItem(value: value, child: Text(fulfillmentLabels[value]!))],
+            onChanged: locked ? null : (value) => setState(() => fulfillment = value)),
+          if (fulfillment == 'delivery')
+            Text('عنوان التوصيل المعتمد: ${options!.address}'),
+          DropdownButtonFormField<String>(
+            value: paymentMethod, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'طريقة الدفع'),
+            items: [for (final value in options!.paymentMethods)
+              DropdownMenuItem(value: value, child: Text(paymentLabels[value]!))],
+            onChanged: locked ? null : (value) => setState(() => paymentMethod = value)),
+          if (paymentMethod == 'cash' || paymentMethod == 'bank')
+            const Text('استفسار فقط؛ لا يتم تحصيل أي مبلغ أو تأكيد الدفع.'),
+          const Text('إرسال الطلب لا يؤكد البيع.'),
+          FilledButton(onPressed: busy || fulfillment == null || paymentMethod == null ? null : submit,
             child: Text(requestKey == null ? 'إرسال طلب عرض السعر' : 'إعادة إرسال الطلب نفسه')),
           if (requestKey == null)
             TextButton(onPressed: busy ? null : () => setState(() => reviewing = false),
