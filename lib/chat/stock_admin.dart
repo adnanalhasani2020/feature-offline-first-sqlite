@@ -448,3 +448,65 @@ void validateReturnDispatched(Object? raw,int company,int warehouse,int receipt,
     if(r is! Map||r['id']!=preview.rows[i].id||r['quantity']!=preview.rows[i].quantity)_invalid();
   }
 }
+
+abstract class StockScrapService {
+  Future<StockScrapOptions> stockScrapOptions(int company,int warehouse,StockBalance product);
+  Future<String> applyStockScrap(int company,int warehouse,StockBalance product,ScrapLocation row,num quantity,int reason);
+}
+class ScrapLocation {
+  final int id;
+  final String location,revision;
+  final num available;
+  final bool eligible;
+  const ScrapLocation(this.id,this.location,this.revision,this.available,this.eligible);
+}
+class ScrapReason {
+  final int id;
+  final String name;
+  const ScrapReason(this.id,this.name);
+}
+class StockScrapOptions {
+  final String destination;
+  final int precision;
+  final List<ScrapLocation> rows;
+  final List<ScrapReason> reasons;
+  const StockScrapOptions(this.destination,this.precision,this.rows,this.reasons);
+}
+StockScrapOptions parseStockScrap(Object? raw,int company,int warehouse,StockBalance product){
+  stockCountScope(company,warehouse,product);
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['product_id']!=product.id||raw['unit']!=product.unit||!_text(raw['destination'],500)||
+    raw['quantity_precision'] is! int||(raw['quantity_precision'] as int)<0||
+    (raw['quantity_precision'] as int)>15||raw['rows'] is! List||(raw['rows'] as List).length>100||
+    raw['reasons'] is! List||(raw['reasons'] as List).length>100)_invalid();
+  final rows=<ScrapLocation>[];
+  var last=0;
+  for(final r in raw['rows'] as List){
+    if(r is! Map||!_id(r['id'])||(r['id'] as int)<=last||!_text(r['location'],500)||
+      !_digest(r['revision'])||!_number(r['available'])||r['eligible'] is! bool||
+      (r['eligible']==true&&(r['available'] as num)<=0))_invalid();
+    last=r['id'] as int;
+    rows.add(ScrapLocation(last,r['location'] as String,r['revision'] as String,r['available'] as num,r['eligible'] as bool));
+  }
+  final reasons=<ScrapReason>[];
+  last=0;
+  for(final r in raw['reasons'] as List){
+    if(r is! Map||!_id(r['id'])||(r['id'] as int)<=last||!_text(r['name'],300))_invalid();
+    last=r['id'] as int;reasons.add(ScrapReason(last,r['name'] as String));
+  }
+  if(reasons.isEmpty&&rows.any((r)=>r.eligible))_invalid();
+  return StockScrapOptions(raw['destination'] as String,raw['quantity_precision'] as int,
+    List.unmodifiable(rows),List.unmodifiable(reasons));
+}
+Map<String,dynamic> stockScrapPayload(int company,int warehouse,StockBalance product,ScrapLocation row,num quantity,int reason){
+  if(!_id(row.id)||!row.eligible||!_digest(row.revision)||!quantity.isFinite||
+    quantity<=0||quantity>100000||quantity>row.available||!_id(reason))_invalid();
+  return {...stockCountScope(company,warehouse,product),'quant_id':row.id,'revision':row.revision,
+    'quantity':quantity,'reason_id':reason,'confirmed':true};
+}
+String parseStockScrapped(Object? raw,int company,int warehouse,StockBalance product,ScrapLocation row,num quantity,int reason){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||raw['product_id']!=product.id||
+    raw['quant_id']!=row.id||!_id(raw['move_id'])||!_text(raw['reference'],500)||raw['quantity']!=quantity||
+    raw['reason_id']!=reason||raw['state']!='done'||raw['stock_changed']!=true)_invalid();
+  return raw['reference'] as String;
+}
