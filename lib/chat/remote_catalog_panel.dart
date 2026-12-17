@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
+import 'package:matjari_a2ui/business_catalog.dart';
 import 'odoo_discuss.dart';
 
 /// Accept Arabic or Latin digits, never round an entered quantity.
@@ -16,6 +17,10 @@ num? parseOdooQuantity(String input, int? precision) {
   if (fraction.length > (precision ?? 0)) return null;
   final value = num.tryParse(text);
   if (value == null || !value.isFinite || value <= 0 || value > 100000) return null;
+  // Refuse quantities that cannot survive numeric serialization unchanged.
+  final whole = text.split('.').first.replaceFirst(RegExp(r'^0+(?=[0-9])'), '');
+  final canonical = fraction.isEmpty ? whole : '$whole.$fraction';
+  if (formatOdooQuantity(value) != canonical) return null;
   return value == value.truncate() ? value.toInt() : value;
 }
 
@@ -214,6 +219,17 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
             ))),
       if (canOrder && cart.isNotEmpty) ...[
         const Text('الأصناف المختارة'),
+        if (reviewing)
+          for (var start = 0; start < cart.length; start += 25)
+            MatjariTableSurface(
+              key: ValueKey('cart-review:$start'),
+              headers: const ['الصنف', 'الكمية', 'الوحدة'],
+              rows: [
+                for (final product in cart.values.skip(start).take(25))
+                  [product.name, formatOdooQuantity(quantities[product.id]!), product.unit],
+              ],
+            )
+        else
         for (final product in cart.values)
           ListTile(title: Text(product.name),
             subtitle: Text('${formatOdooQuantity(quantities[product.id]!)} ${product.unit}'),
