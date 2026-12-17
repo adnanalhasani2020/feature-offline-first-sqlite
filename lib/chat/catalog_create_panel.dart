@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'catalog_admin.dart';
+import 'catalog_camera.dart';
 import 'remote_catalog_panel.dart';
 
 class CatalogCreatePanel extends StatefulWidget {
@@ -53,6 +54,12 @@ class _CatalogCreatePanelState extends State<CatalogCreatePanel> with WidgetsBin
         'unit_id':selected!.id,'base_price':value};
       return Map<String,dynamic>.from(catalogCreatePayload(widget.company,data)['draft'] as Map);
     }catch(_){return null;}
+  }
+  Future<void> scan()async{
+    if(saving||reviewing||frozen!=null||!foreground)return;
+    final value=await scanCatalogBarcode(context);
+    if(!mounted||!foreground||frozen!=null||value==null)return;
+    setState(()=>barcode.text=value);
   }
   Future<void> submit()async{
     if(saving||reviewing||loading||!foreground)return;
@@ -111,7 +118,8 @@ class _CatalogCreatePanelState extends State<CatalogCreatePanel> with WidgetsBin
           decoration:const InputDecoration(labelText:'الرمز الداخلي (إلزامي)',helperText:'حروف لاتينية أو أرقام أو شرطة أو نقطة أو /'),
           onChanged:(_)=>setState((){})),
         TextField(controller:barcode,maxLength:64,enabled:!locked,
-          decoration:const InputDecoration(labelText:'الباركود (اختياري)',prefixIcon:Icon(Icons.qr_code)),
+          decoration:InputDecoration(labelText:'الباركود (اختياري)',prefixIcon:const Icon(Icons.qr_code),
+            suffixIcon:IconButton(tooltip:'مسح الباركود',onPressed:locked?null:scan,icon:const Icon(Icons.qr_code_scanner))),
           onChanged:(_)=>setState((){})),
         TextField(controller:price,maxLength:32,enabled:!locked,
           keyboardType:const TextInputType.numberWithOptions(decimal:true),
