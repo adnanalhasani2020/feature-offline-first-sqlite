@@ -205,10 +205,13 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
       if (receipt != null) Text('تم تسجيل طلب عرض السعر: $receipt'),
       if (canOrder && !reviewing && page != null)
         for (final product in page!.products)
-          ListTile(title: Text(product.name), subtitle: Text(product.unit),
-            trailing: IconButton(tooltip: 'إضافة ${product.name}',
-              onPressed: locked ? null : () => change(product, 1),
-              icon: const Icon(Icons.add_shopping_cart))),
+          Card(child: Padding(padding: const EdgeInsets.all(8),
+            child: MatjariTextCard(
+              key: ValueKey('orderable:${product.id}'),
+              lines: [product.name, product.unit],
+              refreshLabel: 'إضافة ${product.name}',
+              onRefresh: locked ? null : () => change(product, 1),
+            ))),
       if (canOrder && cart.isNotEmpty) ...[
         const Text('الأصناف المختارة'),
         for (final product in cart.values)
