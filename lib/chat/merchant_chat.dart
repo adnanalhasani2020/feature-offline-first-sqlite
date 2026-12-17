@@ -7,6 +7,8 @@ import 'quote_panel.dart';
 import 'remote_catalog_panel.dart';
 import 'statement_service.dart';
 import 'statement_panel.dart';
+import 'financial_documents.dart';
+import 'financial_documents_panel.dart';
 
 class MerchantChatDirectory extends StatefulWidget {
   final MerchantChatService service;
@@ -84,7 +86,7 @@ class MerchantAccountThread extends StatefulWidget {
   State<MerchantAccountThread> createState() => _MerchantAccountThreadState();
 }
 class _MerchantAccountThreadState extends State<MerchantAccountThread> with WidgetsBindingObserver {
-  bool showCard = false, quotesOpen = false, catalogOpen = false, statementOpen = false;
+  bool showCard = false, quotesOpen = false, catalogOpen = false, statementOpen = false, documentsOpen = false;
   final composer = TextEditingController();
   List<ChatMessage> rows = [];
   bool loading = false, sending = false, allowed = false, more = true, foreground = true;
@@ -96,7 +98,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
     WidgetsBinding.instance.addObserver(this);
     load();
     timer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (!statementOpen && !catalogOpen && !quotesOpen && !showCard && foreground && mounted && ModalRoute.of(context)?.isCurrent == true && rows.length <= 50) load();
+      if (!documentsOpen && !statementOpen && !catalogOpen && !quotesOpen && !showCard && foreground && mounted && ModalRoute.of(context)?.isCurrent == true && rows.length <= 50) load();
     });
   }
   @override
@@ -141,26 +143,36 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.account.name), actions: [
       if (!widget.familyMode && widget.company == null &&
-          widget.service is RemoteCatalogService && !catalogOpen && !statementOpen)
+          widget.service is RemoteCatalogService && !catalogOpen && !statementOpen && !documentsOpen)
         IconButton(tooltip: 'كتالوج التاجر', icon: const Icon(Icons.storefront),
           onPressed: allowed && !quotesOpen && !showCard && !loading && !sending && retryKey == null
             ? () => setState(() => catalogOpen = true) : null),
-      if (!widget.familyMode && widget.service is QuoteService && !quotesOpen && !catalogOpen && !statementOpen)
+      if (!widget.familyMode && widget.service is QuoteService && !quotesOpen && !catalogOpen && !statementOpen && !documentsOpen)
         IconButton(tooltip: 'عروض الأسعار', icon: const Icon(Icons.receipt_long_outlined),
           onPressed: allowed && !showCard && !loading && !sending && retryKey == null
             ? () => setState(() => quotesOpen = true) : null),
       if (!widget.familyMode && widget.company == null &&
-          widget.service is StatementService && !statementOpen && !catalogOpen && !quotesOpen)
+          widget.service is StatementService && !statementOpen && !documentsOpen && !catalogOpen && !quotesOpen)
         IconButton(tooltip: 'كشف الحساب', icon: const Icon(Icons.account_balance_wallet_outlined),
           onPressed: allowed && !showCard && !loading && !sending && retryKey == null
             ? () => setState(() => statementOpen = true) : null),
-      IconButton(onPressed: statementOpen || catalogOpen || quotesOpen || showCard || loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
+      if (!widget.familyMode && widget.company == null &&
+          widget.service is FinancialDocumentService && !documentsOpen &&
+          !statementOpen && !catalogOpen && !quotesOpen)
+        IconButton(tooltip: 'الفواتير والمدفوعات', icon: const Icon(Icons.description_outlined),
+          onPressed: allowed && !showCard && !loading && !sending && retryKey == null
+            ? () => setState(() => documentsOpen = true) : null),
+      IconButton(onPressed: documentsOpen || statementOpen || catalogOpen || quotesOpen || showCard || loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
     ]),
     body: SafeArea(child: Column(children: [
       Padding(padding: const EdgeInsets.all(8), child: Text(widget.familyMode ? 'محادثة أسرية خاصة' : 'محادثة خاصة بالحساب التجاري')),
       if (loading || sending) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      if (statementOpen && allowed && !widget.familyMode && widget.company == null)
+      if (documentsOpen && allowed && !widget.familyMode && widget.company == null)
+        Expanded(child: FinancialDocumentsPanel(
+          service: widget.service as FinancialDocumentService, account: widget.account.id,
+          close: () {setState(() => documentsOpen = false); load();}))
+      else if (statementOpen && allowed && !widget.familyMode && widget.company == null)
         Expanded(child: StatementPanel(
           service: widget.service as StatementService, account: widget.account.id,
           close: () {setState(() => statementOpen = false); load();}))
@@ -222,7 +234,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
               ])));
         })),
       if (retryKey != null) const Text('حُفظ مفتاح المحاولة لهذه الرسالة حتى تأكيدها.'),
-      if (!statementOpen && !showCard && !quotesOpen && !catalogOpen)
+      if (!documentsOpen && !statementOpen && !showCard && !quotesOpen && !catalogOpen)
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
         if (!widget.familyMode)
           IconButton(
