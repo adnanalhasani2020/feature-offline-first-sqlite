@@ -601,7 +601,18 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService {
+  @override
+  Future<SupplierReturnOptions> supplierReturnOptions(int company,int warehouse,int receipt)async{
+    if(receipt<=0||receipt>2147483647)throw const ChatFailure('الاستلام غير صالح.');
+    return parseSupplierReturnOptions(await _rpc('/merchant/v1/stock/return/options',
+      {...stockReceiptScope(company,warehouse),'picking_id':receipt}),company,warehouse,receipt);
+  }
+  @override
+  Future<String> createSupplierReturn(int company,int warehouse,int receipt,SupplierReturnOptions options,Map<int,num> quantities)async=>
+    parseSupplierReturnCreated(await _rpc('/merchant/v1/stock/return/create',
+      supplierReturnPayload(company,warehouse,receipt,options,quantities)),company,warehouse,receipt,quantities);
+
   @override
   Future<StockReceiptDetail> validateReceipt(int company,int warehouse,StockReceiptDetail detail,Map<int,num> quantities)async=>
     parseValidatedReceipt(await _rpc('/merchant/v1/stock/receipt/validate',
