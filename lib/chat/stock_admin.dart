@@ -1,3 +1,5 @@
+import 'statement_service.dart' show validStatementPeriod, parseStatementDate;
+
 abstract class StockAdminService {
   Future<List<StockWarehouse>> stockWarehouses(int company);
   Future<StockAdminPage> stockAdminList(int company,int warehouse,String query,{int after=0});
@@ -109,4 +111,61 @@ void validateStockCountResult(Object? raw,int company,int warehouse,StockBalance
     raw['product_id']!=product.id||raw['quant_id']!=row.id||raw['applied']!=true||
     raw['before']!=row.quantity||raw['counted']!=counted||!_number(raw['actual'])||
     ((raw['actual'] as num)-counted).abs()>1e-8)_invalid();
+}
+
+abstract class StockHistoryService {
+  Future<StockHistoryPage> stockHistory(int company,int warehouse,StockBalance product,
+    String start,String end,String direction,{int? before});
+}
+class StockMovement {
+  final int id;
+  final String date,reference,source,destination,direction;
+  final bool inventory;
+  final num quantity,delta;
+  const StockMovement(this.id,this.date,this.reference,this.source,this.destination,
+    this.direction,this.inventory,this.quantity,this.delta);
+}
+class StockHistoryPage {
+  final List<StockMovement> rows;
+  final int? next;
+  const StockHistoryPage(this.rows,this.next);
+}
+const stockHistoryDirections=['all','in','out','internal','inventory'];
+Map<String,dynamic> stockHistoryPayload(int company,int warehouse,StockBalance product,
+  String start,String end,String direction,{int? before}){
+  if(!_id(company)||!_id(warehouse)||!_id(product.id)||!validStatementPeriod(start,end)||
+    !stockHistoryDirections.contains(direction)||(before!=null&&!_id(before)))_invalid();
+  return {'company_id':company,'warehouse_id':warehouse,'product_id':product.id,
+    'start_date':start,'end_date':end,'direction':direction,if(before!=null)'before_id':before};
+}
+StockHistoryPage parseStockHistory(Object? raw,int company,int warehouse,StockBalance product,
+  String start,String end,String direction,{int? before}){
+  stockHistoryPayload(company,warehouse,product,start,end,direction,before:before);
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['product_id']!=product.id||raw['basis']!='done_native_move_lines'||
+    raw['start_date']!=start||raw['end_date']!=end||raw['direction']!=direction||
+    raw['rows'] is! List||(raw['rows'] as List).length>25)_invalid();
+  final rows=<StockMovement>[];
+  var last=before;
+  for(final row in raw['rows'] as List){
+    if(row is! Map||!_id(row['id'])||(last!=null&&(row['id'] as int)>=last)||
+      row['date'] is! String||!RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$').hasMatch(row['date'] as String)||
+      DateTime.tryParse('${row['date']}Z')==null||
+      row['reference'] is! String||(row['reference'] as String).length>500||
+      !_text(row['source'],500)||!_text(row['destination'],500)||
+      !['in','out','internal'].contains(row['direction'])||row['inventory'] is! bool||
+      row['unit']!=product.unit||!_number(row['quantity'])||!_number(row['delta']))_invalid();
+    final date=(row['date'] as String).substring(0,10),kind=row['direction'] as String;
+    final q=row['quantity'] as num,d=row['delta'] as num;
+    if(parseStatementDate(date)==null||date.compareTo(start)<0||date.compareTo(end)>0||q<0||
+      d!=(kind=='in'?q:kind=='out'?-q:0)||
+      (direction=='inventory'&&row['inventory']!=true)||
+      (['in','out','internal'].contains(direction)&&kind!=direction))_invalid();
+    last=row['id'] as int;
+    rows.add(StockMovement(last,row['date'] as String,row['reference'] as String,
+      row['source'] as String,row['destination'] as String,kind,row['inventory'] as bool,q,d));
+  }
+  final next=raw['next_before_id'];
+  if(next!=null&&(!_id(next)||rows.isEmpty||next!=last))_invalid();
+  return StockHistoryPage(List.unmodifiable(rows),next as int?);
 }
