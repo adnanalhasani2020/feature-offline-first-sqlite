@@ -13,7 +13,23 @@ class DynamicChatCard extends StatelessWidget {
     if (root is! Map || depth > 8 || --budget[0] < 0) return false;
     bool text(Object? value) => value is String && value.length <= 2000;
     bool field(Object? value) => value is String &&
-        RegExp(r'^[a-z][a-z0-9_]{0,39}
+        RegExp(r'^[a-z][a-z0-9_]{0,39}$').hasMatch(value);
+    bool cells(Object? value, int size) => value is List &&
+        value.length == size && value.every(text);
+    switch (root['type']) {
+      case 'input':
+        return field(root['field']) && text(root['label']);
+      case 'select':
+        final options = root['options'];
+        return field(root['field']) && text(root['label']) &&
+            options is List && options.isNotEmpty && options.length <= 30 &&
+            options.every((option) => option is String && option.isNotEmpty &&
+                option.length <= 100) && options.toSet().length == options.length;
+      case 'table':
+        final headers = root['headers'], rows = root['rows'];
+        return headers is List && headers.isNotEmpty && headers.length <= 6 &&
+            headers.every(text) && rows is List && rows.length <= 30 &&
+            rows.every((row) => cells(row, headers.length));
       case 'column':
         final children = root['children'];
         return children is List && children.length <= 20 &&
@@ -64,84 +80,6 @@ class DynamicChatCard extends StatelessWidget {
               DataRow(cells: [for (final cell in row as List)
                 DataCell(Text(cell as String))])],
           ));
-      case 'column':
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min, children: [
-            for (final child in node['children'] as List)
-              Padding(padding: const EdgeInsets.symmetric(vertical: 4),
-                child: render(context, child as Map)),
-          ]);
-      case 'text':
-        return Text(node['text'] as String);
-      case 'metric':
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(node['label'] as String),
-          Text(node['value'] as String,
-            style: Theme.of(context).textTheme.headlineSmall),
-        ]);
-      case 'progress':
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(node['label'] as String),
-          LinearProgressIndicator(value: (node['value'] as num).toDouble()),
-        ]);
-      case 'button':
-        return OutlinedButton(onPressed: actions[node['action']],
-          child: Text(node['label'] as String));
-      default:
-        return const SizedBox.shrink();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final root = document['root'];
-    if (document['version'] != 1 || !valid(root, 0, [100])) {
-      return const Card(child: Padding(padding: EdgeInsets.all(12),
-        child: Text('محتوى تفاعلي غير مدعوم.')));
-    }
-    return Card(child: Padding(padding: const EdgeInsets.all(12),
-      child: render(context, root as Map)));
-  }
-}
-).hasMatch(value);
-    bool cells(Object? value, int size) => value is List &&
-        value.length == size && value.every(text);
-    switch (root['type']) {
-      case 'input':
-        return field(root['field']) && text(root['label']);
-      case 'select':
-        final options = root['options'];
-        return field(root['field']) && text(root['label']) &&
-            options is List && options.isNotEmpty && options.length <= 30 &&
-            options.every((option) => option is String && option.isNotEmpty &&
-                option.length <= 100) && options.toSet().length == options.length;
-      case 'table':
-        final headers = root['headers'], rows = root['rows'];
-        return headers is List && headers.isNotEmpty && headers.length <= 6 &&
-            headers.every(text) && rows is List && rows.length <= 30 &&
-            rows.every((row) => cells(row, headers.length));
-      case 'column':
-        final children = root['children'];
-        return children is List && children.length <= 20 &&
-            children.every((child) => valid(child, depth + 1, budget));
-      case 'text':
-        return text(root['text']);
-      case 'metric':
-        return text(root['label']) && text(root['value']);
-      case 'progress':
-        final value = root['value'];
-        return text(root['label']) && value is num && value.isFinite &&
-            value >= 0 && value <= 1;
-      case 'button':
-        return text(root['label']) && root['action'] is String &&
-            RegExp(r'^[a-z_]{1,40}$').hasMatch(root['action'] as String);
-      default:
-        return false;
-    }
-  }
-
-  Widget render(BuildContext context, Map node) {
-    switch (node['type']) {
       case 'column':
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min, children: [
