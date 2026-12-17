@@ -7,6 +7,7 @@ import 'odoo_bus.dart';
 import 'statement_service.dart';
 import 'financial_documents.dart';
 import 'voucher_service.dart';
+import 'voucher_proofs.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -488,7 +489,39 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService {
+  @override
+  Future<List<VoucherProof>> voucherProofs(int account, int? company, VoucherRow row) async {
+    checkProofScope(account, company, row);
+    return parseVoucherProofs(await _rpc('/vouchers/v1/proof/list', {
+      'voucher_id': row.id, if (company != null) 'company_id': company,
+    }));
+  }
+
+  @override
+  Future<Uint8List> voucherProofContent(int account, int? company, VoucherRow row, VoucherProof proof) async {
+    checkProofScope(account, company, row);
+    return parseVoucherProofContent(await _rpc('/vouchers/v1/proof/content', {
+      'voucher_id': row.id, 'proof_id': proof.id, if (company != null) 'company_id': company,
+    }), proof);
+  }
+
+  @override
+  Future<VoucherRow> addVoucherProof(int account, int? company, VoucherRow row, Uint8List bytes) async {
+    final raw = await _rpc('/vouchers/v1/proof/add', voucherProofPayload(account, company, row, bytes));
+    if (raw is! Map) throw const ChatFailure('لم يتأكد إرفاق الإثبات.');
+    final updated = parseVoucher(raw['voucher'], account, company);
+    final proof = parseVoucherProof(raw['proof']);
+    if (updated.id != row.id || updated.revision != row.revision + 1 ||
+        updated.state != row.state || updated.paymentStatus != row.paymentStatus ||
+        updated.proposer != row.proposer || proof.revision != updated.revision ||
+        proof.side != row.proposer || proof.size != bytes.length ||
+        proof.mime != voucherProofMime(bytes)) {
+      throw const ChatFailure('لم يتأكد إرفاق الإثبات. حدّث السند.');
+    }
+    return updated;
+  }
+
   @override
   Future<VoucherRow> counterVoucher(int account, int? company, VoucherRow row,
       VoucherDraft draft, String reason) async {
@@ -787,7 +820,19 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     request.write(jsonEncode({'jsonrpc': '2.0', 'method': 'call',
       'id': ++_requestId, 'params': params}));
     final response = await request.close();
-    final raw = await utf8.decoder.bind(response).join();
+    final String raw;
+    if (path.startsWith('/vouchers/v1/proof/')) {
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response) {
+        if (bytes.length + chunk.length > maxVoucherProofEncoded + 65536) {
+          throw const ChatFailure('استجابة الإثبات تجاوزت الحجم المسموح.');
+        }
+        bytes.add(chunk);
+      }
+      raw = utf8.decode(bytes.takeBytes());
+    } else {
+      raw = await utf8.decoder.bind(response).join();
+    }
     if (response.statusCode != 200) {
       throw const ChatFailure('رفض الخادم الطلب أو أن مسار الخدمة غير متاح.');
     }
