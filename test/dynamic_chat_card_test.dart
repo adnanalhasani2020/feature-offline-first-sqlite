@@ -36,6 +36,39 @@ void main() {
     }
   });
 
+  testWidgets('form controls emit named values and table renders', (tester) async {
+    final values = <String, String>{};
+    final document = <String, dynamic>{'version': 1, 'root': {
+      'type': 'column', 'children': [
+        {'type': 'input', 'field': 'product', 'label': 'الصنف'},
+        {'type': 'select', 'field': 'unit', 'label': 'الوحدة',
+          'options': ['كيلو', 'حبة']},
+        {'type': 'table', 'headers': ['الصنف', 'الكمية'],
+          'rows': [['سكر', '2']]},
+      ]}};
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+      StatefulBuilder(builder: (context, update) => DynamicChatCard(
+        document: document, values: values,
+        onChanged: (field, value) => update(() => values[field] = value),
+      )))));
+    await tester.enterText(find.byType(TextFormField), 'رز');
+    await tester.pump();
+    expect(values['product'], 'رز');
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('كيلو').last);
+    await tester.pumpAndSettle();
+    expect(values['unit'], 'كيلو');
+    expect(find.text('سكر'), findsOneWidget);
+  });
+
+  test('rejects inconsistent table rows and duplicate options', () {
+    expect(DynamicChatCard.valid({'type': 'table', 'headers': ['A'],
+      'rows': [['A', 'B']]}, 0, [100]), isFalse);
+    expect(DynamicChatCard.valid({'type': 'select', 'field': 'unit',
+      'label': 'Unit', 'options': ['A', 'A']}, 0, [100]), isFalse);
+  });
+
   test('rejects excessive nesting', () {
     Object root = {'type': 'text', 'text': 'deep'};
     for (var i = 0; i < 10; i++) {
