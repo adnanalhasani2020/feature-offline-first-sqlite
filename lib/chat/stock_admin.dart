@@ -169,3 +169,105 @@ StockHistoryPage parseStockHistory(Object? raw,int company,int warehouse,StockBa
   if(next!=null&&(!_id(next)||rows.isEmpty||next!=last))_invalid();
   return StockHistoryPage(List.unmodifiable(rows),next as int?);
 }
+
+abstract class StockReceiptService {
+  Future<StockReceiptPage> stockReceipts(int company,int warehouse,String status,String query,{int? before});
+  Future<StockReceiptDetail> stockReceipt(int company,int warehouse,int receipt);
+}
+class StockReceipt {
+  final int id;
+  final String number,supplier,origin,state;
+  final String? scheduled,receivedAt;
+  final int? backorderOf;
+  const StockReceipt(this.id,this.number,this.supplier,this.origin,this.state,
+    this.scheduled,this.receivedAt,this.backorderOf);
+}
+class StockReceiptPage {
+  final List<StockReceipt> rows;
+  final int? next;
+  const StockReceiptPage(this.rows,this.next);
+}
+class StockReceiptLine {
+  final int id;
+  final String product,unit,state,tracking;
+  final num demand;
+  final num? prepared,received;
+  const StockReceiptLine(this.id,this.product,this.unit,this.state,this.tracking,this.demand,this.prepared,this.received);
+}
+class StockReceiptDetail {
+  final StockReceipt receipt;
+  final String destination;
+  final List<StockReceiptLine> lines;
+  final List<StockReceipt> backorders;
+  const StockReceiptDetail(this.receipt,this.destination,this.lines,this.backorders);
+}
+bool _optionalDate(Object? v)=>v==null||v is String&&
+  RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$').hasMatch(v)&&DateTime.tryParse('${v}Z')!=null;
+const stockReceiptStates=['waiting','confirmed','assigned','done'];
+StockReceipt _receipt(Object? raw,{bool backorder=false}){
+  if(raw is! Map||!_id(raw['id'])||!_text(raw['number'],300)||
+    raw['supplier'] is! String||raw['origin'] is! String||
+    !(backorder?[...stockReceiptStates,'draft']:stockReceiptStates).contains(raw['state'])||
+    !_optionalDate(raw['scheduled'])||!_optionalDate(raw['received_at'])||
+    (raw['backorder_of']!=null&&!_id(raw['backorder_of']))||
+    (raw['state']=='done'&&raw['received_at']==null)||
+    (raw['state']!='done'&&raw['received_at']!=null))_invalid();
+  return StockReceipt(raw['id'] as int,raw['number'] as String,raw['supplier'] as String,
+    raw['origin'] as String,raw['state'] as String,raw['scheduled'] as String?,
+    raw['received_at'] as String?,raw['backorder_of'] as int?);
+}
+Map<String,dynamic> stockReceiptScope(int company,int warehouse){
+  if(!_id(company)||!_id(warehouse))_invalid();
+  return {'company_id':company,'warehouse_id':warehouse};
+}
+Map<String,dynamic> stockReceiptsPayload(int company,int warehouse,String status,String query,{int? before}){
+  if(!['open','done','all'].contains(status)||query.length>100||(before!=null&&!_id(before)))_invalid();
+  return {...stockReceiptScope(company,warehouse),'status':status,'query':query.trim(),
+    if(before!=null)'before_id':before};
+}
+StockReceiptPage parseStockReceipts(Object? raw,int company,int warehouse,String status,{int? before}){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['status']!=status||raw['rows'] is! List||(raw['rows'] as List).length>25)_invalid();
+  final rows=<StockReceipt>[];
+  var last=before;
+  for(final item in raw['rows'] as List){
+    final row=_receipt(item);
+    if((last!=null&&row.id>=last)||(status=='done'&&row.state!='done')||
+      (status=='open'&&row.state=='done'))_invalid();
+    last=row.id;rows.add(row);
+  }
+  final next=raw['next_before_id'];
+  if(next!=null&&(!_id(next)||rows.isEmpty||next!=last))_invalid();
+  return StockReceiptPage(List.unmodifiable(rows),next as int?);
+}
+StockReceiptDetail parseStockReceipt(Object? raw,int company,int warehouse,int id){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['basis']!='native_supplier_receipt'||raw['validation_supported']!=false||
+    !_text(raw['destination'],500)||raw['lines'] is! List||(raw['lines'] as List).length>100||
+    raw['backorders'] is! List||(raw['backorders'] as List).length>50)_invalid();
+  final receipt=_receipt(raw['receipt']);
+  if(receipt.id!=id)_invalid();
+  final lines=<StockReceiptLine>[];
+  var last=0;
+  for(final row in raw['lines'] as List){
+    if(row is! Map||!_id(row['id'])||(row['id'] as int)<=last||!_text(row['product'],500)||
+      !_text(row['unit'],200)||!['draft','waiting','confirmed','partially_available','assigned','done'].contains(row['state'])||
+      !['none','lot','serial'].contains(row['tracking'])||!_number(row['demand'])||
+      (row['demand'] as num)<0)_invalid();
+    final done=row['state']=='done';
+    final qty=row[done?'received':'prepared'];
+    if(!_number(qty)||(qty as num)<0||row[done?'prepared':'received']!=null||
+      (receipt.state=='done'&&!done))_invalid();
+    last=row['id'] as int;
+    lines.add(StockReceiptLine(last,row['product'] as String,row['unit'] as String,row['state'] as String,
+      row['tracking'] as String,row['demand'] as num,row['prepared'] as num?,row['received'] as num?));
+  }
+  final backorders=<StockReceipt>[];
+  last=0;
+  for(final item in raw['backorders'] as List){
+    final row=_receipt(item,backorder:true);
+    if(row.id<=last||row.backorderOf!=id)_invalid();
+    last=row.id;backorders.add(row);
+  }
+  return StockReceiptDetail(receipt,raw['destination'] as String,List.unmodifiable(lines),List.unmodifiable(backorders));
+}
