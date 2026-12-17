@@ -3,6 +3,8 @@ import 'package:a2ui_flutter/a2ui_flutter.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:json_schema_builder/json_schema_builder.dart';
 import 'package:material_ui/material_ui.dart';
+import 'business_table.dart';
+export 'business_table.dart';
 
 /// Stable, local catalog identifier; not a network endpoint.
 const matjariBusinessCatalogId = 'https://matjari.example/catalog/business/v1';
@@ -91,7 +93,7 @@ final matjariBarChartComponent = ComponentImplementation(
 final matjariBusinessCatalog = CatalogImplementation(
   id: matjariBusinessCatalogId,
   protocolVersion: A2uiProtocolVersion.v1_0,
-  components: [matjariBarChartComponent],
+  components: [matjariBarChartComponent, matjariBusinessTableComponent],
 );
 
 class MatjariChartSurface extends StatefulWidget {
@@ -150,5 +152,65 @@ class _MatjariChartSurfaceState extends State<MatjariChartSurface> {
   @override
   Widget build(BuildContext context) => !MatjariBarChart.valid(widget.points)
     ? const Text('بيانات المخطط غير صالحة.')
+    : surface == null ? const SizedBox.shrink() : A2uiSurface(surface: surface!);
+}
+
+class MatjariTableSurface extends StatefulWidget {
+  final List<String> headers;
+  final List<List<String>> rows;
+  const MatjariTableSurface({super.key, required this.headers, required this.rows});
+  @override
+  State<MatjariTableSurface> createState() => _MatjariTableSurfaceState();
+}
+
+class _MatjariTableSurfaceState extends State<MatjariTableSurface> {
+  final processor = MessageProcessor<ComponentImplementation>(
+    catalogs: [matjariBusinessCatalog],
+  );
+  SurfaceModel<ComponentImplementation>? surface;
+
+  void update() {
+    if (!MatjariBusinessTable.valid(widget.headers, widget.rows)) return;
+    processor.processMessages([
+      {'version': '1.0', 'updateComponents': {
+        'surfaceId': 'table',
+        'components': [
+          {'id': 'root', 'component': 'MatjariBusinessTable',
+            'headers': List<String>.of(widget.headers),
+            'rows': [for (final row in widget.rows) List<String>.of(row)]},
+        ],
+      }},
+    ]);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    processor.model.onSurfaceCreated.subscribe((created) {
+      if (mounted) setState(() => surface = created);
+    });
+    processor.processMessages([
+      {'version': '1.0', 'createSurface': {
+        'surfaceId': 'table', 'catalogId': matjariBusinessCatalogId,
+      }},
+    ]);
+    update();
+  }
+
+  @override
+  void didUpdateWidget(covariant MatjariTableSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    update();
+  }
+
+  @override
+  void dispose() {
+    processor.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => !MatjariBusinessTable.valid(widget.headers, widget.rows)
+    ? const Text('بيانات الجدول غير صالحة.')
     : surface == null ? const SizedBox.shrink() : A2uiSurface(surface: surface!);
 }
