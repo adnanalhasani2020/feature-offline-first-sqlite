@@ -31,7 +31,18 @@ class _VoucherPanelState extends State<VoucherPanel> {
   static const payments = {'unlinked':'غير مرتبط بدفعة محاسبية', 'linked':'مرتبط بدفعة أصلية',
     'cancelled':'الدفعة ملغاة', 'reversed':'الدفعة معكوسة', 'needs_review':'يحتاج مراجعة محاسبية'};
   static const methods = {'cash':'نقدي','bank':'تحويل بنكي','other':'أخرى'};
-  static const actions = {'accept':'الموافقة على الطلب', 'reject':'رفض الطلب', 'withdraw':'سحب الطلب'};
+  static const actions = {'accept':'الموافقة على الطلب', 'reject':'رفض الطلب', 'withdraw':'سحب الطلب', 'cancel_request':'طلب إلغاء السند',
+    'cancel_accept':'الموافقة على الإلغاء', 'cancel_reject':'رفض الإلغاء', 'cancel_withdraw':'سحب طلب الإلغاء'};
+  static const cancellationLabels = {'none':'لا يوجد طلب إلغاء','pending':'إلغاء بانتظار الطرف الآخر',
+    'rejected':'طلب الإلغاء مرفوض','agreed':'اتفاق على الإلغاء بانتظار المحاسب',
+    'resolved':'تم إغلاق الإلغاء','withdrawn':'طلب الإلغاء مسحوب'};
+
+  List<String> availableActions(VoucherRow row) => [
+    ...row.actions(widget.company),
+    if (widget.service is VoucherCancellationService)
+      for (final action in voucherCancellationActions(row, widget.company)) 'cancel_$action',
+  ];
+  bool needsReason(String action) => action == 'reject' || action == 'cancel_request' || action == 'cancel_reject';
 
   @override
   void initState() {super.initState(); load();}
@@ -52,7 +63,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   }
 
   void prepare(VoucherRow row, String action) {
-    if (busy || pendingRow != null || !row.actions(widget.company).contains(action) ||
+    if (busy || pendingRow != null || !availableActions(row).contains(action) ||
         !(page?.rows.contains(row) ?? false)) return;
     setState(() {pendingRow = row; pendingAction = action; reason = '';});
   }
@@ -60,15 +71,20 @@ class _VoucherPanelState extends State<VoucherPanel> {
   Future<void> decide() async {
     final row = pendingRow, action = pendingAction;
     if (row == null || action == null || busy ||
-        !row.actions(widget.company).contains(action) ||
+        !availableActions(row).contains(action) ||
         !(page?.rows.contains(row) ?? false) ||
-        (action == 'reject' && reason.trim().isEmpty)) return;
+        (needsReason(action) && reason.trim().isEmpty)) return;
     final decisionReason = reason.trim();
     final token = ++generation;
     setState(() {busy = true; page = null; notice = null; pendingRow = null; pendingAction = null; reason = '';});
     String message;
     try {
-      await widget.service.decideVoucher(widget.account, widget.company, row, action, decisionReason);
+      if (action.startsWith('cancel_')) {
+        await (widget.service as VoucherCancellationService).cancelVoucher(
+          widget.account, widget.company, row, action.substring(7), decisionReason);
+      } else {
+        await widget.service.decideVoucher(widget.account, widget.company, row, action, decisionReason);
+      }
       message = 'تم تسجيل الإجراء في أودو.';
     } catch (_) {
       message = 'لم يتأكد الإجراء؛ راجع الحالة الجديدة قبل أي محاولة أخرى.';
@@ -126,6 +142,9 @@ class _VoucherPanelState extends State<VoucherPanel> {
               '${row.amount} ${row.currency}', row.date, methods[row.method]!,
               states[row.state]!, payments[row.paymentStatus]!,
               'النسخة: ${row.revision}',
+              if (cancellationLabels.containsKey(row.cancellationState) && row.cancellationState != 'none')
+                cancellationLabels[row.cancellationState]!,
+              if (row.cancellationReason.isNotEmpty) 'سبب طلب الإلغاء: ${row.cancellationReason}',
               if (row.nativePayment != null) 'رقم الدفعة الأصلية: ${row.nativePayment}',
               if (row.reference.isNotEmpty) 'المرجع: ${row.reference}',
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
@@ -141,7 +160,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
                   widget.service is VoucherSubmissionService && canCounterVoucher(row, widget.company))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => counterRow = row), child: const Text('اقتراح تعديل')),
-              for (final action in row.actions(widget.company))
+              for (final action in availableActions(row))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null : () => prepare(row, action),
                   child: Text(actions[action]!)),
             ]),
@@ -149,13 +168,15 @@ class _VoucherPanelState extends State<VoucherPanel> {
               Text('تأكيد ${actions[pendingAction]} — ${row.amount} ${row.currency} — النسخة ${row.revision}'),
               if (pendingAction == 'accept')
                 const Text('هذه موافقة على الطلب فقط؛ الاعتماد والترحيل بيد المحاسب.'),
-              if (pendingAction == 'reject')
+              if (pendingAction == 'cancel_accept')
+                const Text('الموافقة على الإلغاء لا تلغي دفعة محاسبية قائمة. السند المرتبط يحتاج إجراءً أصلياً من المحاسب.'),
+              if (pendingAction != null && needsReason(pendingAction!))
                 TextFormField(key: ValueKey('reason:${row.id}:${row.revision}'),
                   initialValue: reason, maxLength: 1000,
-                  decoration: const InputDecoration(labelText: 'سبب الرفض'),
+                  decoration: InputDecoration(labelText: pendingAction == 'cancel_request' ? 'سبب الإلغاء' : 'سبب الرفض'),
                   onChanged: (value) => setState(() => reason = value)),
               Wrap(spacing: 8, children: [
-                FilledButton(onPressed: pendingAction == 'reject' && reason.trim().isEmpty
+                FilledButton(onPressed: needsReason(pendingAction!) && reason.trim().isEmpty
                   ? null : decide, child: const Text('تأكيد الإجراء')),
                 TextButton(onPressed: () => setState(() {
                   pendingRow = null; pendingAction = null; reason = '';
