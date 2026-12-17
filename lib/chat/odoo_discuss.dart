@@ -494,7 +494,16 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService {
+  @override
+  Future<VoucherRow?> checkPendingVoucher(int account,int? company,PendingVoucher expected) async {
+    if(expected.account!=account||expected.company!=company) throw const ChatFailure('نطاق طلب غير صالح.');
+    final scope=_journalScope(account,company);
+    return _voucherJournal.check(scope,expected,
+      (data)=>_rpc('/vouchers/v1/submission/status',data),
+      authorized:()=>_journalAuthorized(scope,account,company));
+  }
+
   final _voucherJournal = const VoucherJournal(SecureVoucherJournalStore());
   String? _database;
 
