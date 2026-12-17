@@ -61,6 +61,9 @@ void main() {
     expect(parseOdooQuantity('0.5', null), isNull);
     expect(parseOdooQuantity('NaN', 3), isNull);
     expect(parseOdooQuantity('0', 3), isNull);
+    expect(parseOdooQuantity('0002.7500', 3), 2.75);
+    expect(parseOdooQuantity('99999.999999999999999', 15), isNull);
+    expect(parseOdooQuantity('0.000000000000001', 15), 0.000000000000001);
     expect(formatOdooQuantity(5.0), '5');
     expect(formatOdooQuantity(2.75), '2.75');
     final payload = remoteOrderPayload(4, 'a' * 32, {8: 0.25, 9: 2});
@@ -119,12 +122,16 @@ void main() {
     await tester.tap(find.text('مراجعة طلب عرض السعر'));
     await tester.pumpAndSettle();
     expect(service.keys, isEmpty);
+    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.byTooltip('تعديل كمية سكر'), findsNothing);
     await tester.ensureVisible(find.text('إرسال طلب عرض السعر'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('إرسال طلب عرض السعر'));
     await tester.pumpAndSettle();
     expect(service.requests.single, {8: 2});
-    expect(tester.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'زيادة سكر')).onPressed, isNull);
+    expect(find.byTooltip('زيادة سكر'), findsNothing);
+    expect(find.byType(DataTable), findsOneWidget);
     await tester.ensureVisible(find.text('إعادة إرسال الطلب نفسه'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('إعادة إرسال الطلب نفسه'));
