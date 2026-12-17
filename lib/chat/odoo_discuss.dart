@@ -14,6 +14,7 @@ import 'voucher_reversal.dart';
 import 'voucher_reporting.dart';
 import 'voucher_recovery.dart';
 import 'voucher_purchase_allocations.dart';
+import 'catalog_admin.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -565,7 +566,18 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService {
+  @override
+  Future<CatalogAdminPage> adminCatalog(int company,String query,String status,{int after=0}) async {
+    return parseCatalogAdminPage(await _rpc('/merchant/v1/catalog/admin/list',
+      catalogAdminQuery(company,query,status,after)),company,after,status);
+  }
+  @override
+  Future<CatalogAdminProduct> changeCatalog(int company,CatalogAdminProduct product,Map<String,dynamic> change) async {
+    return parseCatalogAdminChange(await _rpc('/merchant/v1/catalog/admin/change',
+      catalogAdminChange(company,product,change)),product,change);
+  }
+
   @override
   Future<RemoteCatalogPage> quoteEditCatalog(int account,int company,int order,String digest,String query,{int after=0}) async {
     if(query.length>100||after<0||after>2147483647)throw const ChatFailure('بحث غير صالح.');
