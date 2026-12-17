@@ -492,7 +492,14 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService {
+  @override
+  Future<VoucherRow> replaceVoucher(int account,int? company,VoucherRow original,
+      String key,VoucherDraft draft) async {
+    final payload = voucherReplacementPayload(account,company,original,key,draft);
+    return parseReplacementResult(await _rpc('/vouchers/v1/replace',payload),account,company,original,draft);
+  }
+
   @override
   Future<VoucherRow> reverseVoucher(int account,int company,VoucherRow row,
       String action,String reason,{int? reversalId,required bool confirmed}) async {
