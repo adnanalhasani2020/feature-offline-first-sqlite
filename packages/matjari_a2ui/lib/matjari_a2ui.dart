@@ -3,19 +3,20 @@ import 'package:a2ui_flutter/a2ui_flutter.dart';
 import 'package:a2ui_flutter/basic_catalog.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// A trusted local projection of native Odoo data. No agent or generic RPC.
-/// The official A2UI runtime owns component rendering and event dispatch.
-class MatjariQuoteSummary extends StatefulWidget {
-  final String number, total, status;
+/// Local, typed projection of trusted Odoo values. No raw remote UI payloads
+/// or arbitrary action names, and no direct RPC.
+class MatjariTextCard extends StatefulWidget {
+  final List<String> lines;
   final VoidCallback? onRefresh;
-  const MatjariQuoteSummary({super.key, required this.number,
-    required this.total, required this.status, this.onRefresh});
+  final String refreshLabel;
+  const MatjariTextCard({super.key, required this.lines, this.onRefresh,
+    this.refreshLabel = 'تحديث العرض'});
 
   @override
-  State<MatjariQuoteSummary> createState() => _MatjariQuoteSummaryState();
+  State<MatjariTextCard> createState() => _MatjariTextCardState();
 }
 
-class _MatjariQuoteSummaryState extends State<MatjariQuoteSummary> {
+class _MatjariTextCardState extends State<MatjariTextCard> {
   final processor = MessageProcessor<ComponentImplementation>(
     catalogs: [basicCatalog()],
   );
@@ -23,20 +24,22 @@ class _MatjariQuoteSummaryState extends State<MatjariQuoteSummary> {
 
   List<Map<String, dynamic>> components() => [
     {'id': 'root', 'component': 'Column',
-      'children': ['number', 'status', 'total', if (widget.onRefresh != null) 'refresh']},
-    {'id': 'number', 'component': 'Text', 'text': widget.number},
-    {'id': 'status', 'component': 'Text', 'text': widget.status},
-    {'id': 'total', 'component': 'Text', 'text': widget.total},
+      'children': [
+        for (var i = 0; i < widget.lines.length; i++) 'line_$i',
+        if (widget.onRefresh != null) 'refresh',
+      ]},
+    for (var i = 0; i < widget.lines.length; i++)
+      {'id': 'line_$i', 'component': 'Text', 'text': widget.lines[i]},
     if (widget.onRefresh != null) ...[
       {'id': 'refresh', 'component': 'Button', 'child': 'refresh_label',
         'action': {'event': {'name': 'refresh'}}},
-      {'id': 'refresh_label', 'component': 'Text', 'text': 'تحديث العرض'},
+      {'id': 'refresh_label', 'component': 'Text', 'text': widget.refreshLabel},
     ],
   ];
 
   void updateComponents() => processor.processMessages([
     {'version': '1.0', 'updateComponents': {
-      'surfaceId': 'quote', 'components': components(),
+      'surfaceId': 'summary', 'components': components(),
     }},
   ]);
 
@@ -51,14 +54,14 @@ class _MatjariQuoteSummaryState extends State<MatjariQuoteSummary> {
     });
     processor.processMessages([
       {'version': '1.0', 'createSurface': {
-        'surfaceId': 'quote', 'catalogId': BasicCatalog.v1_0Id,
+        'surfaceId': 'summary', 'catalogId': BasicCatalog.v1_0Id,
       }},
     ]);
     updateComponents();
   }
 
   @override
-  void didUpdateWidget(covariant MatjariQuoteSummary oldWidget) {
+  void didUpdateWidget(covariant MatjariTextCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     updateComponents();
   }
@@ -72,4 +75,29 @@ class _MatjariQuoteSummaryState extends State<MatjariQuoteSummary> {
   @override
   Widget build(BuildContext context) =>
     surface == null ? const SizedBox.shrink() : A2uiSurface(surface: surface!);
+}
+
+class MatjariQuoteSummary extends StatelessWidget {
+  final String number, total, status;
+  final VoidCallback? onRefresh;
+  const MatjariQuoteSummary({super.key, required this.number,
+    required this.total, required this.status, this.onRefresh});
+
+  @override
+  Widget build(BuildContext context) => MatjariTextCard(
+    lines: [number, status, total], onRefresh: onRefresh,
+  );
+}
+
+class MatjariBalanceSummary extends StatelessWidget {
+  final String merchant, label, amount, date, account;
+  const MatjariBalanceSummary({super.key, required this.merchant,
+    required this.label, required this.amount, required this.date,
+    required this.account});
+
+  @override
+  Widget build(BuildContext context) => MatjariTextCard(lines: [
+    merchant, label, amount, 'تاريخ الرصيد: $date', 'رقم الحساب: $account',
+    'رصيد محاسبي من أودو؛ ليس حد ائتمان أو إذناً بالشراء.',
+  ]);
 }
