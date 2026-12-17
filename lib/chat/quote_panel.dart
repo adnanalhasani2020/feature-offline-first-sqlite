@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
-import 'dynamic_chat_card.dart';
+import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class QuotePanel extends StatefulWidget {
   final QuoteService service;
@@ -128,7 +128,12 @@ class _QuotePanelState extends State<QuotePanel> {
         ? 'مؤكد' : stages[row['stage']] ?? 'غير محدد';
     return Card(child: Padding(padding: const EdgeInsets.all(12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('${row["number"]} · $status', style: Theme.of(context).textTheme.titleMedium),
+        MatjariQuoteSummary(
+          key: ValueKey('quote:${row["id"]}'),
+          number: '${row["number"]}',
+          status: status,
+          total: '${row["total"]} ${row["currency"]}',
+        ),
         for (final line in lines) ...[
           Text('${line["name"]} · ${line["quantity"]} ${line["unit"]} × ${line["price_unit"]}'),
           Text('إجمالي الصنف ${line["total"]} ${row["currency"]}'),
@@ -138,11 +143,6 @@ class _QuotePanelState extends State<QuotePanel> {
               child: const Text('طلب تعديل الكمية برسالة'))),
         ],
         const Divider(),
-        DynamicChatCard(document: {
-          'version': 1,
-          'root': {'type': 'metric', 'label': 'إجمالي عرض السعر من أودو',
-            'value': '${row["total"]} ${row["currency"]}'},
-        }),
         Text('الدفع ${payment ?? "غير محدد"} · ${delivery ? "توصيل" : "استلام من المتجر"}'),
         if (row['payment_term'] is String) Text(row['payment_term'] as String),
         if (delivery && address is Map)
