@@ -14,6 +14,8 @@ import 'voucher_allocation_panel.dart';
 import 'voucher_cross_currency_panel.dart';
 import 'voucher_reversal.dart';
 import 'voucher_reversal_panel.dart';
+import 'voucher_reporting.dart';
+import 'voucher_report_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -29,7 +31,10 @@ class VoucherPanel extends StatefulWidget {
 
 class _VoucherPanelState extends State<VoucherPanel> {
   VoucherPage? page;
-  bool busy = false, creating = false;
+  bool busy = false, creating = false, reportOpen = false, filtersOpen = false;
+  VoucherFilter filter = const VoucherFilter();
+  String? filterState, filterKind, filterDirection, filterCancellation;
+  String filterQuery = '';
   int generation = 0;
   String? notice, pendingAction;
   VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow, allocationRow, crossRow, reversalRow, replacementRow;
@@ -60,7 +65,10 @@ class _VoucherPanelState extends State<VoucherPanel> {
     final token = ++generation;
     setState(() {busy = true; page = null; notice = message; pendingRow = null; pendingAction = null; reason = '';});
     try {
-      final result = await widget.service.vouchers(widget.account, widget.company, before: before);
+      final service = widget.service;
+      final result = service is VoucherReportingService
+        ? await (service as VoucherReportingService).searchVouchers(widget.account,widget.company,filter,before:before)
+        : await service.vouchers(widget.account, widget.company, before: before);
       if (mounted && token == generation) setState(() => page = result);
     } catch (_) {
       if (mounted && token == generation) setState(() => notice =
@@ -106,7 +114,11 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => reversalRow != null
+  Widget build(BuildContext context) => reportOpen
+    ? VoucherReportPanel(service: widget.service as VoucherReportingService,
+        account:widget.account,company:widget.company,
+        close:(){setState(()=>reportOpen=false);load();})
+    : reversalRow != null
     ? VoucherReversalPanel(service: widget.service as VoucherReversalService,
         account: widget.account, company: widget.company!, row: reversalRow!,
         close: () {setState(() => reversalRow = null); load();},
@@ -167,6 +179,12 @@ class _VoucherPanelState extends State<VoucherPanel> {
     Row(children: [
       Expanded(child: TextButton(onPressed: busy ? null : widget.close,
         child: const Text('العودة للمحادثة'))),
+      if (widget.service is VoucherReportingService) ...[
+        IconButton(tooltip:'تقارير السندات',icon:const Icon(Icons.bar_chart),
+          onPressed:busy||pendingRow!=null?null:()=>setState(()=>reportOpen=true)),
+        IconButton(tooltip:'بحث وفلترة السندات',icon:const Icon(Icons.filter_list),
+          onPressed:busy||pendingRow!=null?null:()=>setState(()=>filtersOpen=!filtersOpen)),
+      ],
       if (widget.service is VoucherSubmissionService)
         IconButton(tooltip: 'طلب سند جديد', icon: const Icon(Icons.add),
           onPressed: busy || pendingRow != null || page == null ? null :
@@ -177,6 +195,49 @@ class _VoucherPanelState extends State<VoucherPanel> {
     if (busy) const LinearProgressIndicator(),
     Expanded(child: ListView(padding: const EdgeInsets.all(8), children: [
       const Text('طلبات السندات منفصلة عن المدفوعات المرحّلة. لا يتم تحصيل أموال من هذه الشاشة.'),
+      if (widget.service is VoucherReportingService && filtersOpen) ...[
+        TextFormField(initialValue:filterQuery,maxLength:120,enabled:!busy,
+          decoration:const InputDecoration(labelText:'البحث بالمرجع'),
+          onChanged:(v)=>filterQuery=v),
+        for(final entry in [
+          ('الحالة',voucherStates,filterState),
+          ('النوع',voucherKinds,filterKind),
+          ('الاتجاه',voucherDirections,filterDirection),
+          ('حالة الإلغاء',voucherCancellationStates,filterCancellation),
+        ])
+          DropdownButtonFormField<String>(value:entry.$3??'',isExpanded:true,
+            decoration:InputDecoration(labelText:entry.$1),items:[
+              const DropdownMenuItem(value:'',child:Text('الكل')),
+              for(final option in entry.$2.entries)
+                DropdownMenuItem(value:option.key,child:Text(option.value)),
+            ],onChanged:busy?null:(v)=>setState((){
+              final value=v==''?null:v;
+              switch(entry.$1){
+                case 'الحالة':filterState=value;break;
+                case 'النوع':filterKind=value;break;
+                case 'الاتجاه':filterDirection=value;break;
+                case 'حالة الإلغاء':filterCancellation=value;break;
+              }
+            })),
+        Wrap(spacing:8,children:[
+          FilledButton(onPressed:busy?null:(){
+            setState((){
+              filter=VoucherFilter(state:filterState,kind:filterKind,direction:filterDirection,
+                cancellation:filterCancellation,query:filterQuery);
+              filtersOpen=false;
+            });
+            load();
+          },child:const Text('تطبيق الفلاتر')),
+          TextButton(onPressed:busy?null:(){
+            setState((){
+              filter=const VoucherFilter();filterState=null;filterKind=null;
+              filterDirection=null;filterCancellation=null;filterQuery='';filtersOpen=false;
+            });
+            load();
+          },child:const Text('مسح الفلاتر')),
+        ]),
+      ],
+      if(filter.active) const Text('عرض نتائج البحث والفلترة المحددة'),
       if (notice != null) Text(notice!),
       if (page?.rows.isEmpty == true) const Text('لا توجد طلبات سندات.'),
       for (final row in page?.rows ?? const <VoucherRow>[])
