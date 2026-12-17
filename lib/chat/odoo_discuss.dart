@@ -13,6 +13,7 @@ import 'voucher_settlement.dart';
 import 'voucher_reversal.dart';
 import 'voucher_reporting.dart';
 import 'voucher_recovery.dart';
+import 'voucher_purchase_allocations.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -494,7 +495,30 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService {
+  @override
+  Future<List<OwnedVoucherFamily>> voucherFamilies(int account,VoucherRow row) async {
+    checkPurchaseScope(account,null,row);
+    return parseOwnedVoucherFamilies(await _rpc('/family/v1/list',{}));
+  }
+
+  @override
+  Future<PurchaseAllocations> familyVoucherAllocations(int account,VoucherRow row,int family) async {
+    checkPurchaseScope(account,null,row);
+    if(family<=0||family>2147483647)throw const ChatFailure('معرف الأسرة غير صالح.');
+    return parsePurchaseAllocations(await _rpc('/vouchers/v1/family/allocations',{
+      'voucher_id':row.id,'family_id':family,
+    }),row,family:family);
+  }
+
+  @override
+  Future<PurchaseAllocations> posVoucherAllocations(int account,int? company,VoucherRow row) async {
+    checkPurchaseScope(account,company,row);
+    return parsePurchaseAllocations(await _rpc('/vouchers/v1/pos/allocations',{
+      'voucher_id':row.id,if(company!=null)'company_id':company,
+    }),row);
+  }
+
   @override
   Future<VoucherRow?> checkPendingVoucher(int account,int? company,PendingVoucher expected) async {
     if(expected.account!=account||expected.company!=company) throw const ChatFailure('نطاق طلب غير صالح.');
