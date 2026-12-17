@@ -42,7 +42,7 @@ class _VoucherReversalPanelState extends State<VoucherReversalPanel>{
     if(busy)const LinearProgressIndicator(),
     Expanded(child:ListView(padding:const EdgeInsets.all(12),children:[
       MatjariTextCard(lines:['معالجة إلغاء السند #${widget.row.id}',
-        'الدفعة الأصلية: ${widget.row.nativePayment}','المبلغ: ${widget.row.amount} ${widget.row.currency}',
+        'الدفعة الأصلية: ${widget.row.nativePayment ?? "#${widget.row.paymentId}"}','المبلغ: ${widget.row.amount} ${widget.row.currency}',
         'النسخة: ${widget.row.revision}']),
       const Text('يتطلب الإجراء اتفاق الطرفين وصلاحية المحاسب. لا يحذف القيد الأصلي. إنشاء العكس مقتصر على الحالات النقدية البسيطة التي يسمح بها أودو.'),
       if(notice!=null)Text(notice!),
