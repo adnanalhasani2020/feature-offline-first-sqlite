@@ -12,6 +12,8 @@ import 'voucher_settlement.dart';
 import 'voucher_settlement_panel.dart';
 import 'voucher_allocation_panel.dart';
 import 'voucher_cross_currency_panel.dart';
+import 'voucher_reversal.dart';
+import 'voucher_reversal_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -30,7 +32,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   bool busy = false, creating = false;
   int generation = 0;
   String? notice, pendingAction;
-  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow, allocationRow, crossRow;
+  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow, allocationRow, crossRow, reversalRow;
   String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
@@ -104,7 +106,15 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => allocationRow != null
+  Widget build(BuildContext context) => reversalRow != null
+    ? VoucherReversalPanel(service: widget.service as VoucherReversalService,
+        account: widget.account, company: widget.company!, row: reversalRow!,
+        close: () {setState(() => reversalRow = null); load();},
+        resolved: (row) {
+          setState(() => reversalRow = null);
+          load(message: 'أكد أودو معالجة إلغاء السند #${row.id}.');
+        })
+    : allocationRow != null
     ? VoucherAllocationPanel(service: widget.service as VoucherAllocationHistoryService,
         account: widget.account, company: widget.company, row: allocationRow!,
         close: () {setState(() => allocationRow = null); load();})
@@ -184,6 +194,10 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
             ]),
             Wrap(spacing: 8, children: [
+              if (widget.service is VoucherReversalService &&
+                  voucherReversalActions(row, widget.company).isNotEmpty)
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => reversalRow = row), child: const Text('معالجة الإلغاء المحاسبي')),
               if (widget.service is VoucherAllocationHistoryService &&
                   (row.state == 'accepted' || row.state == 'cancelled' || row.nativePayment != null))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
