@@ -488,7 +488,21 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService {
+  @override
+  Future<VoucherCurrencies> voucherCurrencies(int account, int? company) async {
+    if (account <= 0 || (company != null && company <= 0)) throw const ChatFailure('حساب غير صالح.');
+    return parseVoucherCurrencies(await _rpc('/vouchers/v1/currencies', {
+      'account_id': account, if (company != null) 'company_id': company,
+    }));
+  }
+
+  @override
+  Future<VoucherRow> submitVoucher(int account, int? company, String key, VoucherDraft draft) async {
+    final raw = await _rpc('/vouchers/v1/submit', voucherSubmitPayload(account, company, key, draft));
+    return parseVoucher(raw, account, company);
+  }
+
   @override
   Future<VoucherPage> vouchers(int account, int? company, {int? before}) async {
     if (account <= 0 || (company != null && company <= 0) ||
