@@ -10,6 +10,7 @@ import 'voucher_service.dart';
 import 'voucher_proofs.dart';
 import 'voucher_approval.dart';
 import 'voucher_settlement.dart';
+import 'voucher_reversal.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -491,7 +492,14 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService {
+  @override
+  Future<VoucherRow> reverseVoucher(int account,int company,VoucherRow row,
+      String action,String reason,{int? reversalId,required bool confirmed}) async {
+    final payload = reversalPayload(account,company,row,action,reason,reversalId:reversalId,confirmed:confirmed);
+    return parseReversalResult(await _rpc(reversalPath(action),payload),account,company,row,action,reversalId:reversalId);
+  }
+
   @override
   Future<AllocationHistory> allocationHistory(int account,int? company,VoucherRow row) async {
     if (account <= 0 || row.account != account || (company != null && (company <= 0 || company != row.company))) {
