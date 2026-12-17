@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'bounded_image_picker.dart';
 import 'catalog_admin.dart';
+import 'catalog_camera.dart';
 
 class CatalogImagePanel extends StatefulWidget {
   final CatalogImageService service;
@@ -45,12 +46,12 @@ class _CatalogImagePanelState extends State<CatalogImagePanel> with WidgetsBindi
       if(mounted&&token==generation)setState(()=>busy=false);
     }
   }
-  Future<void> choose()async{
+  Future<void> choose({bool camera=false})async{
     if(busy||picking||attempted||!loaded||!foreground||!widget.product.canEditImage)return;
     final token=++generation;
     setState((){picking=true;notice=null;});
     try{
-      final bytes=await widget.pick();
+      final bytes=await (camera?captureCatalogImage():widget.pick());
       if(!mounted||token!=generation||bytes==null)return;
       setState((){preview?.evict();selected=bytes;preview=MemoryImage(bytes);remove=false;});
     }catch(_){
@@ -93,8 +94,10 @@ class _CatalogImagePanelState extends State<CatalogImagePanel> with WidgetsBindi
         if(remove)const Text('ستزال الصورة الحالية بعد التأكيد.'),
         if(notice!=null)Text(notice!),
         if(widget.product.canEditImage)...[
-          FilledButton.tonalIcon(onPressed:enabled?choose:null,icon:const Icon(Icons.photo_library_outlined),
+          FilledButton.tonalIcon(onPressed:enabled?()=>choose():null,icon:const Icon(Icons.photo_library_outlined),
             label:const Text('اختيار صورة')),
+          OutlinedButton.icon(onPressed:enabled?()=>choose(camera:true):null,
+            icon:const Icon(Icons.camera_alt_outlined),label:const Text('التقاط صورة بالكاميرا')),
           if(widget.product.hasImage)OutlinedButton(onPressed:enabled?()=>setState((){remove=true;selected=null;preview?.evict();preview=null;}):null,
             child:const Text('إزالة الصورة')),
           if(selected!=null||remove)...[
