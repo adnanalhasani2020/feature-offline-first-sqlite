@@ -7,8 +7,9 @@ class FinancialDocumentsPanel extends StatefulWidget {
   final FinancialDocumentService service;
   final int account;
   final VoidCallback close;
+  final bool initialPayments, autoLoad;
   const FinancialDocumentsPanel({super.key, required this.service,
-    required this.account, required this.close});
+    required this.account, required this.close, this.initialPayments = false, this.autoLoad = false});
   @override
   State<FinancialDocumentsPanel> createState() => _FinancialDocumentsPanelState();
 }
@@ -25,6 +26,13 @@ class _FinancialDocumentsPanelState extends State<FinancialDocumentsPanel> {
   static const states = {'not_paid':'غير مدفوعة', 'partial':'مدفوعة جزئياً',
     'in_payment':'قيد الدفع', 'paid':'مدفوعة', 'reconciled':'مسوّاة',
     'reversed':'معكوسة', 'blocked':'محظورة'};
+
+  @override
+  void initState() {
+    super.initState();
+    payments = widget.initialPayments;
+    if (widget.autoLoad) load();
+  }
 
   Future<void> load({int? before}) async {
     if (busy) return;

@@ -8,6 +8,7 @@ import 'package:matjari_merchant/chat/conversation_info.dart';
 import 'package:matjari_merchant/chat/merchant_chat.dart';
 import 'package:matjari_merchant/chat/assistant_chat.dart';
 import 'package:matjari_merchant/chat/stock_admin.dart';
+import 'package:matjari_merchant/chat/financial_documents.dart';
 import 'package:matjari_merchant/chat/catalog_admin.dart';
 import 'package:matjari_merchant/chat/catalog_admin_panel.dart';
 import 'package:matjari_merchant/chat/stock_admin_panel.dart';
@@ -184,7 +185,43 @@ class FakeMerchantTools extends FakeExpiryAssistant implements CatalogAdminServi
     return const StockAdminPage([], null, '2026-12-17 12:00:00');
   }
 }
+class FakeFinancialAssistant extends FakeAssistant implements FinancialDocumentService {
+  int? account;
+  bool? payments;
+  @override
+  Future<FinancialDocumentPage> financialDocuments(int account, {required bool payments, int? before}) async {
+    this.account = account; this.payments = payments;
+    return const FinancialDocumentPage([], null);
+  }
+  @override
+  Future<NativeInvoice> financialInvoice(int account, int invoice, {int after = 0}) async =>
+    throw StateError('Unexpected invoice request');
+}
 void main() {
+  test('customer and seller commands route to distinct scopes', () {
+    expect(merchantAssistantTool('طلبات العملاء'), MerchantAssistantTool.orders);
+    expect(merchantAssistantTool('فواتيري'), MerchantAssistantTool.invoices);
+    expect(merchantAssistantTool('مدفوعاتي'), MerchantAssistantTool.payments);
+    expect(merchantAssistantTool('كشف الحساب'), MerchantAssistantTool.statement);
+    expect(merchantAssistantTool('التسوق'), MerchantAssistantTool.shopping);
+    expect(merchantAssistantTool('أنشئ فاتورة بمبلغ 500'), isNull);
+  });
+  testWidgets('payments require explicit account selection before native read', (tester) async {
+    final service = FakeFinancialAssistant();
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    await tester.tap(find.widgetWithText(ActionChip, 'مدفوعاتي'));
+    await tester.pumpAndSettle();
+    expect(service.account, isNull);
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('متجر النور — 12').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('عرض المستندات'));
+    await tester.pumpAndSettle();
+    expect(service.account, 12);
+    expect(service.payments, isTrue);
+    expect(service.question, isNull);
+  });
   test('merchant tools route exact phrases without automatic mutations', () {
     expect(merchantAssistantTool('إدارة الأسعار؟'), MerchantAssistantTool.catalog);
     expect(merchantAssistantTool('جرد المخزون'), MerchantAssistantTool.stock);
