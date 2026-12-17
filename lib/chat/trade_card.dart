@@ -18,6 +18,21 @@ class _TradeCardState extends State<TradeCard> {
   int quantity = 1;
   String unit = 'حبة';
   bool available = true;
+  final List<String> lines = [];
+
+  String get message => [...lines, if (draft.isNotEmpty) draft].join('\n');
+
+  void addLine() {
+    if (draft.isEmpty || lines.length >= 19 || message.length > 4000) return;
+    setState(() {
+      lines.add(draft);
+      product.clear();
+      price.clear();
+      quantity = 1;
+      unit = 'حبة';
+      available = true;
+    });
+  }
 
   @override
   void dispose() {
@@ -75,10 +90,21 @@ class _TradeCardState extends State<TradeCard> {
           decoration: const InputDecoration(labelText: 'سعر الوحدة مع العملة (اختياري)',
             hintText: 'مثلاً 500 ريال يمني'),
           onChanged: (_) => setState(() {})),
+      if (lines.isNotEmpty) ...[
+        Text('الأصناف المضافة (${lines.length})'),
+        for (var i = 0; i < lines.length; i++)
+          ListTile(title: Text(lines[i]), trailing: IconButton(
+            tooltip: 'حذف الصنف ${i + 1}', icon: const Icon(Icons.delete_outline),
+            onPressed: () => setState(() => lines.removeAt(i)))),
+      ],
       if (draft.isNotEmpty)
         Card(child: Padding(padding: const EdgeInsets.all(12), child: Text(draft))),
+      OutlinedButton.icon(icon: const Icon(Icons.add),
+        onPressed: draft.isNotEmpty && lines.length < 19 && message.length <= 4000 ? addLine : null,
+        label: const Text('إضافة صنف آخر')),
+      if (message.length > 4000) const Text('اختصر الأصناف حتى لا تتجاوز الرسالة 4000 حرف.'),
       FilledButton.icon(icon: const Icon(Icons.edit_outlined),
-        onPressed: draft.isEmpty ? null : () => widget.onInsert(draft),
+        onPressed: message.isEmpty || message.length > 4000 ? null : () => widget.onInsert(message),
         label: const Text('إضافة إلى المسودة')),
     ],
   );
