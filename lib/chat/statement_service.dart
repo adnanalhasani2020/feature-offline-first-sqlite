@@ -47,7 +47,7 @@ StatementPage parseStatement(Object? raw, String start, String end, {StatementCu
       !text(raw['currency']) || raw['includes_legacy'] is! bool ||
       ['opening','debit','credit','closing','current_net_receivable'].any((k) => !amount(raw[k])) ||
       raw['rows'] is! List || (raw['rows'] as List).length > 100) invalid();
-  final data = raw as Map;
+  final data = raw;
   var last = after;
   final rows = <List<String>>[];
   for (final row in data['rows'] as List) {
@@ -56,7 +56,7 @@ StatementPage parseStatement(Object? raw, String start, String end, {StatementCu
         !text(row['document']) ||
         !['platform','legacy'].contains(row['source']) ||
         ['debit','credit','balance','current_residual'].any((k) => !amount(row[k]))) invalid();
-    final item = row as Map;
+    final item = row;
     final date = item['date'] as String, id = item['id'] as int;
     if (date.compareTo(start) < 0 || date.compareTo(end) > 0 ||
         (last != null && (date.compareTo(last.date) < 0 ||
