@@ -1,33 +1,11 @@
 import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
+import 'bounded_image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'voucher_proofs.dart';
 import 'voucher_service.dart';
 
-Future<Uint8List?> pickVoucherProof() async {
-  final result = await FilePicker.platform.pickFiles(
-    type: FileType.custom, allowedExtensions: ['jpg','jpeg','png'],
-    allowMultiple: false, withData: false, withReadStream: true,
-  );
-  if (result == null) return null;
-  final file = result.files.single;
-  if (file.size <= 0 || file.size > maxVoucherProofBytes || file.readStream == null) {
-    throw const FormatException('Invalid proof size');
-  }
-  final bytes = BytesBuilder(copy: false);
-  await for (final chunk in file.readStream!) {
-    if (bytes.length + chunk.length > maxVoucherProofBytes) {
-      throw const FormatException('Invalid proof size');
-    }
-    bytes.add(chunk);
-  }
-  final value = bytes.takeBytes();
-  if (value.length != file.size || voucherProofMime(value) == null) {
-    throw const FormatException('Invalid proof image');
-  }
-  return value;
-}
+Future<Uint8List?> pickVoucherProof() => pickBoundedImage();
 
 class VoucherProofPanel extends StatefulWidget {
   final VoucherProofService service;
