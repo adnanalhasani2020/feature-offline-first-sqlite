@@ -6,6 +6,8 @@ import 'voucher_submit_panel.dart';
 import 'voucher_history_panel.dart';
 import 'voucher_proofs.dart';
 import 'voucher_proof_panel.dart';
+import 'voucher_approval.dart';
+import 'voucher_approval_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -24,7 +26,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   bool busy = false, creating = false;
   int generation = 0;
   String? notice, pendingAction;
-  VoucherRow? pendingRow, counterRow, historyRow, proofRow;
+  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow;
   String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
@@ -98,7 +100,15 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => proofRow != null
+  Widget build(BuildContext context) => approvalRow != null
+    ? VoucherApprovalPanel(service: widget.service as VoucherApprovalService,
+        account: widget.account, company: widget.company!, row: approvalRow!,
+        close: () {setState(() => approvalRow = null); load();},
+        approved: (row) {
+          setState(() => approvalRow = null);
+          load(message: 'تم اعتماد السند #${row.id} وربطه بالدفعة ${row.nativePayment}.');
+        })
+    : proofRow != null
     ? VoucherProofPanel(service: widget.service as VoucherProofService,
         account: widget.account, company: widget.company, row: proofRow!,
         pick: widget.pickProof ?? pickVoucherProof,
@@ -150,6 +160,9 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
             ]),
             Wrap(spacing: 8, children: [
+              if (widget.service is VoucherApprovalService && canReviewVoucherApproval(row, widget.company))
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => approvalRow = row), child: const Text('مراجعة الاعتماد المحاسبي')),
               if (widget.service is VoucherProofService)
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => proofRow = row), child: const Text('إثباتات السند')),
@@ -185,7 +198,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
             ],
             if (widget.company != null && (row.state == 'confirmed' ||
                 (row.state == 'pending' && row.proposer == 'customer')))
-              const Text('الاعتماد المالي يتطلب المحاسب في أودو.'),
+              const Text('الاعتماد المالي يتطلب صلاحيات المحاسب في أودو والتحقق من الدفع الفعلي.'),
           ],
         ))),
       if (page?.next != null)
