@@ -69,6 +69,35 @@ void main() {
       'label': 'Unit', 'options': ['A', 'A']}, 0, [100]), isFalse);
   });
 
+  testWidgets('bound text follows input and chart scales to maximum', (tester) async {
+    final values = <String, String>{};
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+      StatefulBuilder(builder: (context, update) => DynamicChatCard(
+        document: {'version': 1, 'root': {'type': 'column', 'children': [
+          {'type': 'input', 'field': 'name', 'label': 'Name'},
+          {'type': 'bound_text', 'field': 'name', 'label': 'Preview'},
+          {'type': 'bar_chart', 'points': [
+            {'label': 'A', 'value': 5}, {'label': 'B', 'value': 10},
+          ]},
+        ]}}, values: values,
+        onChanged: (field, value) => update(() => values[field] = value),
+      )))));
+    await tester.enterText(find.byType(TextFormField), 'سكر');
+    await tester.pump();
+    expect(find.text('Preview: سكر'), findsOneWidget);
+    final bars = tester.widgetList<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator)).toList();
+    expect(bars.map((bar) => bar.value).toList(), [0.5, 1.0]);
+  });
+
+  test('rejects negative and nonfinite chart values', () {
+    for (final value in [-1, double.infinity, double.nan]) {
+      expect(DynamicChatCard.valid({'type': 'bar_chart', 'points': [
+        {'label': 'A', 'value': value},
+      ]}, 0, [100]), isFalse);
+    }
+  });
+
   test('rejects excessive nesting', () {
     Object root = {'type': 'text', 'text': 'deep'};
     for (var i = 0; i < 10; i++) {
