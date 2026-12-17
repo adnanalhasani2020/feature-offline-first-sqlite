@@ -566,7 +566,15 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService {
+  @override
+  Future<Uint8List?> catalogImage(int company,CatalogAdminProduct product) async =>
+    parseCatalogImage(await _rpc('/merchant/v1/catalog/admin/image',catalogImageScope(company,product)),product);
+  @override
+  Future<CatalogAdminProduct> changeCatalogImage(int company,CatalogAdminProduct product,Uint8List? bytes) async =>
+    parseCatalogImageChanged(await _rpc('/merchant/v1/catalog/admin/change',
+      catalogImageChange(company,product,bytes)),product,bytes!=null);
+
   @override
   Future<CatalogUnitsPage> catalogUnits(int company,String query,{int after=0}) async {
     if(company<=0||query.length>100||after<0||after>2147483647)throw const ChatFailure('بحث الوحدات غير صالح.');
