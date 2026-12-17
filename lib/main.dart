@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'chat/discuss_screens.dart';
+
 void main() => runApp(const MerchantApp());
 
 class MerchantApp extends StatelessWidget {
@@ -12,6 +14,6 @@ class MerchantApp extends StatelessWidget {
     supportedLocales: const [Locale('ar')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: ThemeData(useMaterial3: true),
-    home: const Scaffold(body: SafeArea(child: Center(child: Text('متجري للتاجر — مرحلة التأسيس')))),
+    home: const DiscussLogin(),
   );
 }

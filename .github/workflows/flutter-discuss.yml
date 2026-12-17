@@ -1,0 +1,24 @@
+name: Flutter Discuss validation
+on:
+  push:
+    branches: ['feature/odoo-discuss-mobile']
+  pull_request:
+    paths:
+      - 'lib/**'
+      - 'test/**.dart'
+      - 'pubspec.yaml'
+      - '.github/workflows/flutter-discuss.yml'
+permissions:
+  contents: read
+jobs:
+  flutter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos lib test
+      - run: flutter test
