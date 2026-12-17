@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'voucher_proofs.dart' show maxVoucherProofBytes, voucherProofMime;
+
 abstract class CatalogAdminService {
   Future<CatalogAdminPage> adminCatalog(int company,String query,String status,{int after=0});
   Future<CatalogAdminProduct> changeCatalog(int company,CatalogAdminProduct product,Map<String,dynamic> change);
@@ -6,9 +10,9 @@ class CatalogAdminProduct {
   final int id;
   final String name,unit,currency,revision,code,barcode;
   final num price;
-  final bool published,owned,canEditPrice,canPublish;
+  final bool published,owned,canEditPrice,canPublish,hasImage,canEditImage;
   const CatalogAdminProduct(this.id,this.name,this.unit,this.currency,this.revision,
-    this.price,this.published,this.owned,this.canEditPrice,this.canPublish,{this.code='',this.barcode=''});
+    this.price,this.published,this.owned,this.canEditPrice,this.canPublish,{this.code='',this.barcode='',this.hasImage=false,this.canEditImage=false});
 }
 class CatalogAdminPage {
   final List<CatalogAdminProduct> rows;
@@ -29,7 +33,8 @@ CatalogAdminProduct parseCatalogAdminProduct(Object? raw) {
   return CatalogAdminProduct(raw['id'] as int,raw['name'] as String,raw['unit'] as String,
     raw['currency'] as String,raw['revision'] as String,raw['base_price'] as num,
     raw['published'] as bool,raw['owned'] as bool,raw['can_edit_price'] as bool,raw['can_publish'] as bool,
-    code:raw['code'] is String?raw['code'] as String:'',barcode:raw['barcode'] is String?raw['barcode'] as String:'');
+    code:raw['code'] is String?raw['code'] as String:'',barcode:raw['barcode'] is String?raw['barcode'] as String:'',
+    hasImage:raw['has_image']==true,canEditImage:raw['can_edit_image']==true&&raw['owned']==true&&raw['single_variant']==true);
 }
 Map<String,dynamic> catalogAdminQuery(int company,String query,String status,int after) {
   if(!_id(company)||after<0||after>2147483647||query.length>100||
@@ -107,4 +112,34 @@ CatalogAdminProduct parseCatalogCreated(Object? raw,Map<String,dynamic> draft){
   if(!product.owned||product.code!=(draft['code'] as String).toUpperCase()||
     product.barcode!=draft['barcode']||product.price!=draft['base_price'])_invalid();
   return product;
+}
+
+abstract class CatalogImageService {
+  Future<Uint8List?> catalogImage(int company,CatalogAdminProduct product);
+  Future<CatalogAdminProduct> changeCatalogImage(int company,CatalogAdminProduct product,Uint8List? bytes);
+}
+
+Map<String,dynamic> catalogImageScope(int company,CatalogAdminProduct product){
+  if(!_id(company)||!_id(product.id)||!_revision(product.revision))_invalid();
+  return {'company_id':company,'product_id':product.id,'revision':product.revision};
+}
+Map<String,dynamic> catalogImageChange(int company,CatalogAdminProduct product,Uint8List? bytes){
+  if(!product.owned||!product.canEditImage||
+    (bytes!=null&&(bytes.isEmpty||bytes.length>maxVoucherProofBytes||voucherProofMime(bytes)==null)))_invalid();
+  return {...catalogImageScope(company,product),'change':{'image':bytes==null?false:base64Encode(bytes)}};
+}
+Uint8List? parseCatalogImage(Object? raw,CatalogAdminProduct product){
+  if(raw is! Map||raw['id']!=product.id||raw['revision']!=product.revision)_invalid();
+  final encoded=raw['image'];
+  if(encoded==null){if(product.hasImage)_invalid();return null;}
+  if(!product.hasImage||encoded is! String||encoded.length>350000)_invalid();
+  final bytes=base64Decode(encoded);
+  if(bytes.isEmpty||bytes.length>256*1024||voucherProofMime(bytes)==null)_invalid();
+  return bytes;
+}
+CatalogAdminProduct parseCatalogImageChanged(Object? raw,CatalogAdminProduct old,bool expectedImage){
+  final row=parseCatalogAdminProduct(raw);
+  if(row.id!=old.id||!row.owned||row.price!=old.price||row.currency!=old.currency||
+    row.published!=old.published||row.hasImage!=expectedImage)_invalid();
+  return row;
 }
