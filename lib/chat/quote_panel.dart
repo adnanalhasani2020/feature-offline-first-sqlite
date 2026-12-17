@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
+import 'dynamic_chat_card.dart';
 
 class QuotePanel extends StatefulWidget {
   final QuoteService service;
@@ -104,7 +105,11 @@ class _QuotePanelState extends State<QuotePanel> {
               child: const Text('طلب تعديل الكمية برسالة'))),
         ],
         const Divider(),
-        Text('الإجمالي ${row["total"]} ${row["currency"]}', style: Theme.of(context).textTheme.titleMedium),
+        DynamicChatCard(document: {
+          'version': 1,
+          'root': {'type': 'metric', 'label': 'إجمالي عرض السعر من أودو',
+            'value': '${row["total"]} ${row["currency"]}'},
+        }),
         Text('الدفع ${payment ?? "غير محدد"} · ${delivery ? "توصيل" : "استلام من المتجر"}'),
         if (row['payment_term'] is String) Text(row['payment_term'] as String),
         if (delivery && address is Map)
