@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'voucher_service.dart';
+import 'voucher_submit_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -15,7 +16,7 @@ class VoucherPanel extends StatefulWidget {
 
 class _VoucherPanelState extends State<VoucherPanel> {
   VoucherPage? page;
-  bool busy = false;
+  bool busy = false, creating = false;
   int generation = 0;
   String? notice, pendingAction;
   VoucherRow? pendingRow;
@@ -76,10 +77,24 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) => creating
+    ? VoucherSubmitPanel(
+        service: widget.service as VoucherSubmissionService,
+        account: widget.account, company: widget.company,
+        close: () {setState(() => creating = false); load();},
+        submitted: (row) {
+          setState(() => creating = false);
+          load(message: 'تم تسجيل طلب السند #${row.id}. راجع حالته في القائمة.');
+        },
+      )
+    : Column(children: [
     Row(children: [
       Expanded(child: TextButton(onPressed: busy ? null : widget.close,
         child: const Text('العودة للمحادثة'))),
+      if (widget.service is VoucherSubmissionService)
+        IconButton(tooltip: 'طلب سند جديد', icon: const Icon(Icons.add),
+          onPressed: busy || pendingRow != null || page == null ? null :
+            () => setState(() => creating = true)),
       IconButton(tooltip: 'تحديث السندات', onPressed: busy ? null : () => load(),
         icon: const Icon(Icons.refresh)),
     ]),
