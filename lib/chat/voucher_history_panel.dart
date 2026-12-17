@@ -21,7 +21,9 @@ class _VoucherHistoryPanelState extends State<VoucherHistoryPanel> {
   int generation = 0;
   static const labels = {'submit':'إنشاء الطلب','counter':'مقترح تعديل',
     'accept':'موافقة العميل','reject':'رفض','withdraw':'سحب',
-    'attach_proof':'إضافة إثبات'};
+    'attach_proof':'إضافة إثبات', 'cancel_request':'طلب إلغاء',
+    'cancel_accept':'موافقة على الإلغاء', 'cancel_reject':'رفض الإلغاء',
+    'cancel_withdraw':'سحب طلب الإلغاء','cancel_resolve':'تسوية الإلغاء المحاسبي'};
 
   @override
   void initState() {super.initState(); load();}
