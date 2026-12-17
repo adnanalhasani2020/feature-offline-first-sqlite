@@ -37,6 +37,31 @@ class OrderStub extends CatalogStub implements RemoteOrderService {
 }
 
 void main() {
+  test('stock snapshot honors optional quantity publication and never infers availability', () {
+    final raw=<String,dynamic>{
+      'pricing':'native_quotation','quantity_precision':3,
+      'availability_source':'warehouse_snapshot','availability_guaranteed':false,
+      'availability_as_of':'2026-12-17 10:00:00','rows':[
+        {'id':8,'name':'سكر','unit':'كيلو','availability':'available','available_quantity':2.5},
+        {'id':9,'name':'رز','unit':'كيلو','availability':'out_of_stock'},
+        {'id':10,'name':'شاي','unit':'علبة','availability':'not_tracked'},
+      ],
+    };
+    final page=parseRemoteCatalog(raw,0);
+    expect(page.availabilityAsOf,'2026-12-17 10:00:00');
+    expect(page.products.first.availability,'available');
+    expect(page.products.first.availableQuantity,2.5);
+    expect(page.products[1].availability,'out_of_stock');
+    expect(page.products[1].availableQuantity,isNull);
+    expect(page.products.last.availability,'not_tracked');
+    expect(parseRemoteCatalog({...raw,'availability_guaranteed':true},0).products.first.availability,isNull);
+    expect(parseRemoteCatalog({...raw,'availability_as_of':null},0).products.first.availableQuantity,isNull);
+    final wrong=parseRemoteCatalog({...raw,'rows':[
+      {'id':8,'name':'سكر','unit':'كيلو','availability':'out_of_stock','available_quantity':10},
+    ]},0);
+    expect(wrong.products.first.availableQuantity,isNull);
+  });
+
   test('native options require approved methods and complete delivery address', () {
     final data = <String, dynamic>{
       'fulfillment': ['pickup', 'delivery'], 'payment_methods': ['credit', 'bank'],
