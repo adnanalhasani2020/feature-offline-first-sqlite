@@ -7,7 +7,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: Scaffold(body: MatjariBalanceSummary(
       merchant: 'متجر النور', label: 'رصيد لصالحك', amount: '250 YER',
       date: '2026-12-17', account: '4',
-    )))));
+    ))));
     await tester.pumpAndSettle();
     expect(find.text('متجر النور'), findsOneWidget);
     expect(find.text('250 YER'), findsOneWidget);
