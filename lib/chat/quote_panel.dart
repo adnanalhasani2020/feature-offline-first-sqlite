@@ -11,26 +11,36 @@ class QuotePanel extends StatefulWidget {
   final VoidCallback close;
   final ValueChanged<String> draft;
   final Duration? refreshInterval;
+  final bool merchantInbox;
+  final void Function(int,String)? openCustomer;
   const QuotePanel({super.key, required this.service, required this.account,
-    required this.company, required this.close, required this.draft, this.refreshInterval});
+    required this.company, required this.close, required this.draft, this.refreshInterval,
+    this.merchantInbox=false,this.openCustomer}) : assert(!merchantInbox || company!=null);
 
   @override
   State<QuotePanel> createState() => _QuotePanelState();
 }
 
-class _QuotePanelState extends State<QuotePanel> {
+class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
   List<Map> rows = [];
   int? next, selected;
   String? pending, notice;
+  String inboxStatus='open';
+  int generation=0;
+  bool foreground=true;
   bool busy = false, olderPage = false;
   Timer? timer;
-  static const labels = {'accept': 'قبول العرض', 'withdraw': 'سحب الطلب', 'reject': 'رفض الطلب'};
+  static const labels = {'accept': 'قبول العرض', 'withdraw': 'سحب الطلب', 'reject': 'رفض الطلب',
+    'publish':'نشر عرض السعر','confirm':'تأكيد البيع الآجل'};
+  static const inboxLabels={'open':'المفتوحة','requested':'جديدة','offered':'عروض مرسلة',
+    'accepted':'وافق العميل','confirmed':'مؤكدة','cancelled':'ملغاة','all':'الكل'};
   static const stages = {'requested': 'طلب جديد', 'offered': 'عرض سعر',
     'accepted': 'وافق العميل', 'confirmed': 'مؤكد', 'withdrawn': 'مسحوب', 'rejected': 'مرفوض'};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     refresh();
     final interval = widget.refreshInterval;
     if (interval != null) {
@@ -47,10 +57,25 @@ class _QuotePanelState extends State<QuotePanel> {
   @override
   void dispose() {
     timer?.cancel();
+    generation++;
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if(!widget.merchantInbox)return;
+    foreground=state==AppLifecycleState.resumed;
+    if(!foreground&&mounted){
+      generation++;
+      setState((){rows=[];next=null;pending=null;selected=null;busy=false;notice=null;});
+    }
+    if(foreground&&mounted)refresh();
+  }
+
   Future<void> refresh({int? before, String? message, bool automatic = false}) async {
+    if(!foreground)return;
+    final token=++generation;
     if (automatic && (busy || pending != null || olderPage)) return;
     final previous = {for (final row in rows) row['id']: row};
     if (!automatic) olderPage = before != null;
@@ -63,7 +88,11 @@ class _QuotePanelState extends State<QuotePanel> {
       next = null;
     });
     try {
-      final data = await widget.service.quotes(widget.account, widget.company, before);
+      final service=widget.service;
+      final data=widget.merchantInbox
+        ? await (service as MerchantOrderInboxService).merchantOrderInbox(widget.company!,inboxStatus,before:before)
+        : await service.quotes(widget.account, widget.company, before);
+      if(!mounted||token!=generation||!foreground)return;
       final page = List<Map>.from(data['rows'] as List);
       for (final row in page) {
         if (row['id'] is! int || (row['id'] as int) <= 0 || row['lines'] is! List ||
@@ -88,27 +117,30 @@ class _QuotePanelState extends State<QuotePanel> {
         if (cursor is int && cursor > 0 && (before == null || cursor < before)) next = cursor;
       });
     } catch (_) {
-      if (mounted) setState(() {
+      if (mounted&&token==generation) setState(() {
         rows = [];
         notice = '${message ?? ""} تعذر تحميل العروض. تحقق من الاتصال وتفعيل إضافة الطلبات.';
       });
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted&&token==generation) setState(() => busy = false);
     }
   }
 
   Future<void> decide(Map row) async {
     if (busy || selected != row['id'] || pending == null) return;
     final action = pending!;
+    final token=++generation;
     setState(() { busy = true; pending = null; notice = null; });
     try {
-      await widget.service.decideQuote(widget.account, widget.company, row['id'] as int,
-          action, action == 'accept' ? row['offer_digest'] as String : null);
+      await widget.service.decideQuote(widget.merchantInbox?row['account_id'] as int:widget.account,
+          widget.company,row['id'] as int,action,
+          action=='publish'?row['preview_digest'] as String:
+          ['accept','confirm'].contains(action)?row['offer_digest'] as String:null);
     } catch (_) {
-      if (mounted) await refresh(message: 'لم يتأكد الإجراء. راجع حالة الطلب قبل إعادة المحاولة.');
+      if (mounted&&token==generation&&foreground) await refresh(message: 'لم يتأكد الإجراء. راجع حالة الطلب قبل إعادة المحاولة.');
       return;
     }
-    if (mounted) await refresh(message: 'تم تسجيل الإجراء في أودو.');
+    if (mounted&&token==generation&&foreground) await refresh(message: 'تم تسجيل الإجراء في أودو.');
   }
 
   String quantityText(Object? value) {
@@ -139,10 +171,26 @@ class _QuotePanelState extends State<QuotePanel> {
         lines.isNotEmpty && lines.length <= 50 && payment != null &&
         row['total'] is num && row['currency'] is String &&
         (delivery ? address is Map : row['fulfillment'] == 'pickup');
+    bool validDigest(Object? value)=>value is String&&RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
+    final activeAccount=!widget.merchantInbox||row['account_state']=='active';
+    final reviewable=visibleLines&&lines.isNotEmpty&&lines.length<=50&&
+      payment!=null&&row['total'] is num&&(row['total'] as num).isFinite&&
+      (row['total'] as num)>0&&row['currency'] is String&&activeAccount;
+    final canPublish=!customer&&open&&reviewable&&validDigest(row['preview_digest'])&&
+      (row['stage']=='requested'||!current&&['offered','accepted'].contains(row['stage']));
+    final canConfirm=!customer&&open&&reviewable&&current&&row['stage']=='accepted'&&
+      row['payment_method']=='credit'&&validDigest(digest)&&row['preview_digest']==digest;
     final status = row['state'] == 'cancel' ? 'ملغى' : row['state'] == 'sale'
         ? 'مؤكد' : stages[row['stage']] ?? 'غير محدد';
     return Card(child: Padding(padding: const EdgeInsets.all(12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if(widget.merchantInbox) Row(children:[
+          const CircleAvatar(child:Icon(Icons.person_outline)),const SizedBox(width:8),
+          Expanded(child:Text(row['customer'] as String,style:Theme.of(context).textTheme.titleMedium)),
+          if(row['account_state']=='active'&&widget.openCustomer!=null)
+            IconButton(tooltip:'محادثة العميل',icon:const Icon(Icons.chat_outlined),
+              onPressed:busy||pending!=null?null:()=>widget.openCustomer!(row['account_id'] as int,row['customer'] as String)),
+        ]),
         MatjariQuoteSummary(
           key: ValueKey('quote:${row["id"]}'),
           number: '${row["number"]}',
@@ -181,15 +229,16 @@ class _QuotePanelState extends State<QuotePanel> {
           const Text('العرض غير سارٍ. اطلب من التاجر إعادة نشره.'),
         if (open && !busy && pending == null)
           Wrap(spacing: 8, children: [
-            for (final action in [if (canAccept) 'accept', customer ? 'withdraw' : 'reject'])
+            for (final action in [if (canAccept) 'accept',if(canPublish)'publish',if(canConfirm)'confirm', customer ? 'withdraw' : 'reject'])
               OutlinedButton(onPressed: () => setState(() {
                 selected = row['id'] as int;
                 pending = action;
               }), child: Text(labels[action]!)),
           ]),
         if (selected == row['id'] && pending != null) ...[
-          Text(pending == 'accept' ? 'ستوافق على هذه النسخة من العرض. تأكيد البيع بيد التاجر.'
-              : 'سيُلغى هذا الطلب في أودو. هل تريد المتابعة؟'),
+          Text(const {'accept':'ستوافق على هذه النسخة من العرض. تأكيد البيع بيد التاجر.',
+            'publish':'سيُرسل عرض السعر الحالي للعميل للمراجعة دون تأكيد البيع.',
+            'confirm':'سيؤكد أودو البيع الآجل بعد فحص الائتمان وموافقة العميل.'}[pending]??'سيُلغى هذا الطلب في أودو. هل تريد المتابعة؟'),
           Wrap(children: [
             FilledButton(onPressed: () => decide(row), child: Text('تأكيد ${labels[pending]}')),
             TextButton(onPressed: () => setState(() => pending = null), child: const Text('تراجع')),
@@ -202,14 +251,20 @@ class _QuotePanelState extends State<QuotePanel> {
   Widget build(BuildContext context) => Column(children: [
     Row(children: [
       Expanded(child: TextButton.icon(onPressed: widget.close,
-        icon: const Icon(Icons.chat_outlined), label: const Text('العودة للمحادثة'))),
+        icon: const Icon(Icons.chat_outlined), label: Text(widget.merchantInbox?'العودة إلى العملاء':'العودة للمحادثة'))),
       IconButton(onPressed: busy || pending != null ? null : () => refresh(), tooltip: 'تحديث العروض',
         icon: const Icon(Icons.refresh)),
     ]),
+    if(widget.merchantInbox) Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:
+      SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+        for(final entry in inboxLabels.entries) Padding(padding:const EdgeInsetsDirectional.only(end:6),
+          child:ChoiceChip(label:Text(entry.value),selected:inboxStatus==entry.key,
+            onSelected:busy||pending!=null?null:(v){if(v){setState(()=>inboxStatus=entry.key);refresh();}})),
+      ]))),
     if (busy) const LinearProgressIndicator(),
     Expanded(child: ListView(children: [
       if (notice != null) Text(notice!),
-      if (!busy && rows.isEmpty && notice == null) const Text('لا توجد طلبات لهذا الحساب.'),
+      if (!busy && rows.isEmpty && notice == null) Text(widget.merchantInbox?'لا توجد طلبات في هذه الحالة.':'لا توجد طلبات لهذا الحساب.'),
       for (final row in rows) card(row),
       if (!busy && next != null && pending == null)
         TextButton(onPressed: () => refresh(before: next), child: const Text('طلبات أقدم')),
