@@ -7,6 +7,7 @@ import 'package:matjari_merchant/chat/chat_media.dart';
 import 'package:matjari_merchant/chat/conversation_info.dart';
 import 'package:matjari_merchant/chat/merchant_chat.dart';
 import 'package:matjari_merchant/chat/assistant_chat.dart';
+import 'package:matjari_merchant/chat/stock_admin.dart';
 import 'package:matjari_merchant/main.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 
@@ -134,7 +135,60 @@ class FakeAssistant implements AssistantService {
   }
 }
 
+class FakeExpiryAssistant extends FakeAssistant
+    implements MerchantChatService, StockAdminService, StockExpiryService {
+  int? company = 4;
+  int warehouseCalls = 0;
+  int expiryCalls = 0;
+  int? reportedCompany, reportedWarehouse;
+  @override
+  Future<int?> merchantCompany() async => company;
+  @override
+  Future<List<StockWarehouse>> stockWarehouses(int company) async {
+    warehouseCalls++;
+    return const [StockWarehouse(8, 'مخزن البقالة')];
+  }
+  @override
+  Future<StockExpiryPage> stockExpiry(int company, int warehouse, String status,
+      int days, String query, {int after = 0}) async {
+    expiryCalls++;
+    reportedCompany = company; reportedWarehouse = warehouse;
+    return const StockExpiryPage(true, '2026-12-17 12:00:00',
+      '2027-01-16 12:00:00', [], null);
+  }
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  test('local expiry recognizes explicit read-only requests only', () {
+    expect(isStockExpiryQuestion('ما الأصناف التي قاربت على الانتهاء؟'), isTrue);
+    expect(isStockExpiryQuestion('احذف الأصناف المنتهية'), isFalse);
+    expect(isStockExpiryQuestion('كم علي عند بقالة النور؟'), isFalse);
+  });
+  testWidgets('assistant renders native expiry in the same conversation', (tester) async {
+    final service = FakeExpiryAssistant();
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    await tester.tap(find.widgetWithText(ActionChip, 'صلاحية المنتجات'));
+    await tester.pumpAndSettle();
+    expect(find.text('تقرير صلاحية المنتجات'), findsOneWidget);
+    expect(service.question, isNull);
+    expect(service.reportedCompany, 4);
+    expect(service.reportedWarehouse, 8);
+    expect(service.expiryCalls, 1);
+    await tester.tap(find.byTooltip('مسح المحادثة'));
+    await tester.pumpAndSettle();
+    expect(find.text('تقرير صلاحية المنتجات'), findsNothing);
+  });
+  testWidgets('assistant expiry denies users without a merchant company', (tester) async {
+    final service = FakeExpiryAssistant()..company = null;
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    await tester.tap(find.widgetWithText(ActionChip, 'صلاحية المنتجات'));
+    await tester.pumpAndSettle();
+    expect(find.text('هذا التقرير متاح لصاحب متجر مصرح له فقط.'), findsOneWidget);
+    expect(service.warehouseCalls, 0);
+    expect(service.expiryCalls, 0);
+  });
   test('assistant catalog rejects unverified pricing contracts', () {
     expect(() => parseAssistantCatalog({'products': [], 'pricing': 'model_guess', 'more': false}),
       throwsA(isA<ChatFailure>()));

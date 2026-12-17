@@ -5,7 +5,8 @@ import 'remote_catalog_panel.dart' show formatOdooQuantity;
 class StockExpiryPanel extends StatefulWidget {
   final StockExpiryService service;
   final int company,warehouse;
-  const StockExpiryPanel({super.key,required this.service,required this.company,required this.warehouse});
+  final bool embedded;
+  const StockExpiryPanel({super.key,required this.service,required this.company,required this.warehouse,this.embedded=false});
   @override
   State<StockExpiryPanel> createState()=>_StockExpiryPanelState();
 }
@@ -61,11 +62,10 @@ class _StockExpiryPanelState extends State<StockExpiryPanel> with WidgetsBinding
       ])));
   }
   @override
-  Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('صلاحية المنتجات'),actions:[
-      IconButton(tooltip:'تحديث الصلاحية',onPressed:busy?null:()=>load(),icon:const Icon(Icons.refresh)),
-    ]),
-    body:SafeArea(child:Column(children:[
+  Widget build(BuildContext context){
+    final refresh=IconButton(tooltip:'تحديث الصلاحية',onPressed:busy?null:()=>load(),icon:const Icon(Icons.refresh));
+    final content=Column(children:[
+      if(widget.embedded)Align(alignment:AlignmentDirectional.centerEnd,child:refresh),
       Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:TextField(
         controller:query,enabled:!busy,maxLength:100,onSubmitted:(_)=>load(),
         decoration:InputDecoration(labelText:'الصنف أو رقم الدفعة أو الباركود',counterText:'',
@@ -92,5 +92,9 @@ class _StockExpiryPanelState extends State<StockExpiryPanel> with WidgetsBinding
         if(page?.next!=null)TextButton(onPressed:busy?null:()=>load(after:page!.next!),child:const Text('دفعات أخرى')),
         const Text('التقرير للتنبيه والمراجعة فقط. لا يسحب البضاعة ولا يغيّر المخزون تلقائياً. التواريخ بتوقيت UTC.'),
       ])),
-    ])));
+    ]);
+    if(widget.embedded)return content;
+    return Scaffold(appBar:AppBar(title:const Text('صلاحية المنتجات'),actions:[refresh]),
+      body:SafeArea(child:content));
+  }
 }

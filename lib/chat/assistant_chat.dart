@@ -1,12 +1,27 @@
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
+import 'stock_admin.dart';
+import 'stock_expiry_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class AssistantTurn {
   final String? question;
   final AssistantReply? reply;
-  const AssistantTurn.question(String value) : question = value, reply = null;
-  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null;
+  final bool expiry;
+  const AssistantTurn.question(String value) : question = value, reply = null, expiry = false;
+  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null, expiry = false;
+  AssistantTurn.expiry() : question = null, reply = null, expiry = true;
+}
+
+// Explicit read-only commands stay local; other questions use the existing assistant.
+bool isStockExpiryQuestion(String value) {
+  final normalized = value.trim().replaceAll(RegExp(r'[؟?!.]+$'), '').trim()
+      .replaceAll(RegExp(r'\s+'), ' ');
+  return const {
+    'صلاحية المنتجات', 'صلاحية الأصناف', 'عرض صلاحية المنتجات',
+    'الأصناف المنتهية', 'ما الأصناف التي قاربت على الانتهاء',
+    'ما الأصناف التي قاربت على انتهاء الصلاحية',
+  }.contains(normalized);
 }
 
 class AssistantChatPage extends StatefulWidget {
@@ -39,6 +54,18 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   Future<void> submit(String question, {AssistantChoice? choice, String? merchant}) async {
     final value = question.trim();
     if (!active || busy || value.isEmpty || value.length > 500) return;
+    final service = widget.service;
+    if (choice == null && isStockExpiryQuestion(value) &&
+        service is MerchantChatService && service is StockAdminService &&
+        service is StockExpiryService) {
+      generation++;
+      composer.clear();
+      setState(() {
+        error = null;
+        turns = [...turns, AssistantTurn.question(value), AssistantTurn.expiry()];
+      });
+      return;
+    }
     final token = ++generation;
     setState(() {
       error = null; busy = true;
@@ -77,6 +104,13 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     ]),
     body: SafeArea(child: Column(children: [
       const Padding(padding: EdgeInsets.all(12), child: Text('مساعد الاستعلام المحلي — قراءة فقط. لا ينشئ فواتير أو سندات ولا يرسل بياناتك إلى نموذج خارجي.')),
+      if (widget.service is MerchantChatService && widget.service is StockAdminService &&
+          widget.service is StockExpiryService)
+        Align(alignment: AlignmentDirectional.centerStart, child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: ActionChip(label: const Text('صلاحية المنتجات'),
+            avatar: const Icon(Icons.event_busy_outlined),
+            onPressed: busy || !active ? null : () => submit('صلاحية المنتجات')))),
       Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12),
         itemCount: turns.length + 1, itemBuilder: (context, index) {
           if (index == turns.length) return const Card(child: Padding(padding: EdgeInsets.all(12),
@@ -85,6 +119,16 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
           if (turn.question != null) return Align(alignment: AlignmentDirectional.centerEnd,
             child: Card(color: Theme.of(context).colorScheme.primaryContainer,
               child: Padding(padding: const EdgeInsets.all(12), child: Text(turn.question!))));
+          if (turn.expiry) {
+            if (index != 0) return const Card(child: ListTile(
+              title: Text('تقرير صلاحية المنتجات'),
+              subtitle: Text('أرسل طلب الصلاحية مجدداً للحصول على قراءة حديثة.')));
+            return AssistantExpiryCard(
+              key: ObjectKey(turn),
+              merchant: widget.service as MerchantChatService,
+              warehouses: widget.service as StockAdminService,
+              expiry: widget.service as StockExpiryService);
+          }
           final reply = turn.reply!;
           return AssistantCard(reply: reply, onChoose: busy || index != 0 ? null : (choice) =>
             submit('اخترت ' + choice.merchant + ' — حساب ' + choice.id.toString(),
@@ -101,6 +145,74 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
           tooltip: 'إرسال السؤال', icon: const Icon(Icons.send))
       ])),
     ])));
+}
+
+// Private merchant report. Reuse the native report, with company and warehouse
+// derived from the authenticated session, not from user-supplied identifiers.
+class AssistantExpiryCard extends StatefulWidget {
+  final MerchantChatService merchant;
+  final StockAdminService warehouses;
+  final StockExpiryService expiry;
+  const AssistantExpiryCard({super.key, required this.merchant,
+    required this.warehouses, required this.expiry});
+  @override
+  State<AssistantExpiryCard> createState() => _AssistantExpiryCardState();
+}
+
+class _AssistantExpiryCardState extends State<AssistantExpiryCard> {
+  int? company, selected;
+  List<StockWarehouse>? rows;
+  bool loading = false;
+  String? error;
+  @override
+  void initState() {super.initState(); load();}
+  Future<void> load() async {
+    if (loading) return;
+    setState(() {loading = true; error = null; company = null; selected = null; rows = null;});
+    try {
+      final scope = await widget.merchant.merchantCompany();
+      if (!mounted) return;
+      if (scope == null || scope <= 0) {
+        setState(() => error = 'هذا التقرير متاح لصاحب متجر مصرح له فقط.');
+        return;
+      }
+      final result = await widget.warehouses.stockWarehouses(scope);
+      if (!mounted) return;
+      setState(() {
+        company = scope; rows = result;
+        if (result.length == 1) selected = result.single.id;
+      });
+    } catch (_) {
+      if (mounted) setState(() => error = 'تعذر قراءة المستودعات المصرح بها.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Card(child: Padding(
+    padding: const EdgeInsets.all(12),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('تقرير صلاحية المنتجات', style: Theme.of(context).textTheme.titleMedium),
+      const Text('قراءة خاصة من أودو — لا تغيّر المخزون.'),
+      if (loading) const LinearProgressIndicator(),
+      if (error != null) ...[
+        Text(error!),
+        TextButton(onPressed: load, child: const Text('إعادة التحقق')),
+      ],
+      if (rows?.isEmpty == true) const Text('لا توجد مستودعات مصرح بها.'),
+      if (rows?.isNotEmpty == true)
+        DropdownButtonFormField<int>(
+          value: selected, isExpanded: true,
+          decoration: const InputDecoration(labelText: 'المستودع'),
+          items: [for (final row in rows!) DropdownMenuItem(
+            value: row.id, child: Text(row.name))],
+          onChanged: (value) => setState(() => selected = value)),
+      if (company != null && selected != null)
+        SizedBox(height: 440, child: StockExpiryPanel(
+          key: ValueKey('expiry:$company:$selected'), service: widget.expiry,
+          company: company!, warehouse: selected!, embedded: true)),
+    ]),
+  ));
 }
 
 class AssistantCard extends StatelessWidget {
