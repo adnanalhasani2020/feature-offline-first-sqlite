@@ -8,6 +8,8 @@ import 'voucher_proofs.dart';
 import 'voucher_proof_panel.dart';
 import 'voucher_approval.dart';
 import 'voucher_approval_panel.dart';
+import 'voucher_settlement.dart';
+import 'voucher_settlement_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -26,7 +28,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   bool busy = false, creating = false;
   int generation = 0;
   String? notice, pendingAction;
-  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow;
+  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow;
   String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
@@ -100,7 +102,15 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => approvalRow != null
+  Widget build(BuildContext context) => settlementRow != null
+    ? VoucherSettlementPanel(service: widget.service as VoucherSettlementService,
+        account: widget.account, company: widget.company!, row: settlementRow!,
+        close: () {setState(() => settlementRow = null); load();},
+        settled: (row) {
+          setState(() => settlementRow = null);
+          load(message: 'أكد أودو تسوية السند #${row.id}. راجع الفواتير والرصيد المحدث.');
+        })
+    : approvalRow != null
     ? VoucherApprovalPanel(service: widget.service as VoucherApprovalService,
         account: widget.account, company: widget.company!, row: approvalRow!,
         close: () {setState(() => approvalRow = null); load();},
@@ -160,6 +170,9 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
             ]),
             Wrap(spacing: 8, children: [
+              if (widget.service is VoucherSettlementService && canSettleVoucher(row, widget.company))
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => settlementRow = row), child: const Text('تسوية الفواتير')),
               if (widget.service is VoucherApprovalService && canReviewVoucherApproval(row, widget.company))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => approvalRow = row), child: const Text('مراجعة الاعتماد المحاسبي')),
