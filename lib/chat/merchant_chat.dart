@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'trade_card.dart';
 import 'quote_panel.dart';
+import 'remote_catalog_panel.dart';
 
 class MerchantChatDirectory extends StatefulWidget {
   final MerchantChatService service;
@@ -81,7 +82,7 @@ class MerchantAccountThread extends StatefulWidget {
   State<MerchantAccountThread> createState() => _MerchantAccountThreadState();
 }
 class _MerchantAccountThreadState extends State<MerchantAccountThread> with WidgetsBindingObserver {
-  bool showCard = false, quotesOpen = false;
+  bool showCard = false, quotesOpen = false, catalogOpen = false;
   final composer = TextEditingController();
   List<ChatMessage> rows = [];
   bool loading = false, sending = false, allowed = false, more = true, foreground = true;
@@ -93,13 +94,13 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
     WidgetsBinding.instance.addObserver(this);
     load();
     timer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (!quotesOpen && !showCard && foreground && mounted && ModalRoute.of(context)?.isCurrent == true && rows.length <= 50) load();
+      if (!catalogOpen && !quotesOpen && !showCard && foreground && mounted && ModalRoute.of(context)?.isCurrent == true && rows.length <= 50) load();
     });
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (!foreground && mounted) setState(() {allowed = false; quotesOpen = false; showCard = false; rows = [];});
+    if (!foreground && mounted) setState(() {allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; rows = [];});
     if (foreground && mounted) load();
   }
   Future<void> load({bool older = false}) async {
@@ -113,7 +114,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
         allowed = true; more = result.length == 50;
       });
     } catch (e) {
-      if (mounted) setState(() {rows = []; allowed = false; quotesOpen = false; showCard = false; error = e is ChatFailure ? e.message : 'المحادثة غير متاحة.';});
+      if (mounted) setState(() {rows = []; allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; error = e is ChatFailure ? e.message : 'المحادثة غير متاحة.';});
     } finally {if (mounted) setState(() => loading = false);}
   }
   Future<void> send() async {
@@ -137,17 +138,26 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.account.name), actions: [
-      if (!widget.familyMode && widget.service is QuoteService && !quotesOpen)
+      if (!widget.familyMode && widget.company == null &&
+          widget.service is RemoteCatalogService && !catalogOpen)
+        IconButton(tooltip: 'كتالوج التاجر', icon: const Icon(Icons.storefront),
+          onPressed: allowed && !quotesOpen && !showCard && !loading && !sending && retryKey == null
+            ? () => setState(() => catalogOpen = true) : null),
+      if (!widget.familyMode && widget.service is QuoteService && !quotesOpen && !catalogOpen)
         IconButton(tooltip: 'عروض الأسعار', icon: const Icon(Icons.receipt_long_outlined),
           onPressed: allowed && !showCard && !loading && !sending && retryKey == null
             ? () => setState(() => quotesOpen = true) : null),
-      IconButton(onPressed: quotesOpen || showCard || loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
+      IconButton(onPressed: catalogOpen || quotesOpen || showCard || loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
     ]),
     body: SafeArea(child: Column(children: [
       Padding(padding: const EdgeInsets.all(8), child: Text(widget.familyMode ? 'محادثة أسرية خاصة' : 'محادثة خاصة بالحساب التجاري')),
       if (loading || sending) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      if (quotesOpen)
+      if (catalogOpen && allowed && !widget.familyMode && widget.company == null)
+        Expanded(child: RemoteCatalogPanel(
+          service: widget.service as RemoteCatalogService, account: widget.account.id,
+          close: () {setState(() => catalogOpen = false); load();}))
+      else if (quotesOpen)
         Expanded(child: QuotePanel(service: widget.service as QuoteService,
           account: widget.account.id, company: widget.company,
           close: () {
@@ -200,7 +210,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
               ])));
         })),
       if (retryKey != null) const Text('حُفظ مفتاح المحاولة لهذه الرسالة حتى تأكيدها.'),
-      if (!showCard && !quotesOpen)
+      if (!showCard && !quotesOpen && !catalogOpen)
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
         if (!widget.familyMode)
           IconButton(
