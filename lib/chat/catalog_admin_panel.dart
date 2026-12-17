@@ -11,7 +11,8 @@ import 'remote_catalog_panel.dart';
 class CatalogAdminPanel extends StatefulWidget {
   final CatalogAdminService service;
   final int company;
-  const CatalogAdminPanel({super.key,required this.service,required this.company});
+  final bool embedded;
+  const CatalogAdminPanel({super.key,required this.service,required this.company,this.embedded=false});
   @override
   State<CatalogAdminPanel> createState()=>_CatalogAdminPanelState();
 }
@@ -141,17 +142,21 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
   @override
   void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);query.dispose();super.dispose();}
   @override
-  Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('أصناف البقالة'),actions:[
+  Widget build(BuildContext context){
+    final actions=<Widget>[
       if(widget.service is StockAdminService)
         IconButton(tooltip:'مخزون البقالة',onPressed:busy||reviewing?null:openStock,
           icon:const Icon(Icons.warehouse_outlined)),
       IconButton(tooltip:'بحث بالباركود',onPressed:busy||reviewing?null:scanSearch,icon:const Icon(Icons.qr_code_scanner)),
       IconButton(tooltip:'تحديث الأصناف',onPressed:busy||reviewing?null:()=>load(),icon:const Icon(Icons.refresh)),
-    ]),
-    floatingActionButton:widget.service is CatalogCreateService?FloatingActionButton.extended(
-      onPressed:busy||reviewing||!foreground?null:create,icon:const Icon(Icons.add),label:const Text('إضافة صنف')):null,
-    body:SafeArea(child:Column(children:[
+    ];
+    final content=Column(children:[
+      if(widget.embedded)Wrap(spacing:4,children:[
+        ...actions,
+        if(widget.service is CatalogCreateService)FilledButton.tonalIcon(
+          onPressed:busy||reviewing||!foreground?null:create,
+          icon:const Icon(Icons.add),label:const Text('إضافة صنف')),
+      ]),
       Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,maxLength:100,enabled:!busy&&!reviewing,
         onSubmitted:(_)=>load(),decoration:InputDecoration(labelText:'اسم الصنف أو رمزه',
           prefixIcon:const Icon(Icons.search),counterText:'',
@@ -194,6 +199,11 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
         if(page?.next!=null)TextButton(onPressed:busy||reviewing?null:()=>load(after:page!.next!),
           child:const Text('أصناف أخرى')),
       ])),
-    ])),
-  );
+    ]);
+    if(widget.embedded)return content;
+    return Scaffold(appBar:AppBar(title:const Text('أصناف البقالة'),actions:actions),
+      floatingActionButton:widget.service is CatalogCreateService?FloatingActionButton.extended(
+        onPressed:busy||reviewing||!foreground?null:create,icon:const Icon(Icons.add),label:const Text('إضافة صنف')):null,
+      body:SafeArea(child:content));
+  }
 }

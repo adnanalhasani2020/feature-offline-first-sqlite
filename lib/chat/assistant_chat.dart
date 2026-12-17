@@ -2,27 +2,61 @@ import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'stock_admin.dart';
 import 'stock_expiry_panel.dart';
+import 'catalog_admin.dart';
+import 'catalog_admin_panel.dart';
+import 'stock_admin_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class AssistantTurn {
   final String? question;
   final AssistantReply? reply;
-  final bool expiry;
-  const AssistantTurn.question(String value) : question = value, reply = null, expiry = false;
-  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null, expiry = false;
-  AssistantTurn.expiry() : question = null, reply = null, expiry = true;
+  final MerchantAssistantTool? tool;
+  const AssistantTurn.question(String value) : question = value, reply = null, tool = null;
+  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null, tool = null;
+  AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value;
 }
 
-// Explicit read-only commands stay local; other questions use the existing assistant.
+enum MerchantAssistantTool { expiry, catalog, stock }
+
+String normalizeMerchantCommand(String value) => value.trim()
+    .replaceAll(RegExp(r'[؟?!.]+$'), '').trim().replaceAll(RegExp(r'\s+'), ' ');
+
+// Explicit commands open tools only; they never write to Odoo.
 bool isStockExpiryQuestion(String value) {
-  final normalized = value.trim().replaceAll(RegExp(r'[؟?!.]+$'), '').trim()
-      .replaceAll(RegExp(r'\s+'), ' ');
+  final normalized = normalizeMerchantCommand(value);
   return const {
     'صلاحية المنتجات', 'صلاحية الأصناف', 'عرض صلاحية المنتجات',
     'الأصناف المنتهية', 'ما الأصناف التي قاربت على الانتهاء',
     'ما الأصناف التي قاربت على انتهاء الصلاحية',
   }.contains(normalized);
 }
+
+MerchantAssistantTool? merchantAssistantTool(String value) {
+  if (isStockExpiryQuestion(value)) return MerchantAssistantTool.expiry;
+  final command = normalizeMerchantCommand(value);
+  if (const {'إدارة الأصناف', 'أصناف البقالة', 'إدارة الأسعار', 'تعديل الأسعار',
+    'عرض الأصناف والأسعار', 'إضافة صنف'}.contains(command)) {
+    return MerchantAssistantTool.catalog;
+  }
+  if (const {'إدارة المخزون', 'مخزون البقالة', 'عرض المخزون',
+    'جرد المخزون', 'استلام البضاعة'}.contains(command)) {
+    return MerchantAssistantTool.stock;
+  }
+  return null;
+}
+
+String merchantToolTitle(MerchantAssistantTool tool) => switch (tool) {
+  MerchantAssistantTool.expiry => 'تقرير صلاحية المنتجات',
+  MerchantAssistantTool.catalog => 'إدارة أصناف البقالة وأسعارها',
+  MerchantAssistantTool.stock => 'إدارة مخزون البقالة',
+};
+
+bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool) =>
+    service is MerchantChatService && switch (tool) {
+      MerchantAssistantTool.expiry => service is StockAdminService && service is StockExpiryService,
+      MerchantAssistantTool.catalog => service is CatalogAdminService,
+      MerchantAssistantTool.stock => service is StockAdminService,
+    };
 
 class AssistantChatPage extends StatefulWidget {
   final AssistantService service;
@@ -55,14 +89,13 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     final value = question.trim();
     if (!active || busy || value.isEmpty || value.length > 500) return;
     final service = widget.service;
-    if (choice == null && isStockExpiryQuestion(value) &&
-        service is MerchantChatService && service is StockAdminService &&
-        service is StockExpiryService) {
+    final tool = choice == null ? merchantAssistantTool(value) : null;
+    if (tool != null && merchantToolSupported(service, tool)) {
       generation++;
       composer.clear();
       setState(() {
         error = null;
-        turns = [...turns, AssistantTurn.question(value), AssistantTurn.expiry()];
+        turns = [...turns, AssistantTurn.question(value), AssistantTurn.tool(tool)];
       });
       return;
     }
@@ -103,14 +136,20 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       IconButton(onPressed: clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
     ]),
     body: SafeArea(child: Column(children: [
-      const Padding(padding: EdgeInsets.all(12), child: Text('مساعد الاستعلام المحلي — قراءة فقط. لا ينشئ فواتير أو سندات ولا يرسل بياناتك إلى نموذج خارجي.')),
-      if (widget.service is MerchantChatService && widget.service is StockAdminService &&
-          widget.service is StockExpiryService)
-        Align(alignment: AlignmentDirectional.centerStart, child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: ActionChip(label: const Text('صلاحية المنتجات'),
-            avatar: const Icon(Icons.event_busy_outlined),
-            onPressed: busy || !active ? null : () => submit('صلاحية المنتجات')))),
+      const Padding(padding: EdgeInsets.all(12), child: Text('مساعد محلي: الاستعلامات للقراءة، وإدارة المتجر من الأدوات المصرح بها بعد التأكيد. لا تُرسل البيانات إلى نموذج خارجي.')),
+      Align(alignment: AlignmentDirectional.centerStart, child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Wrap(spacing: 6, children: [
+          if (merchantToolSupported(widget.service, MerchantAssistantTool.catalog))
+            ActionChip(label: const Text('إدارة الأصناف'), avatar: const Icon(Icons.inventory_2_outlined),
+              onPressed: busy || !active ? null : () => submit('إدارة الأصناف')),
+          if (merchantToolSupported(widget.service, MerchantAssistantTool.stock))
+            ActionChip(label: const Text('إدارة المخزون'), avatar: const Icon(Icons.warehouse_outlined),
+              onPressed: busy || !active ? null : () => submit('إدارة المخزون')),
+          if (merchantToolSupported(widget.service, MerchantAssistantTool.expiry))
+            ActionChip(label: const Text('صلاحية المنتجات'), avatar: const Icon(Icons.event_busy_outlined),
+              onPressed: busy || !active ? null : () => submit('صلاحية المنتجات')),
+        ]))),
       Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12),
         itemCount: turns.length + 1, itemBuilder: (context, index) {
           if (index == turns.length) return const Card(child: Padding(padding: EdgeInsets.all(12),
@@ -119,15 +158,17 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
           if (turn.question != null) return Align(alignment: AlignmentDirectional.centerEnd,
             child: Card(color: Theme.of(context).colorScheme.primaryContainer,
               child: Padding(padding: const EdgeInsets.all(12), child: Text(turn.question!))));
-          if (turn.expiry) {
-            if (index != 0) return const Card(child: ListTile(
-              title: Text('تقرير صلاحية المنتجات'),
-              subtitle: Text('أرسل طلب الصلاحية مجدداً للحصول على قراءة حديثة.')));
-            return AssistantExpiryCard(
+          final tool = turn.tool;
+          if (tool != null) {
+            if (index != 0) return Card(child: ListTile(
+              title: Text(merchantToolTitle(tool)),
+              subtitle: const Text('أرسل الطلب مجدداً لفتح أداة حديثة.')));
+            if (tool == MerchantAssistantTool.expiry) return AssistantExpiryCard(
               key: ObjectKey(turn),
               merchant: widget.service as MerchantChatService,
               warehouses: widget.service as StockAdminService,
               expiry: widget.service as StockExpiryService);
+            return AssistantMerchantCard(key: ObjectKey(turn), service: widget.service, tool: tool);
           }
           final reply = turn.reply!;
           return AssistantCard(reply: reply, onChoose: busy || index != 0 ? null : (choice) =>
@@ -140,7 +181,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
         Expanded(child: TextField(controller: composer, enabled: !busy, maxLength: 500,
           minLines: 1, maxLines: 3, onSubmitted: submit,
-          decoration: const InputDecoration(hintText: 'اسأل عن رصيدك…', counterText: '', border: OutlineInputBorder()))),
+          decoration: const InputDecoration(hintText: 'اكتب سؤالاً أو اختر أداة…', counterText: '', border: OutlineInputBorder()))),
         IconButton.filled(onPressed: busy ? null : () => submit(composer.text),
           tooltip: 'إرسال السؤال', icon: const Icon(Icons.send))
       ])),
@@ -212,6 +253,58 @@ class _AssistantExpiryCardState extends State<AssistantExpiryCard> {
           key: ValueKey('expiry:$company:$selected'), service: widget.expiry,
           company: company!, warehouse: selected!, embedded: true)),
     ]),
+  ));
+}
+
+class AssistantMerchantCard extends StatefulWidget {
+  final AssistantService service;
+  final MerchantAssistantTool tool;
+  const AssistantMerchantCard({super.key, required this.service, required this.tool});
+  @override
+  State<AssistantMerchantCard> createState() => _AssistantMerchantCardState();
+}
+class _AssistantMerchantCardState extends State<AssistantMerchantCard> {
+  int? company;
+  bool loading = false;
+  String? error;
+  @override
+  void initState() {super.initState(); resolveCompany();}
+  Future<void> resolveCompany() async {
+    if (loading) return;
+    setState(() {loading = true; company = null; error = null;});
+    try {
+      final scope = await (widget.service as MerchantChatService).merchantCompany();
+      if (!mounted) return;
+      if (scope == null || scope <= 0) {
+        setState(() => error = 'هذه الأداة متاحة لصاحب متجر مصرح له فقط.');
+      } else {
+        setState(() => company = scope);
+      }
+    } catch (_) {
+      if (mounted) setState(() => error = 'تعذر التحقق من صلاحيات المتجر.');
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) => Card(child: Padding(
+    padding: const EdgeInsets.all(12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(merchantToolTitle(widget.tool), style: Theme.of(context).textTheme.titleMedium),
+        const Text('بيانات أودو الأصلية. التعديلات من الأدوات وبعد التأكيد فقط.'),
+        if (loading) const LinearProgressIndicator(),
+        if (error != null) ...[
+          Text(error!),
+          TextButton(onPressed: resolveCompany, child: const Text('إعادة التحقق')),
+        ],
+        if (company != null) SizedBox(height: 500, child:
+          widget.tool == MerchantAssistantTool.catalog
+            ? CatalogAdminPanel(service: widget.service as CatalogAdminService,
+                company: company!, embedded: true)
+            : StockAdminPanel(service: widget.service as StockAdminService,
+                company: company!, embedded: true)),
+      ],
+    ),
   ));
 }
 

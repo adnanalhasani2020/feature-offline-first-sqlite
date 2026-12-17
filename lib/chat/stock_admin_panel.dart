@@ -10,7 +10,8 @@ import 'remote_catalog_panel.dart' show formatOdooQuantity;
 class StockAdminPanel extends StatefulWidget {
   final StockAdminService service;
   final int company;
-  const StockAdminPanel({super.key,required this.service,required this.company});
+  final bool embedded;
+  const StockAdminPanel({super.key,required this.service,required this.company,this.embedded=false});
   @override
   State<StockAdminPanel> createState()=>_StockAdminPanelState();
 }
@@ -111,10 +112,10 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
   @override
   Widget build(BuildContext context){
     final rows=page?.rows.where((r)=>filter=='all'||(filter=='empty'?r.available<=0:r.reserved>0)).toList();
-    return Scaffold(appBar:AppBar(title:const Text('مخزون البقالة'),actions:[
-      IconButton(tooltip:'تحديث المخزون',onPressed:busy?null:()=>warehouse==null?loadWarehouses():load(),
-        icon:const Icon(Icons.refresh)),
-    ]),body:SafeArea(child:Column(children:[
+    final refresh=IconButton(tooltip:'تحديث المخزون',onPressed:busy?null:()=>warehouse==null?loadWarehouses():load(),
+      icon:const Icon(Icons.refresh));
+    final content=Column(children:[
+      if(widget.embedded)Align(alignment:AlignmentDirectional.centerEnd,child:refresh),
       if(warehouses!=null)Padding(padding:const EdgeInsets.all(12),child:DropdownButtonFormField<int>(
         value:warehouse,isExpanded:true,decoration:const InputDecoration(labelText:'المستودع'),
         items:[for(final w in warehouses!)DropdownMenuItem(value:w.id,child:Text(w.name))],
@@ -168,6 +169,9 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
         if(page?.next!=null)TextButton(onPressed:busy?null:()=>load(after:page!.next!),child:const Text('أصناف أخرى')),
         const Text('أرصدة أصلية داخل المستودع، لا تشمل مخزون الغير. تتم تسوية الجرد من شاشة مستقلة بعد التأكيد.'),
       ])),
-    ])));
+    ]);
+    if(widget.embedded)return content;
+    return Scaffold(appBar:AppBar(title:const Text('مخزون البقالة'),actions:[refresh]),
+      body:SafeArea(child:content));
   }
 }

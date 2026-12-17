@@ -8,6 +8,9 @@ import 'package:matjari_merchant/chat/conversation_info.dart';
 import 'package:matjari_merchant/chat/merchant_chat.dart';
 import 'package:matjari_merchant/chat/assistant_chat.dart';
 import 'package:matjari_merchant/chat/stock_admin.dart';
+import 'package:matjari_merchant/chat/catalog_admin.dart';
+import 'package:matjari_merchant/chat/catalog_admin_panel.dart';
+import 'package:matjari_merchant/chat/stock_admin_panel.dart';
 import 'package:matjari_merchant/main.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 
@@ -160,7 +163,60 @@ class FakeExpiryAssistant extends FakeAssistant
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class FakeMerchantTools extends FakeExpiryAssistant implements CatalogAdminService {
+  int catalogCalls = 0, stockCalls = 0, writes = 0;
+  @override
+  Future<CatalogAdminPage> adminCatalog(int company, String query, String status, {int after = 0}) async {
+    catalogCalls++;
+    reportedCompany = company;
+    return const CatalogAdminPage([], null);
+  }
+  @override
+  Future<CatalogAdminProduct> changeCatalog(int company, CatalogAdminProduct product,
+      Map<String,dynamic> change) async {
+    writes++;
+    return product;
+  }
+  @override
+  Future<StockAdminPage> stockAdminList(int company, int warehouse, String query, {int after = 0}) async {
+    stockCalls++;
+    reportedCompany = company; reportedWarehouse = warehouse;
+    return const StockAdminPage([], null, '2026-12-17 12:00:00');
+  }
+}
 void main() {
+  test('merchant tools route exact phrases without automatic mutations', () {
+    expect(merchantAssistantTool('إدارة الأسعار؟'), MerchantAssistantTool.catalog);
+    expect(merchantAssistantTool('جرد المخزون'), MerchantAssistantTool.stock);
+    expect(merchantAssistantTool('غيّر سعر السكر إلى 500'), isNull);
+    expect(merchantAssistantTool('احذف المخزون'), isNull);
+  });
+  testWidgets('catalog and stock reuse native panels inside assistant', (tester) async {
+    final service = FakeMerchantTools();
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    await tester.tap(find.widgetWithText(ActionChip, 'إدارة الأصناف'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CatalogAdminPanel), findsOneWidget);
+    expect(service.catalogCalls, 1);
+    expect(service.reportedCompany, 4);
+    expect(service.writes, 0);
+    await tester.tap(find.widgetWithText(ActionChip, 'إدارة المخزون'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StockAdminPanel), findsOneWidget);
+    expect(service.stockCalls, 1);
+    expect(service.reportedWarehouse, 8);
+    expect(service.question, isNull);
+    expect(service.writes, 0);
+  });
+  testWidgets('catalog tool denies sessions without merchant scope', (tester) async {
+    final service = FakeMerchantTools()..company = null;
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    await tester.tap(find.widgetWithText(ActionChip, 'إدارة الأصناف'));
+    await tester.pumpAndSettle();
+    expect(find.text('هذه الأداة متاحة لصاحب متجر مصرح له فقط.'), findsOneWidget);
+    expect(service.catalogCalls, 0);
+    expect(find.byType(CatalogAdminPanel), findsNothing);
+  });
   test('local expiry recognizes explicit read-only requests only', () {
     expect(isStockExpiryQuestion('ما الأصناف التي قاربت على الانتهاء؟'), isTrue);
     expect(isStockExpiryQuestion('احذف الأصناف المنتهية'), isFalse);
