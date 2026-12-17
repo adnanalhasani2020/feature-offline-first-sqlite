@@ -4,11 +4,11 @@ abstract class CatalogAdminService {
 }
 class CatalogAdminProduct {
   final int id;
-  final String name,unit,currency,revision;
+  final String name,unit,currency,revision,code,barcode;
   final num price;
   final bool published,owned,canEditPrice,canPublish;
   const CatalogAdminProduct(this.id,this.name,this.unit,this.currency,this.revision,
-    this.price,this.published,this.owned,this.canEditPrice,this.canPublish);
+    this.price,this.published,this.owned,this.canEditPrice,this.canPublish,{this.code='',this.barcode=''});
 }
 class CatalogAdminPage {
   final List<CatalogAdminProduct> rows;
@@ -28,7 +28,8 @@ CatalogAdminProduct parseCatalogAdminProduct(Object? raw) {
     (raw['can_publish']==true&&raw['owned']!=true)) _invalid();
   return CatalogAdminProduct(raw['id'] as int,raw['name'] as String,raw['unit'] as String,
     raw['currency'] as String,raw['revision'] as String,raw['base_price'] as num,
-    raw['published'] as bool,raw['owned'] as bool,raw['can_edit_price'] as bool,raw['can_publish'] as bool);
+    raw['published'] as bool,raw['owned'] as bool,raw['can_edit_price'] as bool,raw['can_publish'] as bool,
+    code:raw['code'] is String?raw['code'] as String:'',barcode:raw['barcode'] is String?raw['barcode'] as String:'');
 }
 Map<String,dynamic> catalogAdminQuery(int company,String query,String status,int after) {
   if(!_id(company)||after<0||after>2147483647||query.length>100||
@@ -61,4 +62,49 @@ CatalogAdminProduct parseCatalogAdminChange(Object? raw,CatalogAdminProduct old,
     (change.containsKey('base_price')&&(row.price!=change['base_price']||row.published!=old.published))||
     (change.containsKey('published')&&(row.published!=change['published']||row.price!=old.price)))_invalid();
   return row;
+}
+
+abstract class CatalogCreateService {
+  Future<CatalogUnitsPage> catalogUnits(int company,String query,{int after=0});
+  Future<CatalogAdminProduct> createCatalogProduct(int company,Map<String,dynamic> draft);
+}
+class CatalogUnit {
+  final int id;
+  final String name;
+  const CatalogUnit(this.id,this.name);
+}
+class CatalogUnitsPage {
+  final List<CatalogUnit> rows;
+  final int? next;
+  const CatalogUnitsPage(this.rows,this.next);
+}
+CatalogUnitsPage parseCatalogUnits(Object? raw,int company,int after){
+  if(raw is! Map||raw['company_id']!=company||raw['rows'] is! List||(raw['rows'] as List).length>50)_invalid();
+  final rows=<CatalogUnit>[];
+  var last=after;
+  for(final item in raw['rows'] as List){
+    if(item is! Map||!_id(item['id'])||(item['id'] as int)<=last||!_label(item['name'],200))_invalid();
+    last=item['id'] as int;
+    rows.add(CatalogUnit(last,item['name'] as String));
+  }
+  final next=raw['next_after_id'];
+  if(next!=null&&(!_id(next)||next!=last||last<=after))_invalid();
+  return CatalogUnitsPage(List.unmodifiable(rows),next as int?);
+}
+Map<String,dynamic> catalogCreatePayload(int company,Map<String,dynamic> draft){
+  final keys={'name','code','barcode','unit_id','base_price'};
+  if(!_id(company)||draft.length!=keys.length||!keys.every(draft.containsKey)||
+    !_label(draft['name'],120)||(draft['name'] as String).contains('\u0000')||
+    draft['code'] is! String||!RegExp(r'^[A-Za-z0-9][A-Za-z0-9./-]{0,63}$').hasMatch(draft['code'] as String)||
+    draft['barcode'] is! String||!RegExp(r'^[A-Za-z0-9-]{0,64}$').hasMatch(draft['barcode'] as String)||
+    !_id(draft['unit_id'])||!_price(draft['base_price']))_invalid();
+  return {'company_id':company,'draft':{...draft,'name':(draft['name'] as String).trim(),
+    'code':(draft['code'] as String).toUpperCase()}};
+}
+CatalogAdminProduct parseCatalogCreated(Object? raw,Map<String,dynamic> draft){
+  if(raw is! Map||raw['created'] is! bool)_invalid();
+  final product=parseCatalogAdminProduct(raw['product']);
+  if(!product.owned||product.code!=(draft['code'] as String).toUpperCase()||
+    product.barcode!=draft['barcode']||product.price!=draft['base_price'])_invalid();
+  return product;
 }
