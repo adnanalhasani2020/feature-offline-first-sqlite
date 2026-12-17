@@ -11,6 +11,7 @@ import 'voucher_proofs.dart';
 import 'voucher_approval.dart';
 import 'voucher_settlement.dart';
 import 'voucher_reversal.dart';
+import 'voucher_reporting.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -492,7 +493,34 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService {
+  @override
+  Future<VoucherPage> searchVouchers(int account,int? company,VoucherFilter filter,{int? before}) async {
+    final result = parseVoucherPage(await _rpc('/vouchers/v1/list',
+      filter.payload(account,company,before:before)),account,company,before:before);
+    if (result.rows.any((r)=>!filter.matches(r,company))) throw const ChatFailure('استجابة الفلترة غير صالحة.');
+    return result;
+  }
+
+  @override
+  Future<VoucherCounts> voucherCounts(int account,int? company) async {
+    if(account<=0||(company!=null&&company<=0)) throw const ChatFailure('حساب غير صالح.');
+    return parseVoucherCounts(await _rpc('/vouchers/v1/counts',{
+      'account_id':account,if(company!=null)'company_id':company,
+    }));
+  }
+
+  @override
+  Future<VoucherActivity> voucherActivity(int account,int? company,String start,String end) async {
+    if(account<=0||(company!=null&&company<=0)||!validStatementPeriod(start,end)) {
+      throw const ChatFailure('تحقق من الحساب والفترة.');
+    }
+    return parseVoucherActivity(await _rpc('/vouchers/v1/report',{
+      'account_id':account,if(company!=null)'company_id':company,
+      'start_date':start,'end_date':end,
+    }),start,end);
+  }
+
   @override
   Future<VoucherRow> replaceVoucher(int account,int? company,VoucherRow original,
       String key,VoucherDraft draft) async {
