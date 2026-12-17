@@ -28,7 +28,61 @@ class QuoteStub implements QuoteService {
   }
 }
 
+class MerchantInboxStub extends QuoteStub implements MerchantOrderInboxService {
+  final statuses=<String>[];
+  String? payment='credit';
+  @override
+  Future<Map> merchantOrderInbox(int company,String status,{int? before})async{
+    expect(company,2);
+    statuses.add(status);
+    return parseMerchantOrderInbox({'rows':[
+      {'id':9,'account_id':4,'customer':'عميل البقالة','account_state':'active',
+       'number':'SO9','state':'draft','stage':stage,'offer_current':current,
+       'offer_digest':digest,'preview_digest':digest,'total':600,'currency':'YER',
+       'fulfillment':'pickup','payment_method':payment,
+       'lines':[{'name':'سكر','quantity':2,'unit':'كيلو','price_unit':300,'total':600}]}
+    ]},before);
+  }
+}
+
 void main() {
+  test('merchant inbox rejects foreign or malformed account and cursor data',(){
+    expect(()=>parseMerchantOrderInbox({'rows':[{'id':9,'account_id':0,'customer':'A','lines':[]}]},null),
+      throwsA(isA<ChatFailure>()));
+    expect(()=>parseMerchantOrderInbox({'rows':[],'next_before_id':10},10),throwsA(isA<ChatFailure>()));
+  });
+  testWidgets('merchant queue reuses quote review with scoped publish and confirm', (tester) async {
+    final stub=MerchantInboxStub()..stage='requested'..current=false;
+    int? opened;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:QuotePanel(
+      service:stub,account:0,company:2,merchantInbox:true,close:(){},draft:(_){},
+      openCustomer:(id,name){opened=id;},
+    ))));
+    await tester.pumpAndSettle();
+    expect(stub.statuses,['open']);
+    expect(find.text('عميل البقالة'),findsOneWidget);
+    await tester.tap(find.byTooltip('محادثة العميل'));
+    expect(opened,4);
+    final scroll=find.descendant(of:find.byType(ListView),matching:find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.text('نشر عرض السعر'),120,scrollable:scroll);
+    await tester.tap(find.text('نشر عرض السعر'));
+    await tester.pumpAndSettle();
+    expect(stub.calls,isEmpty);
+    await tester.scrollUntilVisible(find.text('تأكيد نشر عرض السعر'),120,scrollable:scroll);
+    await tester.tap(find.text('تأكيد نشر عرض السعر'));
+    await tester.pumpAndSettle();
+    expect(stub.calls.single,[4,2,9,'publish',stub.digest]);
+    stub.stage='accepted';stub.current=true;
+    await tester.tap(find.byTooltip('تحديث العروض'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('تأكيد البيع الآجل'),120,scrollable:scroll);
+    expect(find.text('تأكيد البيع الآجل'),findsOneWidget);
+    stub.payment='cash';
+    await tester.tap(find.byTooltip('تحديث العروض'));
+    await tester.pumpAndSettle();
+    expect(find.text('تأكيد البيع الآجل'),findsNothing);
+  });
+
   late QuoteStub service;
   String? draft;
   Future<void> open(WidgetTester tester, {int? company, bool current = true, Duration? interval}) async {
