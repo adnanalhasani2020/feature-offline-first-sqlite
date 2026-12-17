@@ -74,3 +74,26 @@ flutter run
 
 ## مساعد متجري (تجريبي)
 يتصل زر مساعد متجري بخدمة /matjari/v1/assistant/chat في إضافة matjari_ai_chat (matjari-ai PR #1). تقرأ الإضافة الأرصدة عبر أداة lookup_balance الموجودة أصلاً وبجلسة المستخدم نفسها. يتعرف الإصدار الأول على صيغ عربية محددة للاستعلام، ويعرض بطاقة الرصيد الموثق مع العملة والتاريخ ورقم الحساب، أو قائمة اختيار عند تطابق الأسماء. لا يُرسل شيء إلى نموذج خارجي ولا ينفذ معاملات مالية. لا تخزين محلي للمحادثة وتزال البطاقات عند الانتقال إلى الخلفية. يلزم تثبيت الحزمة Python في بيئة Odoo ثم الإضافة الاختيارية، واختبار التكامل الفعلي. ربط LLM وOpenUI وWhatsApp لاحق.
+
+
+## Grocery camera integration
+
+- `mobile_scanner 7.2.0`: uses the bundled Android ML Kit model by default.
+  Keep the bundled mode for offline scanning. The scan screen returns only a
+  single allowed native product barcode, preserving leading zeroes; it never
+  follows QR URLs or creates a product automatically.
+- `image_picker 1.2.1`: capture a product photo with the system camera,
+  limiting dimensions to 1600 and validating the existing JPEG/PNG 2 MiB
+  upload limit. Preview and explicit save reuse the native product image service.
+- Android host must use API 24 or newer and include the camera permission
+  through the scanner manifest merge. Verify the generated Android app
+  manifest, Gradle dependencies, camera-denied path and release APK on a phone.
+- If building for iOS, add the camera and photo-library usage descriptions in
+  the host Info.plist and use the stricter minimum version of the dependencies.
+- Android process death during external camera capture is not yet recovered:
+  do not attach orphaned capture data to a different product. Reopen the
+  product and capture again if needed. No automatic upload is performed.
+- Flutter analyzer and widget tests do not exercise real camera hardware;
+  native build, camera permissions and low-memory behavior remain separate
+  acceptance checks.
+
