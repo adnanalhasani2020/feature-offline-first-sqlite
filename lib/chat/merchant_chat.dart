@@ -160,6 +160,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
       else if (quotesOpen)
         Expanded(child: QuotePanel(service: widget.service as QuoteService,
           account: widget.account.id, company: widget.company,
+          refreshInterval: const Duration(seconds: 20),
           close: () {
             setState(() => quotesOpen = false);
             load();
