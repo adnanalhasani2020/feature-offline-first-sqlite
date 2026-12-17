@@ -601,7 +601,18 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService {
+  @override
+  Future<StockCountOptions> stockCountOptions(int company,int warehouse,StockBalance product)async=>
+    parseStockCountOptions(await _rpc('/merchant/v1/stock/count/options',
+      stockCountScope(company,warehouse,product)),company,warehouse,product);
+  @override
+  Future<void> applyStockCount(int company,int warehouse,StockBalance product,StockCountRow row,num counted,String reason)async{
+    final result=await _rpc('/merchant/v1/stock/count/apply',
+      stockCountPayload(company,warehouse,product,row,counted,reason));
+    validateStockCountResult(result,company,warehouse,product,row,counted);
+  }
+
   @override
   Future<List<StockWarehouse>> stockWarehouses(int company)async{
     if(company<=0||company>2147483647)throw const ChatFailure('نطاق المخزون غير صالح.');
