@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:math';
 import 'odoo_bus.dart';
 import 'statement_service.dart';
+import 'financial_documents.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -486,7 +487,31 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService {
+  @override
+  Future<FinancialDocumentPage> financialDocuments(int account,
+      {required bool payments, int? before}) async {
+    if (account <= 0 || (before != null && before <= 0)) {
+      throw const ChatFailure('حساب أو صفحة غير صالحة.');
+    }
+    final result = await _rpc(payments ? '/merchant/v1/accounts/payments' :
+        '/merchant/v1/accounts/invoices', {
+      'account_id': account, if (before != null) 'before_id': before,
+    });
+    return parseFinancialDocuments(result, payments: payments, before: before);
+  }
+
+  @override
+  Future<NativeInvoice> financialInvoice(int account, int invoice, {int after = 0}) async {
+    if (account <= 0 || invoice <= 0 || after < 0 || after > 2147483647) {
+      throw const ChatFailure('بيانات الفاتورة غير صالحة.');
+    }
+    final result = await _rpc('/merchant/v1/accounts/invoice', {
+      'account_id': account, 'invoice_id': invoice, 'after_line_id': after,
+    });
+    return parseNativeInvoice(result, invoice, after: after);
+  }
+
   @override
   Future<StatementPage> statement(int account, String start, String end,
       {StatementCursor? after}) async {
