@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'catalog_admin.dart';
 import 'catalog_create_panel.dart';
 import 'catalog_image_panel.dart';
+import 'catalog_sale_units_panel.dart';
 import 'catalog_camera.dart';
 import 'remote_catalog_panel.dart';
 
@@ -99,6 +100,13 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
     setState(()=>status='all');
     await load();
   }
+  Future<void> openSaleUnits(CatalogAdminProduct product) async{
+    final service=widget.service;
+    if(busy||reviewing||!foreground||!product.canEditUnits||service is! CatalogSaleUnitService)return;
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CatalogSaleUnitsPanel(
+      service:service as CatalogSaleUnitService,company:widget.company,product:product)));
+    if(mounted&&foreground)await load();
+  }
   Future<void> openImage(CatalogAdminProduct product) async{
     final service=widget.service;
     if(busy||reviewing||!foreground||service is! CatalogImageService)return;
@@ -163,6 +171,9 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
               if(widget.service is CatalogImageService&&(item.hasImage||item.canEditImage))
                 OutlinedButton.icon(onPressed:busy||reviewing?null:()=>openImage(item),
                   icon:const Icon(Icons.image_outlined),label:Text(item.hasImage?'الصورة':'إضافة صورة')),
+              if(widget.service is CatalogSaleUnitService&&item.canEditUnits)
+                OutlinedButton.icon(onPressed:busy||reviewing?null:()=>openSaleUnits(item),
+                  icon:const Icon(Icons.straighten_outlined),label:const Text('وحدات البيع')),
               if(item.canEditPrice)FilledButton.tonalIcon(onPressed:busy||reviewing?null:()=>edit(item,publication:false),
                 icon:const Icon(Icons.edit_outlined),label:const Text('تعديل السعر')),
               if(item.canPublish)OutlinedButton(onPressed:busy||reviewing?null:()=>edit(item,publication:true),
