@@ -510,3 +510,61 @@ String parseStockScrapped(Object? raw,int company,int warehouse,StockBalance pro
     raw['reason_id']!=reason||raw['state']!='done'||raw['stock_changed']!=true)_invalid();
   return raw['reference'] as String;
 }
+
+abstract class StockExpiryService {
+  Future<StockExpiryPage> stockExpiry(int company,int warehouse,String status,int days,String query,{int after=0});
+}
+class StockExpiryRow {
+  final int id;
+  final String product,lot,location,unit,state;
+  final num quantity,reserved;
+  final String? expiration,bestBefore,removal,alert;
+  final bool removalDue;
+  const StockExpiryRow(this.id,this.product,this.lot,this.location,this.unit,this.state,
+    this.quantity,this.reserved,this.expiration,this.bestBefore,this.removal,this.alert,this.removalDue);
+}
+class StockExpiryPage {
+  final bool supported;
+  final String asOf,until;
+  final List<StockExpiryRow> rows;
+  final int? next;
+  const StockExpiryPage(this.supported,this.asOf,this.until,this.rows,this.next);
+}
+const expiryStatuses=['attention','expired','soon','missing','all'];
+const expiryDays=[7,15,30,60,90];
+Map<String,dynamic> stockExpiryPayload(int company,int warehouse,String status,int days,String query,{int after=0}){
+  if(!expiryStatuses.contains(status)||!expiryDays.contains(days)||query.length>100||
+    after<0||after>2147483647)_invalid();
+  return {...stockReceiptScope(company,warehouse),'status':status,'days':days,'query':query.trim(),'after_id':after};
+}
+StockExpiryPage parseStockExpiry(Object? raw,int company,int warehouse,String status,int days,int after){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['status']!=status||raw['days']!=days||raw['basis']!='native_expiry_lot_quants'||
+    raw['supported'] is! bool||raw['as_of']==null||raw['until']==null||
+    !_optionalDate(raw['as_of'])||!_optionalDate(raw['until'])||
+    raw['rows'] is! List||(raw['rows'] as List).length>25)_invalid();
+  final now=raw['as_of'] as String,until=raw['until'] as String;
+  if(DateTime.parse('${until}Z').difference(DateTime.parse('${now}Z'))!=Duration(days:days))_invalid();
+  final rows=<StockExpiryRow>[];
+  var last=after;
+  for(final r in raw['rows'] as List){
+    if(r is! Map||!_id(r['id'])||(r['id'] as int)<=last||!_text(r['product'],500)||
+      r['lot'] is! String||!_text(r['location'],500)||!_text(r['unit'],200)||
+      !_number(r['quantity'])||(r['quantity'] as num)<=0||!_number(r['reserved'])||
+      (r['reserved'] as num)<0||r['removal_due'] is! bool||
+      !['expiration','best_before','removal','alert'].every((k)=>_optionalDate(r[k])))_invalid();
+    final expires=r['expiration'] as String?,alert=r['alert'] as String?,removal=r['removal'] as String?;
+    final state=expires==null?'missing':expires.compareTo(now)<=0?'expired':
+      expires.compareTo(until)<=0||(alert!=null&&alert.compareTo(now)<=0)?'soon':'valid';
+    if(r['state']!=state||r['removal_due']!=(removal!=null&&removal.compareTo(now)<=0)||
+      (status=='attention'&&state=='valid')||(!['all','attention'].contains(status)&&state!=status))_invalid();
+    last=r['id'] as int;
+    rows.add(StockExpiryRow(last,r['product'] as String,r['lot'] as String,r['location'] as String,
+      r['unit'] as String,state,r['quantity'] as num,r['reserved'] as num,expires,
+      r['best_before'] as String?,removal,alert,r['removal_due'] as bool));
+  }
+  final next=raw['next_after_id'];
+  if(next!=null&&(!_id(next)||rows.isEmpty||next!=last))_invalid();
+  if(raw['supported']==false&&(rows.isNotEmpty||next!=null))_invalid();
+  return StockExpiryPage(raw['supported'] as bool,now,until,List.unmodifiable(rows),next as int?);
+}
