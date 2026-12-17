@@ -15,6 +15,7 @@ import 'voucher_reporting.dart';
 import 'voucher_recovery.dart';
 import 'voucher_purchase_allocations.dart';
 import 'catalog_admin.dart';
+import 'stock_admin.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -600,7 +601,21 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService {
+  @override
+  Future<List<StockWarehouse>> stockWarehouses(int company)async{
+    if(company<=0||company>2147483647)throw const ChatFailure('نطاق المخزون غير صالح.');
+    return parseStockWarehouses(await _rpc('/merchant/v1/stock/warehouses',{'company_id':company}),company);
+  }
+  @override
+  Future<StockAdminPage> stockAdminList(int company,int warehouse,String query,{int after=0})async{
+    if(company<=0||warehouse<=0||after<0||after>2147483647||query.length>100)
+      throw const ChatFailure('بحث المخزون غير صالح.');
+    return parseStockAdminPage(await _rpc('/merchant/v1/stock/list',{
+      'company_id':company,'warehouse_id':warehouse,'query':query.trim(),'after_id':after,
+    }),company,warehouse,after);
+  }
+
   @override
   Future<CatalogSaleUnitPage> catalogSaleUnits(int company,CatalogAdminProduct product,String query,{int after=0}) async {
     if(!product.canEditUnits||query.length>100||after<0||after>2147483647)throw const ChatFailure('بحث الوحدات غير صالح.');
