@@ -3,6 +3,28 @@ import 'package:flutter/material.dart';
 import 'dynamic_chat_card.dart';
 import 'odoo_discuss.dart';
 
+/// Accept Arabic or Latin digits, never round an entered quantity.
+num? parseOdooQuantity(String input, int? precision) {
+  var text = input.trim().replaceAll('٫', '.').replaceAll(',', '.');
+  const arabic = '٠١٢٣٤٥٦٧٨٩';
+  const persian = '۰۱۲۳۴۵۶۷۸۹';
+  for (var i = 0; i < 10; i++) {
+    text = text.replaceAll(arabic[i], '$i').replaceAll(persian[i], '$i');
+  }
+  if (text.length > 32 || !RegExp(r'^[0-9]+([.][0-9]+)?$').hasMatch(text)) return null;
+  final fraction = text.contains('.') ? text.split('.').last.replaceFirst(RegExp(r'0+$'), '') : '';
+  if (fraction.length > (precision ?? 0)) return null;
+  final value = num.tryParse(text);
+  if (value == null || !value.isFinite || value <= 0 || value > 100000) return null;
+  return value == value.truncate() ? value.toInt() : value;
+}
+
+String formatOdooQuantity(num value) {
+  if (value == value.truncate()) return value.toInt().toString();
+  final text = value.toString();
+  return text.contains('e') ? value.toStringAsFixed(15).replaceFirst(RegExp(r'0+$'), '') : text;
+}
+
 /// Account-scoped catalog and optional native quotation request.
 class RemoteCatalogPanel extends StatefulWidget {
   final RemoteCatalogService service;
@@ -22,7 +44,8 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
   String? error;
   int generation = 0;
   final cart = <int, AssistantProduct>{};
-  final quantities = <int, int>{};
+  final quantities = <int, num>{};
+  int? precision;
   String? requestKey, receipt;
   bool reviewing = false;
   bool get locked => busy || requestKey != null;
@@ -30,7 +53,17 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
 
   void change(AssistantProduct product, int delta) {
     if (locked || reviewing) return;
-    final quantity = (quantities[product.id] ?? 0) + delta;
+    final previous = quantities[product.id] ?? 0;
+    final whole = previous.floor() + delta;
+    final formatted = formatOdooQuantity(previous);
+    final fraction = formatted.contains('.') ? '.${formatted.split('.').last}' : '';
+    final quantity = whole < 0 ? 0 : num.parse('$whole$fraction');
+    setQuantity(product, quantity);
+  }
+
+  void setQuantity(AssistantProduct product, num quantity) {
+    if (locked || reviewing) return;
+    if (quantity > 0 && parseOdooQuantity(formatOdooQuantity(quantity), precision) == null) return;
     if (quantity > 100000 || (quantity > 0 && !cart.containsKey(product.id) && cart.length >= 50)) return;
     setState(() {
       receipt = null;
@@ -44,15 +77,42 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
     });
   }
 
+  Future<void> editQuantity(AssistantProduct product) async {
+    if (locked || reviewing) return;
+    var input = formatOdooQuantity(quantities[product.id] ?? 1);
+    final result = await showDialog<num>(context: context, builder: (context) {
+      String? errorText;
+      return StatefulBuilder(builder: (context, update) => AlertDialog(
+        title: Text('كمية ${product.name}'),
+        content: TextFormField(initialValue: input, autofocus: true,
+          maxLength: 32, keyboardType: TextInputType.numberWithOptions(decimal: (precision ?? 0) > 0),
+          onChanged: (value) {input = value; update(() => errorText = null);},
+          decoration: InputDecoration(labelText: product.unit, errorText: errorText,
+            helperText: precision == null ? 'الدقة غير متاحة؛ أعداد صحيحة فقط' : 'الدقة من أودو: $precision')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: () {
+            final value = parseOdooQuantity(input, precision);
+            if (value == null) {
+              update(() => errorText = 'كمية غير صالحة أو تتجاوز دقة أودو');
+            } else {Navigator.pop(context, value);}
+          }, child: const Text('حفظ الكمية')),
+        ],
+      ));
+    });
+    if (mounted && result != null) setQuantity(product, result);
+  }
+
   Future<void> submit() async {
-    if (busy || !reviewing || quantities.isEmpty || !canOrder) return;
+    if (busy || !reviewing || quantities.isEmpty || !canOrder ||
+        quantities.values.any((q) => parseOdooQuantity(formatOdooQuantity(q), precision) == null)) return;
     final random = Random.secure();
     requestKey ??= List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
     final token = ++generation;
     setState(() {busy = true; error = null; receipt = null;});
     try {
       final number = await (widget.service as RemoteOrderService).submitRemoteOrder(
-        widget.account, requestKey!, Map<int, int>.unmodifiable(quantities));
+        widget.account, requestKey!, Map<int, num>.unmodifiable(quantities));
       if (mounted && token == generation) setState(() {
         receipt = number; requestKey = null; reviewing = false;
         cart.clear(); quantities.clear();
@@ -72,7 +132,13 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
     setState(() {busy = true; error = null; page = null;});
     try {
       final result = await widget.service.remoteCatalog(widget.account, term, after: after);
-      if (mounted && token == generation) setState(() => page = result);
+      if (mounted && token == generation) setState(() {
+        page = result;
+        precision = result.quantityPrecision;
+        if (quantities.values.any((q) => parseOdooQuantity(formatOdooQuantity(q), precision) == null)) {
+          error = 'تغيرت دقة أودو. عدّل الكميات غير المطابقة قبل المراجعة.';
+        }
+      });
     } catch (_) {
       if (mounted && token == generation) setState(() => error = 'تعذر قراءة كتالوج التاجر.');
     } finally {
@@ -116,15 +182,19 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
         const Text('الأصناف المختارة'),
         for (final product in cart.values)
           ListTile(title: Text(product.name),
-            subtitle: Text('${quantities[product.id]} ${product.unit}'),
+            subtitle: Text('${formatOdooQuantity(quantities[product.id]!)} ${product.unit}'),
+            onTap: locked || reviewing ? null : () => editQuantity(product),
             trailing: Wrap(children: [
+              IconButton(tooltip: 'تعديل كمية ${product.name}', icon: const Icon(Icons.edit_outlined),
+                onPressed: locked || reviewing ? null : () => editQuantity(product)),
               IconButton(tooltip: 'إنقاص ${product.name}', icon: const Icon(Icons.remove),
                 onPressed: locked || reviewing ? null : () => change(product, -1)),
               IconButton(tooltip: 'زيادة ${product.name}', icon: const Icon(Icons.add),
                 onPressed: locked || reviewing ? null : () => change(product, 1)),
             ])),
         if (!reviewing)
-          FilledButton(onPressed: locked ? null : () => setState(() => reviewing = true),
+          FilledButton(onPressed: locked || quantities.values.any((q) => parseOdooQuantity(formatOdooQuantity(q), precision) == null)
+              ? null : () => setState(() => reviewing = true),
             child: const Text('مراجعة طلب عرض السعر'))
         else ...[
           const Text('طلب عرض سعر للشراء الآجل والاستلام من المتجر. يحدد أودو السعر والصلاحية. لا يتم تأكيد البيع أو تحصيل مبلغ.'),
