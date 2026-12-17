@@ -9,16 +9,16 @@ class CatalogStub implements RemoteCatalogService {
   Future<RemoteCatalogPage> remoteCatalog(int account, String query, {int after = 0}) async {
     calls.add([account, query, after]);
     return after == 0
-      ? const RemoteCatalogPage([AssistantProduct(8, 'سكر', 'كيلو', null)], 8)
-      : const RemoteCatalogPage([AssistantProduct(9, 'أرز', 'كيلو', null)], null);
+      ? const RemoteCatalogPage([AssistantProduct(8, 'سكر', 'كيلو', null)], 8, quantityPrecision: 3)
+      : const RemoteCatalogPage([AssistantProduct(9, 'أرز', 'كيلو', null)], null, quantityPrecision: 3);
   }
 }
 
 class OrderStub extends CatalogStub implements RemoteOrderService {
   final keys = <String>[];
-  final requests = <Map<int, int>>[];
+  final requests = <Map<int, num>>[];
   @override
-  Future<String> submitRemoteOrder(int account, String key, Map<int, int> quantities) async {
+  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities) async {
     expect(account, 4);
     keys.add(key);
     requests.add(Map.of(quantities));
@@ -28,6 +28,43 @@ class OrderStub extends CatalogStub implements RemoteOrderService {
 }
 
 void main() {
+  test('Odoo quantity precision accepts exact decimals and Arabic digits', () {
+    expect(parseOdooQuantity('٥', 0), 5);
+    expect(parseOdooQuantity('٢٫٧٥', 2), 2.75);
+    expect(parseOdooQuantity('0.125', 3), 0.125);
+    expect(parseOdooQuantity('0.125', 2), isNull);
+    expect(parseOdooQuantity('1.00', 0), 1);
+    expect(parseOdooQuantity('0.5', null), isNull);
+    expect(parseOdooQuantity('NaN', 3), isNull);
+    expect(parseOdooQuantity('0', 3), isNull);
+    expect(formatOdooQuantity(5.0), '5');
+    expect(formatOdooQuantity(2.75), '2.75');
+    final payload = remoteOrderPayload(4, 'a' * 32, {8: 0.25, 9: 2});
+    expect(payload['lines'], [{'product_id': 8, 'quantity': 0.25}, {'product_id': 9, 'quantity': 2}]);
+    expect(() => remoteOrderPayload(4, 'a' * 32, {8: double.nan}), throwsA(isA<ChatFailure>()));
+  });
+
+  testWidgets('cart edits decimal quantity using catalog precision', (tester) async {
+    final service = OrderStub();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body:
+      RemoteCatalogPanel(service: service, account: 4, close: () {}))));
+    await tester.tap(find.byTooltip('بحث في أصناف التاجر'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('إضافة سكر'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('تعديل كمية سكر'));
+    await tester.tap(find.byTooltip('تعديل كمية سكر'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '0.1234');
+    await tester.tap(find.text('حفظ الكمية'));
+    await tester.pumpAndSettle();
+    expect(find.text('كمية غير صالحة أو تتجاوز دقة أودو'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '٠٫٢٥');
+    await tester.tap(find.text('حفظ الكمية'));
+    await tester.pumpAndSettle();
+    expect(find.text('0.25 كيلو'), findsOneWidget);
+  });
+
   test('native request sends only product IDs and quantities', () {
     final key = 'a' * 32;
     expect(remoteOrderPayload(4, key, {8: 2, 9: 1}), {
