@@ -17,7 +17,35 @@ Map<String,dynamic> sample() => {
     {'account_id': 10, 'customer': 'عميل آخر', 'state': 'closed', 'available': false},
   ],
 };
+Map<String,dynamic> overviewSample() => {
+  'date':'2026-12-17','complete':true,'next_before_id':null,
+  'rows':[
+    {'account_id':12,'company_id':4,'merchant':'تاجر أول','state':'active',
+      'currency_id':1,'currency':'YER','available':true,'gross_receivable':100,
+      'unapplied_credit':0,'net_receivable':100,'overdue_receivable':30,'includes_legacy':false},
+    {'account_id':10,'company_id':5,'merchant':'تاجر آخر','state':'closed',
+      'currency_id':2,'currency':'USD','available':true,'gross_receivable':0,
+      'unapplied_credit':20,'net_receivable':-20,'overdue_receivable':0,'includes_legacy':false},
+  ],
+  'page_totals':[
+    {'currency_id':1,'currency':'YER','gross_receivable':100,'unapplied_credit':0,
+      'net_receivable':100,'overdue_receivable':30,'merchant_debt':100,'merchant_credit':0},
+    {'currency_id':2,'currency':'USD','gross_receivable':0,'unapplied_credit':20,
+      'net_receivable':-20,'overdue_receivable':0,'merchant_debt':0,'merchant_credit':20},
+  ],
+};
 void main() {
+  test('personal overview keeps currencies and merchant credit separate', () {
+    final data = parseCustomerOverview(overviewSample());
+    expect(data.currencies.length,2);
+    expect(data.rows.last.net,-20);
+    expect(data.currencies.first.totals['merchant_debt'],100);
+    expect(data.currencies.last.totals['merchant_credit'],20);
+    expect(() => parseCustomerOverview({...overviewSample(),'page_totals':[]}),throwsFormatException);
+    expect(() => parseCustomerOverview(overviewSample(),before:12),throwsFormatException);
+    expect(customerOverviewPayload(),isEmpty);
+    expect(merchantAssistantTool('كم علي عند كل التجار'),MerchantAssistantTool.customerOverview);
+  });
   testWidgets('shared metrics fit a compact phone with signed native amounts', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 700));
     addTearDown(() => tester.binding.setSurfaceSize(null));

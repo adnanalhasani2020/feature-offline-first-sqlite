@@ -602,7 +602,12 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService, StockScrapService, StockExpiryService, ReceivablesDashboardService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService, StockScrapService, StockExpiryService, ReceivablesDashboardService, CustomerOverviewService {
+  @override
+  Future<CustomerOverviewPage> customerOverview({int? before}) async =>
+    parseCustomerOverview(await _rpc('/merchant/v1/accounts/overview',
+      customerOverviewPayload(before: before)), before: before);
+
   @override
   Future<ReceivablesPage> receivablesDashboard(int company, String query, String? state, {int? before}) async =>
     parseReceivablesDashboard(await _rpc('/merchant/v1/accounts/receivables-dashboard',

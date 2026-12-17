@@ -16,6 +16,7 @@ import 'voucher_reporting.dart';
 import 'voucher_report_panel.dart';
 import 'receivables_dashboard.dart';
 import 'receivables_dashboard_panel.dart';
+import 'customer_overview_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class AssistantTurn {
@@ -27,7 +28,7 @@ class AssistantTurn {
   AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value;
 }
 
-enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables }
+enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview }
 
 enum AssistantToolGroup { inventory, commerce, finance }
 
@@ -81,6 +82,9 @@ const assistantTools = <AssistantToolSpec>[
   AssistantToolSpec(MerchantAssistantTool.receivables, 'مديونيات العملاء', 'مديونيات العملاء',
     Icons.account_balance_wallet_outlined, AssistantToolGroup.finance,
     aliases: ['تقرير ديون العملاء', 'الديون المتأخرة']),
+  AssistantToolSpec(MerchantAssistantTool.customerOverview, 'أرصدتي عند التجار', 'أرصدتي لدى التجار',
+    Icons.account_balance_wallet_outlined, AssistantToolGroup.finance,
+    aliases: ['كل حساباتي', 'كم علي عند كل التجار', 'إجمالي ديوني عند التجار']),
 ];
 
 String normalizeMerchantCommand(String value) => value.trim()
@@ -103,6 +107,7 @@ bool isAccountTool(MerchantAssistantTool tool) => merchantToolSpec(tool).account
 String merchantToolTitle(MerchantAssistantTool tool) => merchantToolSpec(tool).title;
 
 bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool) {
+  if (tool == MerchantAssistantTool.customerOverview) return service is CustomerOverviewService;
   if (isAccountTool(tool)) {
     return switch (tool) {
       MerchantAssistantTool.invoices || MerchantAssistantTool.payments => service is FinancialDocumentService,
@@ -248,6 +253,13 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               leading: Icon(merchantToolSpec(tool).icon),
               title: Text(merchantToolTitle(tool)),
               subtitle: const Text('أرسل الطلب مجدداً لفتح أداة حديثة.')));
+            if (tool == MerchantAssistantTool.customerOverview) return Card(
+              key: ObjectKey(turn), child: Padding(padding: const EdgeInsets.all(12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(merchantToolTitle(tool), style: Theme.of(context).textTheme.titleMedium),
+                  SizedBox(height: (MediaQuery.sizeOf(context).height * .65).clamp(320.0, 500.0).toDouble(),
+                    child: CustomerOverviewPanel(service: widget.service as CustomerOverviewService)),
+                ])));
             if (tool == MerchantAssistantTool.expiry) return AssistantExpiryCard(
               key: ObjectKey(turn),
               merchant: widget.service as MerchantChatService,
