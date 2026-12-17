@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'stock_admin.dart';
+import 'stock_count_panel.dart';
 import 'remote_catalog_panel.dart' show formatOdooQuantity;
 
 class StockAdminPanel extends StatefulWidget {
@@ -58,6 +59,16 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
       if(mounted&&token==generation)setState(()=>notice='تعذر قراءة المخزون الأصلي.');
     }finally{if(mounted&&token==generation)setState(()=>busy=false);}
   }
+  Future<void> openCount(StockBalance item) async{
+    final service=widget.service,selected=warehouse;
+    if(busy||!foreground||selected==null||!item.canCount||service is! StockCountService)return;
+    final result=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>
+      StockCountPanel(service:service as StockCountService,company:widget.company,warehouse:selected,product:item)));
+    if(!mounted||!foreground)return;
+    await load();
+    if(result==true&&mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content:Text('تم تأكيد تسوية الجرد في أودو.')));
+  }
   @override
   void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);query.dispose();super.dispose();}
   Widget metric(String label,num value)=>Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -104,10 +115,13 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
             const SizedBox(height:8),
             Row(children:[metric('فعلي',item.onHand),metric('محجوز',item.reserved),metric('متاح',item.available)]),
             if(item.available<0)const Text('رصيد متاح سالب — يحتاج مراجعة.'),
+            if(item.canCount&&widget.service is StockCountService)
+              OutlinedButton.icon(onPressed:busy?null:()=>openCount(item),
+                icon:const Icon(Icons.fact_check_outlined),label:const Text('جرد الصنف')),
             if(item.tracking!='none')Text(item.tracking=='lot'?'متتبع بالدفعة':'متتبع بالرقم التسلسلي'),
           ]))),
         if(page?.next!=null)TextButton(onPressed:busy?null:()=>load(after:page!.next!),child:const Text('أصناف أخرى')),
-        const Text('أرصدة أصلية داخل المستودع، لا تشمل مخزون الغير. هذه الشاشة للعرض ولا تعدّل الكميات.'),
+        const Text('أرصدة أصلية داخل المستودع، لا تشمل مخزون الغير. تتم تسوية الجرد من شاشة مستقلة بعد التأكيد.'),
       ])),
     ])));
   }
