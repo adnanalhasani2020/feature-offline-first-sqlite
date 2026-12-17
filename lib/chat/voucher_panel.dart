@@ -10,6 +10,8 @@ import 'voucher_approval.dart';
 import 'voucher_approval_panel.dart';
 import 'voucher_settlement.dart';
 import 'voucher_settlement_panel.dart';
+import 'voucher_allocation_panel.dart';
+import 'voucher_cross_currency_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -28,7 +30,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   bool busy = false, creating = false;
   int generation = 0;
   String? notice, pendingAction;
-  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow;
+  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow, allocationRow, crossRow;
   String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
@@ -102,7 +104,19 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => settlementRow != null
+  Widget build(BuildContext context) => allocationRow != null
+    ? VoucherAllocationPanel(service: widget.service as VoucherAllocationHistoryService,
+        account: widget.account, company: widget.company, row: allocationRow!,
+        close: () {setState(() => allocationRow = null); load();})
+    : crossRow != null
+    ? VoucherCrossCurrencyPanel(service: widget.service as VoucherCrossCurrencyService,
+        account: widget.account, company: widget.company!, row: crossRow!,
+        close: () {setState(() => crossRow = null); load();},
+        settled: (row) {
+          setState(() => crossRow = null);
+          load(message: 'أكد أودو التسوية بين العملتين للسند #${row.id}.');
+        })
+    : settlementRow != null
     ? VoucherSettlementPanel(service: widget.service as VoucherSettlementService,
         account: widget.account, company: widget.company!, row: settlementRow!,
         close: () {setState(() => settlementRow = null); load();},
@@ -170,6 +184,13 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
             ]),
             Wrap(spacing: 8, children: [
+              if (widget.service is VoucherAllocationHistoryService &&
+                  (row.state == 'accepted' || row.state == 'cancelled' || row.nativePayment != null))
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => allocationRow = row), child: const Text('التخصيصات المحاسبية')),
+              if (widget.service is VoucherCrossCurrencyService && canSettleVoucher(row, widget.company))
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => crossRow = row), child: const Text('تسوية بين عملتين')),
               if (widget.service is VoucherSettlementService && canSettleVoucher(row, widget.company))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => settlementRow = row), child: const Text('تسوية الفواتير')),
