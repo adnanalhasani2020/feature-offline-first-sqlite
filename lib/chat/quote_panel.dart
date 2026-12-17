@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
+import 'package:matjari_a2ui/business_catalog.dart';
 
 class QuotePanel extends StatefulWidget {
   final QuoteService service;
@@ -110,6 +111,12 @@ class _QuotePanelState extends State<QuotePanel> {
     if (mounted) await refresh(message: 'تم تسجيل الإجراء في أودو.');
   }
 
+  String quantityText(Object? value) {
+    if (value is num && value.isFinite && value.abs() <= 100000 &&
+        value == value.truncate()) return value.toInt().toString();
+    return '$value';
+  }
+
   Widget card(Map row) {
     final customer = widget.company == null;
     final open = ['draft', 'sent'].contains(row['state']);
@@ -119,7 +126,15 @@ class _QuotePanelState extends State<QuotePanel> {
     final delivery = row['fulfillment'] == 'delivery';
     final payment = const {'credit': 'آجل', 'cash': 'نقدي', 'bank': 'تحويل بنكي'}[row['payment_method']];
     final digest = row['offer_digest'];
-    final canAccept = customer && open && current && row['stage'] == 'offered' &&
+    final visibleLines = lines.every((line) => MatjariBusinessTable.valid(
+      const ['الصنف', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي'],
+      [['${line["name"]}', quantityText(line['quantity']), '${line["unit"]}',
+        '${line["price_unit"]}', '${line["total"]} ${row["currency"]}']],
+    ) && line['name'] is String && line['unit'] is String &&
+      line['quantity'] is num && (line['quantity'] as num).isFinite &&
+      line['price_unit'] is num && (line['price_unit'] as num).isFinite &&
+      line['total'] is num && (line['total'] as num).isFinite);
+    final canAccept = visibleLines && customer && open && current && row['stage'] == 'offered' &&
         digest is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) &&
         lines.isNotEmpty && lines.length <= 50 && payment != null &&
         row['total'] is num && row['currency'] is String &&
@@ -134,13 +149,25 @@ class _QuotePanelState extends State<QuotePanel> {
           status: status,
           total: '${row["total"]} ${row["currency"]}',
         ),
-        for (final line in lines) ...[
-          Text('${line["name"]} · ${line["quantity"]} ${line["unit"]} × ${line["price_unit"]}'),
-          Text('إجمالي الصنف ${line["total"]} ${row["currency"]}'),
+        if (lines.isNotEmpty) ...[
+          const Text('تفاصيل الأصناف من أودو'),
+          const Text('مرّر الجدول أفقياً لعرض جميع الأسعار والإجماليات.'),
+          for (var start = 0; start < lines.length; start += 25)
+            MatjariTableSurface(
+              key: ValueKey('quote:${row["id"]}:lines:$start'),
+              headers: const ['الصنف', 'الكمية', 'الوحدة', 'سعر الوحدة', 'الإجمالي'],
+              rows: [
+                for (final line in lines.skip(start).take(25))
+                  ['${line["name"]}', quantityText(line['quantity']), '${line["unit"]}',
+                    '${line["price_unit"]}', '${line["total"]} ${row["currency"]}'],
+              ],
+            ),
           if (open && customer && !busy && pending == null)
-            Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
-              onPressed: () => widget.draft('أرجو تعديل كمية ${line["name"]} في العرض ${row["number"]} من ${line["quantity"]} ${line["unit"]} إلى '),
-              child: const Text('طلب تعديل الكمية برسالة'))),
+            for (final line in lines)
+              Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
+                onPressed: () => widget.draft('أرجو تعديل كمية ${line["name"]} في العرض ${row["number"]} من ${quantityText(line["quantity"])} ${line["unit"]} إلى '),
+                child: Text(lines.length == 1 ? 'طلب تعديل الكمية برسالة' :
+                  'طلب تعديل كمية ${line["name"]} برسالة'))),
         ],
         const Divider(),
         Text('الدفع ${payment ?? "غير محدد"} · ${delivery ? "توصيل" : "استلام من المتجر"}'),
@@ -149,6 +176,7 @@ class _QuotePanelState extends State<QuotePanel> {
           Text([for (final key in ['street', 'street2', 'city', 'region', 'postal_code', 'country'])
             if (address[key] is String && address[key] != '') address[key]].join('، ')),
         if (row['payment_request_only'] == true) const Text('استفسار فقط. لم يتم تحصيل أي مبلغ.'),
+        if (!visibleLines) const Text('تفاصيل العرض غير صالحة. اطلب من التاجر مراجعتها قبل القبول.'),
         if (open && !current && ['offered', 'accepted'].contains(row['stage']))
           const Text('العرض غير سارٍ. اطلب من التاجر إعادة نشره.'),
         if (open && !busy && pending == null)
