@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'trade_card.dart';
 import 'quote_panel.dart';
+import 'catalog_admin.dart';
+import 'catalog_admin_panel.dart';
 import 'remote_catalog_panel.dart';
 import 'statement_service.dart';
 import 'statement_panel.dart';
@@ -48,6 +50,12 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
       if (mounted) setState(() {rows = []; next = null; error = e is ChatFailure ? e.message : 'تعذر تحميل الحسابات.';});
     } finally {if (mounted) setState(() => busy = false);}
   }
+  Future<void> openCatalogAdmin() async {
+    final service=widget.service, selectedCompany=company;
+    if(busy||widget.familyMode||selectedCompany==null||service is! CatalogAdminService)return;
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CatalogAdminPanel(
+      service:service as CatalogAdminService,company:selectedCompany)));
+  }
   Future<void> openInbox() async {
     final service=widget.service, selectedCompany=company;
     if(busy||widget.familyMode||selectedCompany==null||
@@ -68,6 +76,9 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.familyMode ? 'محادثات الأسرة' : 'المحادثات التجارية'), actions: [
+      if(!widget.familyMode&&company!=null&&widget.service is CatalogAdminService)
+        IconButton(tooltip:'إدارة أصناف البقالة',icon:const Icon(Icons.inventory_2_outlined),
+          onPressed:busy?null:openCatalogAdmin),
       if(!widget.familyMode&&company!=null&&widget.service is QuoteService&&widget.service is MerchantOrderInboxService)
         IconButton(tooltip:'طلبات البقالة',icon:const Icon(Icons.shopping_bag_outlined),
           onPressed:busy?null:openInbox),
