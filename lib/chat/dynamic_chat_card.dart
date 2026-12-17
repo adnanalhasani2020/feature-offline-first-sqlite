@@ -17,6 +17,12 @@ class DynamicChatCard extends StatelessWidget {
     bool cells(Object? value, int size) => value is List &&
         value.length == size && value.every(text);
     switch (root['type']) {
+      case 'when':
+        return field(root['field']) && text(root['equals']) &&
+            valid(root['child'], depth + 1, budget);
+      case 'product_metric':
+        return field(root['left']) && field(root['right']) && text(root['label']);
+
       case 'bound_text':
         return field(root['field']) && text(root['label']);
       case 'bar_chart':
@@ -52,6 +58,9 @@ class DynamicChatCard extends StatelessWidget {
         return text(root['label']) && value is num && value.isFinite &&
             value >= 0 && value <= 1;
       case 'button':
+        final required = root['requires'];
+        if (required != null && !(required is List && required.length <= 20 &&
+            required.every(field))) return false;
         return text(root['label']) && root['action'] is String &&
             RegExp(r'^[a-z_]{1,40}$').hasMatch(root['action'] as String);
       default:
@@ -61,6 +70,15 @@ class DynamicChatCard extends StatelessWidget {
 
   Widget render(BuildContext context, Map node) {
     switch (node['type']) {
+      case 'when':
+        return values[node['field']] == node['equals']
+            ? render(context, node['child'] as Map) : const SizedBox.shrink();
+      case 'product_metric':
+        final left = double.tryParse(values[node['left']] ?? '');
+        final right = double.tryParse(values[node['right']] ?? '');
+        final result = left == null || right == null ? null : left * right;
+        return Text('${node['label']}: ${result != null && result.isFinite ? result.toStringAsFixed(2) : "—"}');
+
       case 'bound_text':
         return Text('${node['label']}: ${values[node['field']] ?? ''}');
       case 'bar_chart':
@@ -128,7 +146,9 @@ class DynamicChatCard extends StatelessWidget {
           LinearProgressIndicator(value: (node['value'] as num).toDouble()),
         ]);
       case 'button':
-        return OutlinedButton(onPressed: actions[node['action']],
+        final required = (node['requires'] as List?) ?? const [];
+        final ready = required.every((field) => (values[field] ?? '').trim().isNotEmpty);
+        return OutlinedButton(onPressed: ready ? actions[node['action']] : null,
           child: Text(node['label'] as String));
       default:
         return const SizedBox.shrink();
