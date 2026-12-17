@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:matjari_a2ui/business_catalog.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 import 'package:matjari_merchant/chat/quote_panel.dart';
 
@@ -89,7 +90,7 @@ void main() {
     service.quantity = 2.75;
     await tester.tap(find.byTooltip('تحديث العروض'));
     await tester.pumpAndSettle();
-    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.byType(MatjariBusinessTable), findsOneWidget);
     expect(find.text('2.75'), findsOneWidget);
     expect(find.text('300'), findsOneWidget);
     expect(find.text('600 YER'), findsWidgets);
