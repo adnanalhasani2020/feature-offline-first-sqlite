@@ -5,6 +5,8 @@ version: 0.1.0+1
 environment:
   sdk: '>=3.4.0 <4.0.0'
 dependencies:
+  matjari_a2ui:
+    path: packages/matjari_a2ui
   html: ^0.15.6
   file_picker: ^8.3.7
   record: 5.2.1
