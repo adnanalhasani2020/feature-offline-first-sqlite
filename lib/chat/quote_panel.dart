@@ -66,7 +66,7 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if(!widget.merchantInbox&&editing==null)return;
+    if(!widget.merchantInbox&&editing==null&&foreground)return;
     foreground=state==AppLifecycleState.resumed;
     if(!foreground&&mounted){
       generation++;
