@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:math';
 import 'odoo_bus.dart';
+import 'statement_service.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -485,7 +486,23 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService {
+  @override
+  Future<StatementPage> statement(int account, String start, String end,
+      {StatementCursor? after}) async {
+    if (account <= 0 || !validStatementPeriod(start, end) ||
+        (after != null && (after.id <= 0 || parseStatementDate(after.date) == null ||
+          after.date.compareTo(start) < 0 || after.date.compareTo(end) > 0))) {
+      throw const ChatFailure('تحقق من الحساب والفترة.');
+    }
+    final result = await _rpc('/merchant/v1/accounts/statement', {
+      'account_id': account, 'start_date': start, 'end_date': end,
+      if (after != null) 'after_date': after.date,
+      if (after != null) 'after_id': after.id,
+    });
+    return parseStatement(result, start, end, after: after);
+  }
+
   @override
   Future<RemoteOrderOptions> remoteOrderOptions(int account) async {
     if (account <= 0) throw const ChatFailure('حساب غير صالح.');
