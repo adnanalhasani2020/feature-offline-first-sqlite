@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'catalog_admin.dart';
 import 'catalog_create_panel.dart';
+import 'catalog_image_panel.dart';
 import 'remote_catalog_panel.dart';
 
 class CatalogAdminPanel extends StatefulWidget {
@@ -89,6 +90,17 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
     await load();
     if(mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
   }
+  Future<void> openImage(CatalogAdminProduct product) async{
+    final service=widget.service;
+    if(busy||reviewing||!foreground||service is! CatalogImageService)return;
+    final result=await Navigator.of(context).push<CatalogAdminProduct>(MaterialPageRoute(
+      builder:(_)=>CatalogImagePanel(service:service as CatalogImageService,
+        company:widget.company,product:product)));
+    if(!mounted||!foreground)return;
+    await load();
+    if(result!=null&&mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content:Text('تم تأكيد حفظ صورة الصنف في أودو.')));
+  }
   Future<void> create() async{
     final service=widget.service;
     if(busy||reviewing||!foreground||service is! CatalogCreateService)return;
@@ -138,6 +150,9 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
             if(item.barcode.isNotEmpty)Text('الباركود: ${item.barcode}'),
             Text(item.owned?(item.published?'منشور للعملاء':'غير منشور'):'صنف مشترك — عرض فقط'),
             Wrap(spacing:8,children:[
+              if(widget.service is CatalogImageService&&(item.hasImage||item.canEditImage))
+                OutlinedButton.icon(onPressed:busy||reviewing?null:()=>openImage(item),
+                  icon:const Icon(Icons.image_outlined),label:Text(item.hasImage?'الصورة':'إضافة صورة')),
               if(item.canEditPrice)FilledButton.tonalIcon(onPressed:busy||reviewing?null:()=>edit(item,publication:false),
                 icon:const Icon(Icons.edit_outlined),label:const Text('تعديل السعر')),
               if(item.canPublish)OutlinedButton(onPressed:busy||reviewing?null:()=>edit(item,publication:true),
