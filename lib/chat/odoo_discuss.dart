@@ -8,6 +8,7 @@ import 'statement_service.dart';
 import 'financial_documents.dart';
 import 'voucher_service.dart';
 import 'voucher_proofs.dart';
+import 'voucher_approval.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -489,7 +490,25 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService {
+  @override
+  Future<VoucherApprovalOptions> voucherApprovalOptions(int account, int company, VoucherRow row) async {
+    checkApprovalScope(account, company, row);
+    final raw = await _rpc('/vouchers/v1/approval/options', {
+      'voucher_id':row.id, 'company_id':company,
+    });
+    return parseVoucherApprovalOptions(raw, row);
+  }
+
+  @override
+  Future<VoucherRow> approveVoucher(int account, int company, VoucherRow row,
+      VoucherApprovalOptions options, VoucherApprovalChoice choice, {required bool confirmed}) async {
+    final payload = voucherApprovalPayload(account, company, row, options, choice, confirmed:confirmed);
+    final result = parseVoucher(await _rpc('/vouchers/v1/approval/confirm', payload), account, company);
+    if (!validVoucherApproval(row, result)) throw const ChatFailure('لم يتأكد الاعتماد. حدّث السند ولا تنشئ دفعة أخرى.');
+    return result;
+  }
+
   @override
   Future<VoucherRow> cancelVoucher(int account, int? company, VoucherRow row,
       String action, String reason) async {
