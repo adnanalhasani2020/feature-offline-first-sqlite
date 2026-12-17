@@ -16,7 +16,7 @@ class _StockExpiryPanelState extends State<StockExpiryPanel> with WidgetsBinding
   StockExpiryPage? page;
   bool busy=false,foreground=true;
   String? notice;
-  static const labels={'attention':'تحتاج مراجعة','expired':'منتهية','soon':'قريبة الانتهاء أو التنبيه','missing':'دون تاريخ','all':'الكل'};
+  static const labels={'attention':'تحتاج مراجعة','expired':'منتهية','soon':'قريبة الانتهاء أو التنبيه','missing':'دون تاريخ','removal':'حان السحب','all':'الكل'};
   @override
   void initState(){super.initState();WidgetsBinding.instance.addObserver(this);load();}
   @override
