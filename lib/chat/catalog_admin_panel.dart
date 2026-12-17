@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'catalog_admin.dart';
+import 'catalog_create_panel.dart';
 import 'remote_catalog_panel.dart';
 
 class CatalogAdminPanel extends StatefulWidget {
@@ -88,6 +89,18 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
     await load();
     if(mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
   }
+  Future<void> create() async{
+    final service=widget.service;
+    if(busy||reviewing||!foreground||service is! CatalogCreateService)return;
+    final result=await Navigator.of(context).push<CatalogAdminProduct>(MaterialPageRoute(
+      builder:(_)=>CatalogCreatePanel(service:service as CatalogCreateService,company:widget.company)));
+    if(!mounted||!foreground||result==null)return;
+    query.text=result.code;
+    setState(()=>status='all');
+    await load();
+    if(mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content:Text('تم التحقق من الصنف في أودو. يمكنك نشره بعد مراجعته.')));
+  }
   @override
   void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);query.dispose();super.dispose();}
   @override
@@ -95,6 +108,8 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
     appBar:AppBar(title:const Text('أصناف البقالة'),actions:[
       IconButton(tooltip:'تحديث الأصناف',onPressed:busy||reviewing?null:()=>load(),icon:const Icon(Icons.refresh)),
     ]),
+    floatingActionButton:widget.service is CatalogCreateService?FloatingActionButton.extended(
+      onPressed:busy||reviewing||!foreground?null:create,icon:const Icon(Icons.add),label:const Text('إضافة صنف')):null,
     body:SafeArea(child:Column(children:[
       Padding(padding:const EdgeInsets.all(12),child:TextField(controller:query,maxLength:100,enabled:!busy&&!reviewing,
         onSubmitted:(_)=>load(),decoration:InputDecoration(labelText:'اسم الصنف أو رمزه',
@@ -119,6 +134,8 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
             ]),
             const SizedBox(height:8),
             Text('${formatOdooQuantity(item.price)} ${item.currency} / ${item.unit}',style:Theme.of(context).textTheme.titleLarge),
+            if(item.code.isNotEmpty)Text('الرمز: ${item.code}'),
+            if(item.barcode.isNotEmpty)Text('الباركود: ${item.barcode}'),
             Text(item.owned?(item.published?'منشور للعملاء':'غير منشور'):'صنف مشترك — عرض فقط'),
             Wrap(spacing:8,children:[
               if(item.canEditPrice)FilledButton.tonalIcon(onPressed:busy||reviewing?null:()=>edit(item,publication:false),
