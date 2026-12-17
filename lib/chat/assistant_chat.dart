@@ -31,6 +31,12 @@ enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments,
 
 enum AssistantToolGroup { inventory, commerce, finance }
 
+const assistantGroupLabels = {
+  AssistantToolGroup.inventory: 'الأصناف والمخزون',
+  AssistantToolGroup.commerce: 'البيع والتسوق',
+  AssistantToolGroup.finance: 'المالية والتقارير',
+};
+
 class AssistantToolSpec {
   final MerchantAssistantTool tool;
   final String label, title;
@@ -126,6 +132,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   final composer = TextEditingController();
   List<AssistantTurn> turns = [];
   bool busy = false, active = true, shoppingOpen = false;
+  AssistantToolGroup? toolGroup;
   int generation = 0;
   String? error;
   @override
@@ -200,15 +207,33 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     ]),
     body: Offstage(offstage: !active, child: SafeArea(child: Column(children: [
       const Padding(padding: EdgeInsets.all(12), child: Text('مساعد محلي: الاستعلامات للقراءة، وإدارة المتجر من الأدوات المصرح بها بعد التأكيد. لا تُرسل البيانات إلى نموذج خارجي.')),
-      Align(alignment: AlignmentDirectional.centerStart, child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-          for (final spec in assistantTools)
-            if (merchantToolSupported(widget.service, spec.tool))
-              Padding(padding: const EdgeInsetsDirectional.only(end: 6),
-                child: ActionChip(label: Text(spec.label), avatar: Icon(spec.icon, size: 18),
-                  onPressed: busy || shoppingOpen || !active ? null : () => submit(spec.label))),
-        ])))),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
+        PopupMenuButton<String>(
+          tooltip: 'تصنيف أدوات المحادثة',
+          enabled: active && !busy && !shoppingOpen,
+          initialValue: toolGroup?.name ?? 'all',
+          icon: Icon(Icons.tune, color: toolGroup == null ? null : Theme.of(context).colorScheme.primary),
+          onSelected: (value) => setState(() => toolGroup = value == 'all'
+            ? null : AssistantToolGroup.values.byName(value)),
+          itemBuilder: (_) => [
+            const PopupMenuItem(value: 'all', child: Text('كل الأدوات')),
+            for (final entry in assistantGroupLabels.entries)
+              if (assistantTools.any((spec) => spec.group == entry.key && merchantToolSupported(widget.service, spec.tool)))
+                PopupMenuItem(value: entry.key.name, child: Text(entry.value)),
+          ],
+        ),
+        Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal,
+          child: Row(children: [
+            for (final spec in assistantTools)
+              if ((toolGroup == null || spec.group == toolGroup) && merchantToolSupported(widget.service, spec.tool))
+                Padding(padding: const EdgeInsetsDirectional.only(end: 6),
+                  child: ActionChip(label: Text(spec.label), avatar: Icon(spec.icon, size: 18),
+                    onPressed: busy || shoppingOpen || !active ? null : () => submit(spec.label))),
+          ]))),
+      ])),
+      if (toolGroup != null) Align(alignment: AlignmentDirectional.centerStart, child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 24, bottom: 4),
+        child: Text(assistantGroupLabels[toolGroup]!, style: Theme.of(context).textTheme.labelSmall))),
       Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12),
         itemCount: turns.length + 1, itemBuilder: (context, index) {
           if (index == turns.length) return const Card(child: Padding(padding: EdgeInsets.all(12),

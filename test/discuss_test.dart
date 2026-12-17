@@ -228,6 +228,22 @@ class FakeVoucherReportAssistant extends FakeAssistant implements VoucherReporti
 }
 
 void main() {
+  testWidgets('tool groups filter shortcuts without changing command routing', (tester) async {
+    final service = FakeShoppingAssistant();
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    await tester.tap(find.byTooltip('تصنيف أدوات المحادثة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('البيع والتسوق'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ActionChip, 'التسوق'), findsOneWidget);
+    expect(find.widgetWithText(ActionChip, 'إدارة المخزون'), findsNothing);
+    expect(merchantAssistantTool('إدارة المخزون'), MerchantAssistantTool.stock);
+    await tester.tap(find.byTooltip('تصنيف أدوات المحادثة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('كل الأدوات'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ActionChip, 'إدارة المخزون'), findsOneWidget);
+  });
   test('assistant registry covers every tool and aliases are unambiguous', () {
     expect(assistantTools.map((s) => s.tool).toSet(), MerchantAssistantTool.values.toSet());
     expect(assistantTools.length, MerchantAssistantTool.values.length);
