@@ -16,6 +16,8 @@ import 'voucher_reversal.dart';
 import 'voucher_reversal_panel.dart';
 import 'voucher_reporting.dart';
 import 'voucher_report_panel.dart';
+import 'voucher_recovery.dart';
+import 'voucher_recovery_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -31,7 +33,7 @@ class VoucherPanel extends StatefulWidget {
 
 class _VoucherPanelState extends State<VoucherPanel> {
   VoucherPage? page;
-  bool busy = false, creating = false, reportOpen = false, filtersOpen = false;
+  bool busy = false, creating = false, reportOpen = false, filtersOpen = false, recoveryOpen = false;
   VoucherFilter filter = const VoucherFilter();
   String? filterState, filterKind, filterDirection, filterCancellation;
   String filterQuery = '';
@@ -114,7 +116,13 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => reportOpen
+  Widget build(BuildContext context) => recoveryOpen
+    ? VoucherRecoveryPanel(service:widget.service as VoucherRecoveryService,
+        account:widget.account,company:widget.company,
+        close:(){setState(()=>recoveryOpen=false);load();},
+        recovered:(row){setState(()=>recoveryOpen=false);
+          load(message:'أكد أودو تسجيل السند #${row.id}.');})
+    : reportOpen
     ? VoucherReportPanel(service: widget.service as VoucherReportingService,
         account:widget.account,company:widget.company,
         close:(){setState(()=>reportOpen=false);load();})
@@ -179,6 +187,9 @@ class _VoucherPanelState extends State<VoucherPanel> {
     Row(children: [
       Expanded(child: TextButton(onPressed: busy ? null : widget.close,
         child: const Text('العودة للمحادثة'))),
+      if (widget.service is VoucherRecoveryService)
+        IconButton(tooltip:'استعادة طلب غير مؤكد',icon:const Icon(Icons.restore),
+          onPressed:busy||pendingRow!=null?null:()=>setState(()=>recoveryOpen=true)),
       if (widget.service is VoucherReportingService) ...[
         IconButton(tooltip:'تقارير السندات',icon:const Icon(Icons.bar_chart),
           onPressed:busy||pendingRow!=null?null:()=>setState(()=>reportOpen=true)),
