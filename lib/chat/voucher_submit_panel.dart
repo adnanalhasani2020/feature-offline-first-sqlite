@@ -98,6 +98,7 @@ class _VoucherSubmitPanelState extends State<VoucherSubmitPanel> {
       widget.submitted(result);
     } catch (_) {
       if (mounted && token == generation) setState(() => error =
+        widget.counter != null ? 'لم يتأكد المقترح. ارجع وحدّث السند قبل إعادة المحاولة.' :
         'لم يتأكد التسجيل. أعد إرسال الطلب نفسه أو راجع قائمة السندات قبل إنشاء طلب آخر.');
     } finally {
       if (mounted && token == generation) setState(() => busy = false);
