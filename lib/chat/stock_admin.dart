@@ -530,7 +530,7 @@ class StockExpiryPage {
   final int? next;
   const StockExpiryPage(this.supported,this.asOf,this.until,this.rows,this.next);
 }
-const expiryStatuses=['attention','expired','soon','missing','all'];
+const expiryStatuses=['attention','expired','soon','missing','removal','all'];
 const expiryDays=[7,15,30,60,90];
 Map<String,dynamic> stockExpiryPayload(int company,int warehouse,String status,int days,String query,{int after=0}){
   if(!expiryStatuses.contains(status)||!expiryDays.contains(days)||query.length>100||
@@ -557,7 +557,8 @@ StockExpiryPage parseStockExpiry(Object? raw,int company,int warehouse,String st
     final state=expires==null?'missing':expires.compareTo(now)<=0?'expired':
       expires.compareTo(until)<=0||(alert!=null&&alert.compareTo(now)<=0)?'soon':'valid';
     if(r['state']!=state||r['removal_due']!=(removal!=null&&removal.compareTo(now)<=0)||
-      (status=='attention'&&state=='valid')||(!['all','attention'].contains(status)&&state!=status))_invalid();
+      (status=='attention'&&state=='valid'&&r['removal_due']!=true)||
+      (status=='removal'&&r['removal_due']!=true)||(!['all','attention','removal'].contains(status)&&state!=status))_invalid();
     last=r['id'] as int;
     rows.add(StockExpiryRow(last,r['product'] as String,r['lot'] as String,r['location'] as String,
       r['unit'] as String,state,r['quantity'] as num,r['reserved'] as num,expires,
