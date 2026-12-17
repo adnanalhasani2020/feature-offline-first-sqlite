@@ -16,6 +16,7 @@ class VoucherRow {
   final int id, account, company, revision;
   final String kind, currency, date, method, state, paymentStatus, origin, proposer, reference, note;
   final String? nativePayment, cancellationSide;
+  final int? paymentId, reversalMoveId, replacesId, replacementId;
   final String cancellationState, cancellationReason;
   final num amount;
   const VoucherRow({required this.id, required this.account, required this.company,
@@ -24,7 +25,8 @@ class VoucherRow {
     required this.paymentStatus, required this.origin, required this.proposer,
     required this.reference, required this.note, required this.nativePayment,
     required this.amount, this.cancellationState = 'unknown',
-    this.cancellationSide, this.cancellationReason = ''});
+    this.cancellationSide, this.cancellationReason = '', this.paymentId,
+    this.reversalMoveId, this.replacesId, this.replacementId});
 
   List<String> actions(int? companyId) {
     if (state != 'pending' || paymentStatus != 'unlinked') return const [];
@@ -62,7 +64,13 @@ VoucherRow parseVoucher(Object? raw, int account, int? company) {
       (cancelSide != null && !['merchant','customer'].contains(cancelSide)) ||
       (['pending','agreed'].contains(cancelState) && cancelSide == null) ||
       !_text(cancelReason,1000)) _invalid();
+  for (final field in ['payment_id','reversal_move_id','replaces_id','replacement_id']) {
+    if (raw[field] != null && !_id(raw[field])) _invalid();
+  }
+  if (raw['replaces_id'] == raw['id'] || raw['replacement_id'] == raw['id']) _invalid();
   return VoucherRow(id: raw['id'] as int, account: account,
+    paymentId: raw['payment_id'] as int?, reversalMoveId: raw['reversal_move_id'] as int?,
+    replacesId: raw['replaces_id'] as int?, replacementId: raw['replacement_id'] as int?,
     cancellationState: cancelState as String, cancellationSide: cancelSide as String?,
     cancellationReason: cancelReason as String,
     company: raw['company_id'] as int, revision: raw['revision'] as int,
@@ -286,4 +294,42 @@ bool validCancellationResult(VoucherRow original, VoucherRow result, String acti
           result.cancellationState == 'resolved' && result.paymentStatus == 'unlinked');
     default: return false;
   }
+}
+
+abstract class VoucherReplacementService {
+  Future<VoucherRow> replaceVoucher(int account,int? company,VoucherRow original,
+      String key,VoucherDraft draft);
+}
+
+bool canReplaceVoucher(VoucherRow row,int? company) =>
+    (company == null || company == row.company) &&
+    row.state == 'cancelled' && row.cancellationState == 'resolved' &&
+    row.replacementId == null &&
+    ['unlinked','cancelled','reversed'].contains(row.paymentStatus);
+
+Map<String,dynamic> voucherReplacementPayload(int account,int? company,
+    VoucherRow row,String key,VoucherDraft draft) {
+  if (row.account != account || !canReplaceVoucher(row,company) ||
+      draft.kind != row.kind) _invalid();
+  final payload = voucherSubmitPayload(account,company,key,draft);
+  payload.remove('account_id');
+  payload.remove('kind');
+  return {'voucher_id':row.id,'revision':row.revision,...payload};
+}
+
+VoucherRow parseReplacementResult(Object? raw,int account,int? company,
+    VoucherRow original,VoucherDraft draft) {
+  final row = parseVoucher(raw,account,company);
+  if (row.id == original.id || row.company != original.company ||
+      row.replacesId != original.id || row.kind != original.kind ||
+      row.origin != (company == null ? 'customer' : 'merchant') ||
+      row.revision < 2) _invalid();
+  // A retry may return a replacement which has already progressed.
+  // Verify lineage; do not claim that its present proposal is unchanged.
+  if (row.revision == 2 && (row.state != 'pending' ||
+      row.paymentStatus != 'unlinked' || row.currency != draft.currency.code ||
+      row.amount != num.tryParse(draft.amount) || row.date != draft.date ||
+      row.method != draft.method || row.reference != draft.reference.trim() ||
+      row.note != draft.note.trim())) _invalid();
+  return row;
 }
