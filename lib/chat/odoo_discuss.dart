@@ -601,7 +601,12 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService, StockScrapService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService, StockScrapService, StockExpiryService {
+  @override
+  Future<StockExpiryPage> stockExpiry(int company,int warehouse,String status,int days,String query,{int after=0})async=>
+    parseStockExpiry(await _rpc('/merchant/v1/stock/expiry',
+      stockExpiryPayload(company,warehouse,status,days,query,after:after)),company,warehouse,status,days,after);
+
   @override
   Future<StockScrapOptions> stockScrapOptions(int company,int warehouse,StockBalance product)async=>
     parseStockScrap(await _rpc('/merchant/v1/stock/scrap/options',
