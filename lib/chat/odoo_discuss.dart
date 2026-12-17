@@ -489,7 +489,18 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService {
+  @override
+  Future<VoucherRow> cancelVoucher(int account, int? company, VoucherRow row,
+      String action, String reason) async {
+    final payload = voucherCancellationPayload(account, company, row, action, reason);
+    final updated = parseVoucher(await _rpc(voucherCancellationPath(action), payload), account, company);
+    if (!validCancellationResult(row, updated, action)) {
+      throw const ChatFailure('لم يتأكد إجراء الإلغاء. حدّث السند.');
+    }
+    return updated;
+  }
+
   @override
   Future<List<VoucherProof>> voucherProofs(int account, int? company, VoucherRow row) async {
     checkProofScope(account, company, row);
