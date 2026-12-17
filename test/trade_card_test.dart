@@ -72,13 +72,18 @@ void main() {
     await tester.tap(find.byTooltip('استفسار عن صنف'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'سكر');
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('إضافة صنف آخر'));
     await tester.tap(find.text('إضافة صنف آخر'));
     await tester.pumpAndSettle();
+    expect(find.text('الأصناف المضافة (1)'), findsOneWidget);
+    await tester.ensureVisible(find.byType(TextField));
     await tester.enterText(find.byType(TextField), 'رز');
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('إضافة صنف آخر'));
     await tester.tap(find.text('إضافة صنف آخر'));
     await tester.pumpAndSettle();
+    expect(find.text('الأصناف المضافة (2)'), findsOneWidget);
     await tester.ensureVisible(find.byTooltip('حذف الصنف 1'));
     await tester.tap(find.byTooltip('حذف الصنف 1'));
     await tester.pumpAndSettle();
