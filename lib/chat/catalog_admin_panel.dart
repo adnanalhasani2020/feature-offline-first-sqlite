@@ -4,6 +4,8 @@ import 'catalog_create_panel.dart';
 import 'catalog_image_panel.dart';
 import 'catalog_sale_units_panel.dart';
 import 'catalog_camera.dart';
+import 'stock_admin.dart';
+import 'stock_admin_panel.dart';
 import 'remote_catalog_panel.dart';
 
 class CatalogAdminPanel extends StatefulWidget {
@@ -92,6 +94,12 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
     await load();
     if(mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
   }
+  Future<void> openStock() async{
+    final service=widget.service;
+    if(busy||reviewing||!foreground||service is! StockAdminService)return;
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>
+      StockAdminPanel(service:service as StockAdminService,company:widget.company)));
+  }
   Future<void> scanSearch() async{
     if(busy||reviewing||!foreground)return;
     final value=await scanCatalogBarcode(context);
@@ -135,6 +143,9 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
   @override
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('أصناف البقالة'),actions:[
+      if(widget.service is StockAdminService)
+        IconButton(tooltip:'مخزون البقالة',onPressed:busy||reviewing?null:openStock,
+          icon:const Icon(Icons.warehouse_outlined)),
       IconButton(tooltip:'بحث بالباركود',onPressed:busy||reviewing?null:scanSearch,icon:const Icon(Icons.qr_code_scanner)),
       IconButton(tooltip:'تحديث الأصناف',onPressed:busy||reviewing?null:()=>load(),icon:const Icon(Icons.refresh)),
     ]),
