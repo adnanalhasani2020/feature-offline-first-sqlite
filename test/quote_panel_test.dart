@@ -51,7 +51,9 @@ void main() {
     await tester.pump(const Duration(seconds: 20));
     await tester.pumpAndSettle();
     expect(service.reads, 2);
-    expect(find.text('SO9 · وافق العميل'), findsOneWidget);
+    expect(find.text('SO9'), findsOneWidget);
+    expect(find.text('وافق العميل'), findsOneWidget);
+    expect(find.text('600 YER'), findsOneWidget);
     expect(find.text('توجد تحديثات جديدة على الطلبات.'), findsOneWidget);
     expect(find.text('قبول العرض'), findsNothing);
     expect(service.calls, isEmpty);
@@ -61,6 +63,9 @@ void main() {
   testWidgets('accept only after confirmation and reload exact quote', (tester) async {
     await open(tester);
     expect(find.text('رفض الطلب'), findsNothing);
+    expect(find.text('SO9'), findsOneWidget);
+    expect(find.text('600 YER'), findsOneWidget);
+    await tester.ensureVisible(find.text('قبول العرض'));
     await tester.tap(find.text('قبول العرض'));
     await tester.pumpAndSettle();
     expect(service.calls, isEmpty);
