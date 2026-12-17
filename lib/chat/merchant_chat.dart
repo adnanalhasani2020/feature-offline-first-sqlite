@@ -48,9 +48,29 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
       if (mounted) setState(() {rows = []; next = null; error = e is ChatFailure ? e.message : 'تعذر تحميل الحسابات.';});
     } finally {if (mounted) setState(() => busy = false);}
   }
+  Future<void> openInbox() async {
+    final service=widget.service, selectedCompany=company;
+    if(busy||widget.familyMode||selectedCompany==null||
+      service is! QuoteService||service is! MerchantOrderInboxService)return;
+    await Navigator.of(context).push(MaterialPageRoute(builder:(context)=>Scaffold(
+      appBar:AppBar(title:const Text('طلبات البقالة')),
+      body:SafeArea(child:QuotePanel(
+        service:service as QuoteService,account:0,company:selectedCompany,merchantInbox:true,
+        refreshInterval:const Duration(seconds:20),draft:(_){},
+        close:()=>Navigator.of(context).pop(),
+        openCustomer:(account,name)=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>
+          MerchantAccountThread(service:widget.service,account:MerchantChatAccount(account,selectedCompany,name),
+            company:selectedCompany))),
+      )),
+    )));
+    if(mounted)load();
+  }
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.familyMode ? 'محادثات الأسرة' : 'المحادثات التجارية'), actions: [
+      if(!widget.familyMode&&company!=null&&widget.service is QuoteService&&widget.service is MerchantOrderInboxService)
+        IconButton(tooltip:'طلبات البقالة',icon:const Icon(Icons.shopping_bag_outlined),
+          onPressed:busy?null:openInbox),
       IconButton(onPressed: busy ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
     ]),
     body: SafeArea(child: Column(children: [
@@ -61,6 +81,10 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
         setState(() {merchant = value.single; rows = []; next = null;});
         load();
       }),
+      if(!widget.familyMode&&merchant&&company!=null&&widget.service is QuoteService&&widget.service is MerchantOrderInboxService)
+        Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:FilledButton.icon(
+          onPressed:busy?null:openInbox,icon:const Icon(Icons.shopping_bag_outlined),
+          label:const Text('إدارة طلبات العملاء'))),
       Padding(padding: const EdgeInsets.all(12), child: Text(widget.familyMode ? 'المحادثة الخاصة بين رب الأسرة والعضو المعتمد.' : 'المحادثات متاحة للحسابات التجارية النشطة والمعتمدة فقط.')),
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
