@@ -32,7 +32,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   bool busy = false, creating = false;
   int generation = 0;
   String? notice, pendingAction;
-  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow, allocationRow, crossRow, reversalRow;
+  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow, allocationRow, crossRow, reversalRow, replacementRow;
   String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
@@ -151,15 +151,16 @@ class _VoucherPanelState extends State<VoucherPanel> {
     ? VoucherHistoryPanel(service: widget.service as VoucherNegotiationService,
         account: widget.account, company: widget.company, voucher: historyRow!.id,
         close: () {setState(() => historyRow = null); load();})
-    : creating || counterRow != null
+    : creating || counterRow != null || replacementRow != null
     ? VoucherSubmitPanel(
         service: widget.service as VoucherSubmissionService,
-        account: widget.account, company: widget.company, counter: counterRow,
-        close: () {setState(() {creating = false; counterRow = null;}); load();},
+        account: widget.account, company: widget.company, counter: counterRow, replacement: replacementRow,
+        close: () {setState(() {creating = false; counterRow = null; replacementRow = null;}); load();},
         submitted: (row) {
           final counter = counterRow != null;
-          setState(() {creating = false; counterRow = null;});
-          load(message: counter ? 'تم تسجيل مقترح التعديل. راجع النسخة الجديدة.' : 'تم تسجيل طلب السند #${row.id}. راجع حالته في القائمة.');
+          final replacement = replacementRow != null;
+          setState(() {creating = false; counterRow = null; replacementRow = null;});
+          load(message: replacement ? 'تم تسجيل طلب سند بديل #${row.id}. يحتاج مراجعة واعتماداً مستقلين.' : counter ? 'تم تسجيل مقترح التعديل. راجع النسخة الجديدة.' : 'تم تسجيل طلب السند #${row.id}. راجع حالته في القائمة.');
         },
       )
     : Column(children: [
@@ -186,6 +187,9 @@ class _VoucherPanelState extends State<VoucherPanel> {
               '${row.amount} ${row.currency}', row.date, methods[row.method]!,
               states[row.state]!, payments[row.paymentStatus]!,
               'النسخة: ${row.revision}',
+              if (row.replacesId != null) 'بديل عن السند #${row.replacesId}',
+              if (row.replacementId != null) 'السند البديل #${row.replacementId}',
+              if (row.reversalMoveId != null) 'معرف القيد العكسي: ${row.reversalMoveId}',
               if (cancellationLabels.containsKey(row.cancellationState) && row.cancellationState != 'none')
                 cancellationLabels[row.cancellationState]!,
               if (row.cancellationReason.isNotEmpty) 'سبب طلب الإلغاء: ${row.cancellationReason}',
@@ -194,6 +198,10 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
             ]),
             Wrap(spacing: 8, children: [
+              if (widget.service is VoucherReplacementService && widget.service is VoucherSubmissionService &&
+                  canReplaceVoucher(row, widget.company))
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => replacementRow = row), child: const Text('إنشاء سند بديل')),
               if (widget.service is VoucherReversalService &&
                   voucherReversalActions(row, widget.company).isNotEmpty)
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
