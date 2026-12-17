@@ -381,12 +381,56 @@ abstract class AssistantService {
   Future<AssistantReply> selectAssistantAccount(String merchant, int accountId);
 }
 
+class RemoteCatalogPage {
+  final List<AssistantProduct> products;
+  final int? next;
+  const RemoteCatalogPage(this.products, this.next);
+}
+
+RemoteCatalogPage parseRemoteCatalog(Object? data, int after) {
+  if (data is! Map || data['pricing'] != 'native_quotation' ||
+      data['rows'] is! List || (data['rows'] as List).length > 50) {
+    throw const ChatFailure('استجابة كتالوج غير صالحة.');
+  }
+  final products = <AssistantProduct>[];
+  var last = after;
+  for (final row in data['rows'] as List) {
+    if (row is! Map || row['id'] is! int || (row['id'] as int) <= last ||
+        row['name'] is! String || row['unit'] is! String ||
+        (row['name'] as String).isEmpty || (row['unit'] as String).isEmpty) {
+      throw const ChatFailure('استجابة كتالوج غير صالحة.');
+    }
+    last = row['id'] as int;
+    products.add(AssistantProduct(last, row['name'] as String, row['unit'] as String, null));
+  }
+  final next = data['next_after_id'];
+  if (next != null && (next is! int || next != last || next <= after)) {
+    throw const ChatFailure('تعذر متابعة الكتالوج.');
+  }
+  return RemoteCatalogPage(products, next as int?);
+}
+
+abstract class RemoteCatalogService {
+  Future<RemoteCatalogPage> remoteCatalog(int account, String query, {int after = 0});
+}
+
 abstract class QuoteService {
   Future<Map> quotes(int account, int? company, int? before);
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService {
+  @override
+  Future<RemoteCatalogPage> remoteCatalog(int account, String query, {int after = 0}) async {
+    if (account <= 0 || query.length > 100 || after < 0 || after > 2147483647) {
+      throw const ChatFailure('تحقق من بيانات البحث.');
+    }
+    final result = await _rpc('/merchant/v1/remote/catalog', {
+      'account_id': account, 'query': query.trim(), 'after_id': after,
+    });
+    return parseRemoteCatalog(result, after);
+  }
+
   @override
   Future<Map> quotes(int account, int? company, int? before) async {
     final result = await _rpc('/merchant/v1/remote/list', {
