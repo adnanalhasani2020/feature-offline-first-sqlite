@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'stock_admin.dart';
 import 'stock_count_panel.dart';
 import 'stock_scrap_panel.dart';
+import 'stock_expiry_panel.dart';
 import 'stock_history_panel.dart';
 import 'stock_receipt_panel.dart';
 import 'remote_catalog_panel.dart' show formatOdooQuantity;
@@ -69,6 +70,12 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
       service:service as StockReceiptService,company:widget.company,warehouse:selected)));
     if(mounted&&foreground)await load();
   }
+  Future<void> openExpiry()async{
+    final service=widget.service,selected=warehouse;
+    if(busy||!foreground||selected==null||service is! StockExpiryService)return;
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>StockExpiryPanel(
+      service:service as StockExpiryService,company:widget.company,warehouse:selected)));
+  }
   Future<void> openScrap(StockBalance item)async{
     final service=widget.service,selected=warehouse;
     if(busy||!foreground||selected==null||!item.canCount||service is! StockScrapService)return;
@@ -116,6 +123,9 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
       if(warehouse!=null&&widget.service is StockReceiptService)
         FilledButton.tonalIcon(onPressed:busy?null:openReceipts,icon:const Icon(Icons.local_shipping_outlined),
           label:const Text('استلام بضائع الموردين')),
+      if(warehouse!=null&&widget.service is StockExpiryService)
+        OutlinedButton.icon(onPressed:busy?null:openExpiry,icon:const Icon(Icons.event_busy_outlined),
+          label:const Text('صلاحية المنتجات')),
       if(warehouse!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:TextField(
         controller:query,maxLength:100,enabled:!busy,onSubmitted:(_)=>load(),
         decoration:InputDecoration(labelText:'اسم الصنف أو رمزه أو الباركود',counterText:'',
