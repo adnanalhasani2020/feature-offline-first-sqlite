@@ -11,7 +11,8 @@ class StockBalance {
   final int id;
   final String name,unit,tracking,code;
   final num onHand,reserved,available;
-  const StockBalance(this.id,this.name,this.unit,this.tracking,this.code,this.onHand,this.reserved,this.available);
+  final bool canCount;
+  const StockBalance(this.id,this.name,this.unit,this.tracking,this.code,this.onHand,this.reserved,this.available,{this.canCount=false});
 }
 class StockAdminPage {
   final List<StockBalance> rows;
@@ -51,9 +52,61 @@ StockAdminPage parseStockAdminPage(Object? raw,int company,int warehouse,int aft
     if(r<0||((q-r)-a).abs()>1e-8)_invalid();
     last=item['id'] as int;
     rows.add(StockBalance(last,item['name'] as String,item['unit'] as String,item['tracking'] as String,
-      item['code'] as String,q,r,a));
+      item['code'] as String,q,r,a,canCount:item['can_count']==true&&item['tracking']=='none'));
   }
   final next=raw['next_after_id'];
   if(next!=null&&(!_id(next)||rows.isEmpty||next!=last))_invalid();
   return StockAdminPage(List.unmodifiable(rows),next as int?,raw['as_of'] as String);
+}
+
+abstract class StockCountService {
+  Future<StockCountOptions> stockCountOptions(int company,int warehouse,StockBalance product);
+  Future<void> applyStockCount(int company,int warehouse,StockBalance product,StockCountRow row,num counted,String reason);
+}
+class StockCountRow {
+  final int id;
+  final String location,revision;
+  final num quantity,reserved;
+  final bool canCount;
+  const StockCountRow(this.id,this.location,this.revision,this.quantity,this.reserved,this.canCount);
+}
+class StockCountOptions {
+  final List<StockCountRow> rows;
+  final int precision;
+  const StockCountOptions(this.rows,this.precision);
+}
+bool _digest(Object? value)=>value is String&&RegExp(r'^[a-f0-9]{64}$').hasMatch(value);
+Map<String,dynamic> stockCountScope(int company,int warehouse,StockBalance product){
+  if(!_id(company)||!_id(warehouse)||!_id(product.id)||!product.canCount||product.tracking!='none')_invalid();
+  return {'company_id':company,'warehouse_id':warehouse,'product_id':product.id};
+}
+StockCountOptions parseStockCountOptions(Object? raw,int company,int warehouse,StockBalance product){
+  stockCountScope(company,warehouse,product);
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['product_id']!=product.id||raw['unit']!=product.unit||
+    raw['quantity_precision'] is! int||(raw['quantity_precision'] as int)<0||
+    (raw['quantity_precision'] as int)>15||raw['rows'] is! List||(raw['rows'] as List).length>100)_invalid();
+  final rows=<StockCountRow>[];
+  var last=0;
+  for(final row in raw['rows'] as List){
+    if(row is! Map||!_id(row['id'])||(row['id'] as int)<=last||!_text(row['location'],500)||
+      !_digest(row['revision'])||!_number(row['quantity'])||!_number(row['reserved'])||
+      row['can_count'] is! bool||(row['can_count']==true&&row['reserved']!=0))_invalid();
+    last=row['id'] as int;
+    rows.add(StockCountRow(last,row['location'] as String,row['revision'] as String,row['quantity'] as num,
+      row['reserved'] as num,row['can_count'] as bool));
+  }
+  return StockCountOptions(List.unmodifiable(rows),raw['quantity_precision'] as int);
+}
+Map<String,dynamic> stockCountPayload(int company,int warehouse,StockBalance product,StockCountRow row,num counted,String reason){
+  if(!_id(row.id)||!row.canCount||row.reserved!=0||!_digest(row.revision)||!counted.isFinite||
+    counted<0||counted>100000||counted==row.quantity||reason.trim().isEmpty||reason.trim().length>200)_invalid();
+  return {...stockCountScope(company,warehouse,product),'quant_id':row.id,'revision':row.revision,
+    'counted':counted,'reason':reason.trim(),'confirmed':true};
+}
+void validateStockCountResult(Object? raw,int company,int warehouse,StockBalance product,StockCountRow row,num counted){
+  if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
+    raw['product_id']!=product.id||raw['quant_id']!=row.id||raw['applied']!=true||
+    raw['before']!=row.quantity||raw['counted']!=counted||!_number(raw['actual'])||
+    ((raw['actual'] as num)-counted).abs()>1e-8)_invalid();
 }
