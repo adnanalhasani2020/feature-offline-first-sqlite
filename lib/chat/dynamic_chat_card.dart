@@ -105,14 +105,10 @@ class DynamicChatCard extends StatelessWidget {
               if (value != null) onChanged!(field, value);
             }));
       case 'table':
-        return SingleChildScrollView(scrollDirection: Axis.horizontal,
-          child: DataTable(
-            columns: [for (final header in node['headers'] as List)
-              DataColumn(label: Text(header as String))],
-            rows: [for (final row in node['rows'] as List)
-              DataRow(cells: [for (final cell in row as List)
-                DataCell(Text(cell as String))])],
-          ));
+        return MatjariTableSurface(
+          headers: (node['headers'] as List).cast<String>(),
+          rows: [for (final row in node['rows'] as List) (row as List).cast<String>()],
+        );
       case 'column':
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min, children: [
