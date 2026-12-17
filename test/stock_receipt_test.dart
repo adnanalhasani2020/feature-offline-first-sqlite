@@ -14,6 +14,23 @@ Map<String,dynamic> detail({bool done=false})=> {
   'backorders':done?[receipt(id:9,parent:8)]:[],
 };
 void main(){
+  test('explicit partial receipt requires every line and preserves native shortage',(){
+    final old=parseStockReceipt({...detail(),'validation_supported':true,
+      'revision':'a'*64,'quantity_precision':3},2,5,8);
+    final payload=stockReceiptValidationPayload(2,5,old,{10:6});
+    expect(payload['confirmed'],true);
+    expect(payload['quantities'],[{'move_id':10,'quantity':6}]);
+    expect(()=>stockReceiptValidationPayload(2,5,old,{10:11}),throwsFormatException);
+    expect(()=>stockReceiptValidationPayload(2,5,old,{10:0}),throwsFormatException);
+    expect(()=>stockReceiptValidationPayload(2,5,old,{11:6}),throwsFormatException);
+    expect(()=>stockReceiptValidationPayload(2,5,parseStockReceipt(detail(),2,5,8),{10:6}),throwsFormatException);
+    final result=parseValidatedReceipt(detail(done:true),2,5,old,{10:6});
+    expect(result.receipt.state,'done');
+    expect(result.backorders.single.backorderOf,8);
+    expect(()=>parseValidatedReceipt({...detail(done:true),'backorders':[]},2,5,old,{10:6}),throwsFormatException);
+    expect(()=>parseValidatedReceipt(detail(done:true),2,5,old,{10:5}),throwsFormatException);
+  });
+
   test('native receipt distinguishes prepared and validated quantities',(){
     final open=parseStockReceipt(detail(),2,5,8);
     expect(open.lines.single.prepared,6);
