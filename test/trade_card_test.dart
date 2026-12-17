@@ -82,8 +82,11 @@ void main() {
     await tester.ensureVisible(find.byTooltip('حذف الصنف 1'));
     await tester.tap(find.byTooltip('حذف الصنف 1'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(TextField));
     await tester.enterText(find.byType(TextField), 'زيت');
+    await tester.pumpAndSettle();
     await insert(tester);
+    expect(find.byTooltip('إرسال'), findsOneWidget);
     expect(service.sent, isEmpty);
     await tester.tap(find.byTooltip('إرسال'));
     await tester.pumpAndSettle();
