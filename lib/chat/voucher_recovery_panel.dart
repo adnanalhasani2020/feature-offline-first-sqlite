@@ -35,6 +35,22 @@ class _VoucherRecoveryPanelState extends State<VoucherRecoveryPanel>{
       if(mounted&&token==generation)setState(()=>busy=false);
     }
   }
+  Future<void> check() async{
+    final value=pending,service=widget.service;
+    if(busy||value==null||service is! VoucherStatusService)return;
+    final token=++generation;
+    setState((){busy=true;verified=false;error=null;});
+    try{
+      final row=await (service as VoucherStatusService).checkPendingVoucher(widget.account,widget.company,value);
+      if(!mounted||token!=generation)return;
+      if(row!=null){widget.recovered(row);}
+      else{setState(()=>error='لم يعثر أودو على الطلب الآن. لا تحذف الطلب المحلي؛ يمكنك إعادة إرساله بنفس المفتاح.');}
+    }catch(_){
+      if(mounted&&token==generation)setState(()=>error='تعذر التحقق من التسجيل. يبقى الطلب محفوظاً. تحقق من الاتصال وتحديث إضافة السندات.');
+    }finally{
+      if(mounted&&token==generation)setState(()=>busy=false);
+    }
+  }
   Future<void> retry() async{
     final value=pending;
     if(busy||!verified||value==null)return;
@@ -74,6 +90,8 @@ class _VoucherRecoveryPanelState extends State<VoucherRecoveryPanel>{
             if(draft.note.isNotEmpty)'الملاحظة: ${draft.note}',
           ]),
           const Text('قد يكون أودو قد استلم هذا الطلب بالفعل. ستستخدم المحاولة نفس البيانات ومفتاح منع التكرار؛ لن تنشئ طلباً مختلفاً.'),
+          if(widget.service is VoucherStatusService)
+            OutlinedButton(onPressed:busy?null:check,child:const Text('تحقق من التسجيل في أودو دون إعادة إرسال')),
           CheckboxListTile(value:verified,onChanged:busy?null:(v)=>setState(()=>verified=v==true),
             title:const Text('راجعت الطلب وأوافق على إعادة إرساله بنفس البيانات')),
           FilledButton(onPressed:busy||!verified?null:retry,child:const Text('استعادة الطلب نفسه')),
