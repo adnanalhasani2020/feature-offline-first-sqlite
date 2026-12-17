@@ -419,17 +419,62 @@ abstract class RemoteCatalogService {
   Future<RemoteCatalogPage> remoteCatalog(int account, String query, {int after = 0});
 }
 
-abstract class RemoteOrderService {
-  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities);
+class RemoteOrderOptions {
+  final List<String> fulfillment, paymentMethods;
+  final String? address;
+  const RemoteOrderOptions(this.fulfillment, this.paymentMethods, this.address);
 }
 
-Map<String, dynamic> remoteOrderPayload(int account, String key, Map<int, num> quantities) {
+RemoteOrderOptions parseRemoteOrderOptions(Object? data) {
+  if (data is! Map || data['fulfillment'] is! List ||
+      data['payment_methods'] is! List ||
+      data['cash_checkout_supported'] != false ||
+      data['bank_checkout_supported'] != false) {
+    throw const ChatFailure('تعذر التحقق من خيارات الطلب.');
+  }
+  List<String> checked(Object? raw, List<String> allowed) {
+    final list = raw as List;
+    if (list.any((value) => !allowed.contains(value)) || list.toSet().length != list.length) {
+      throw const ChatFailure('خيارات الطلب غير صالحة.');
+    }
+    return List<String>.unmodifiable(list.cast<String>());
+  }
+  final fulfillment = checked(data['fulfillment'], ['pickup', 'delivery']);
+  final payment = checked(data['payment_methods'], ['credit', 'cash', 'bank']);
+  final address = data['delivery_address'];
+  String? display;
+  if (fulfillment.contains('delivery')) {
+    if (address is! Map || ['street', 'city', 'country'].any((key) =>
+        address[key] is! String || (address[key] as String).trim().isEmpty)) {
+      throw const ChatFailure('عنوان التوصيل غير مكتمل.');
+    }
+    display = [for (final key in ['street', 'street2', 'city', 'region', 'postal_code', 'country'])
+      if (address[key] is String && (address[key] as String).isNotEmpty) address[key] as String].join('، ');
+  }
+  return RemoteOrderOptions(fulfillment, payment, display);
+}
+
+abstract class RemoteOrderService {
+  Future<RemoteOrderOptions> remoteOrderOptions(int account);
+  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities,
+      {String fulfillment = 'pickup', String paymentMethod = 'credit'});
+}
+
+Map<String, dynamic> remoteOrderPayload(int account, String key, Map<int, num> quantities,
+    {String fulfillment = 'pickup', String paymentMethod = 'credit'}) {
+  if (!['pickup', 'delivery'].contains(fulfillment) ||
+      !['credit', 'cash', 'bank'].contains(paymentMethod)) {
+    throw const ChatFailure('خيارات الطلب غير صالحة.');
+  }
   if (account <= 0 || !RegExp(r'^[a-f0-9]{32}$').hasMatch(key) ||
       quantities.isEmpty || quantities.length > 50 ||
       quantities.entries.any((entry) => entry.key <= 0 || !entry.value.isFinite || entry.value <= 0 || entry.value > 100000)) {
     throw const ChatFailure('تحقق من الأصناف والكميات.');
   }
-  return {'account_id': account, 'key': key, 'lines': [
+  return {'account_id': account, 'key': key,
+    if (fulfillment != 'pickup') 'fulfillment': fulfillment,
+    if (paymentMethod != 'credit') 'payment_method': paymentMethod,
+    'lines': [
     for (final entry in quantities.entries)
       {'product_id': entry.key, 'quantity': entry.value},
   ]};
@@ -442,9 +487,16 @@ abstract class QuoteService {
 
 class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService {
   @override
-  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities) async {
+  Future<RemoteOrderOptions> remoteOrderOptions(int account) async {
+    if (account <= 0) throw const ChatFailure('حساب غير صالح.');
+    return parseRemoteOrderOptions(await _rpc('/merchant/v1/remote/options', {'account_id': account}));
+  }
+
+  @override
+  Future<String> submitRemoteOrder(int account, String key, Map<int, num> quantities,
+      {String fulfillment = 'pickup', String paymentMethod = 'credit'}) async {
     final result = await _rpc('/merchant/v1/remote/submit',
-      remoteOrderPayload(account, key, quantities));
+      remoteOrderPayload(account, key, quantities, fulfillment: fulfillment, paymentMethod: paymentMethod));
     if (result is! Map || result['id'] is! int || (result['id'] as int) <= 0 ||
         result['number'] is! String || (result['number'] as String).trim().isEmpty) {
       throw const ChatFailure('لم يتأكد تسجيل الطلب.');
