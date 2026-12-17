@@ -17,6 +17,8 @@ import 'voucher_report_panel.dart';
 import 'receivables_dashboard.dart';
 import 'receivables_dashboard_panel.dart';
 import 'customer_overview_panel.dart';
+import 'profit_summary.dart';
+import 'profit_summary_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class AssistantTurn {
@@ -28,7 +30,7 @@ class AssistantTurn {
   AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value;
 }
 
-enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview }
+enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview, profitSummary }
 
 enum AssistantToolGroup { inventory, commerce, finance }
 
@@ -85,6 +87,9 @@ const assistantTools = <AssistantToolSpec>[
   AssistantToolSpec(MerchantAssistantTool.customerOverview, 'أرصدتي عند التجار', 'أرصدتي لدى التجار',
     Icons.account_balance_wallet_outlined, AssistantToolGroup.finance,
     aliases: ['كل حساباتي', 'كم علي عند كل التجار', 'إجمالي ديوني عند التجار']),
+  AssistantToolSpec(MerchantAssistantTool.profitSummary, 'الأرباح والخسائر', 'ملخص الأرباح والخسائر',
+    Icons.trending_up, AssistantToolGroup.finance,
+    aliases: ['صافي الأرباح', 'تقرير الأرباح', 'عرض الأرباح والخسائر']),
 ];
 
 String normalizeMerchantCommand(String value) => value.trim()
@@ -123,6 +128,7 @@ bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool)
     MerchantAssistantTool.stock => service is StockAdminService,
     MerchantAssistantTool.orders => service is QuoteService && service is MerchantOrderInboxService,
     MerchantAssistantTool.receivables => service is ReceivablesDashboardService,
+    MerchantAssistantTool.profitSummary => service is ProfitSummaryService,
     _ => false,
   });
 }
@@ -406,6 +412,8 @@ class _AssistantMerchantCardState extends State<AssistantMerchantCard> {
               company: company!, embedded: true),
           MerchantAssistantTool.receivables => ReceivablesDashboardPanel(
             service: widget.service as ReceivablesDashboardService, company: company!),
+          MerchantAssistantTool.profitSummary => ProfitSummaryPanel(
+            service: widget.service as ProfitSummaryService, company: company!),
           MerchantAssistantTool.orders => QuotePanel(service: widget.service as QuoteService,
             account: 0, company: company!, merchantInbox: true,
             close: () => setState(() => company = null), draft: (_) {},

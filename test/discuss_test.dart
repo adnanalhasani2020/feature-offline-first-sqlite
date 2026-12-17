@@ -263,7 +263,7 @@ void main() {
       includesLegacy: false, rows: [], next: null));
     expect(points.map((p) => p['value']).toList(), [100, 70]);
     expect(merchantAssistantTool('تقرير السندات؟'), MerchantAssistantTool.voucherReport);
-    expect(merchantAssistantTool('صافي الأرباح'), isNull);
+    expect(merchantAssistantTool('صافي الأرباح'), MerchantAssistantTool.profitSummary);
   });
   testWidgets('voucher report opens inline for explicitly selected account', (tester) async {
     final service = FakeVoucherReportAssistant();

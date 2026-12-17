@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
 import 'statement_service.dart';
+import 'report_period_controls.dart';
 import 'package:matjari_a2ui/financial_metrics.dart';
 
 /// Compare only the native period totals, never balances or paginated sums.
@@ -33,16 +34,8 @@ class _StatementPanelState extends State<StatementPanel> {
     end = statementDate(today);
   }
 
-  Future<void> choose(bool first) async {
-    if (busy) return;
-    final value = await showDatePicker(context: context,
-      initialDate: DateTime.parse(first ? start : end),
-      firstDate: DateTime(1900), lastDate: DateTime(2100, 12, 31));
-    if (!mounted || value == null) return;
-    setState(() {
-      if (first) {start = statementDate(value);} else {end = statementDate(value);}
-      page = null; error = null; pageNumber = 1;
-    });
+  void changePeriod(String from, String to) {
+    setState(() {start = from; end = to; page = null; error = null; pageNumber = 1;});
   }
 
   Future<void> load({bool next = false}) async {
@@ -80,11 +73,8 @@ class _StatementPanelState extends State<StatementPanel> {
     return Column(children: [
       TextButton.icon(onPressed: widget.close, icon: const Icon(Icons.chat_outlined),
         label: const Text('العودة للمحادثة')),
-      Wrap(spacing: 8, children: [
-        OutlinedButton(onPressed: busy ? null : () => choose(true), child: Text('من $start')),
-        OutlinedButton(onPressed: busy ? null : () => choose(false), child: Text('إلى $end')),
-        FilledButton(onPressed: busy ? null : () => load(), child: const Text('عرض كشف الحساب')),
-      ]),
+      ReportPeriodControls(start: start, end: end, busy: busy,
+        label: 'عرض كشف الحساب', onChanged: changePeriod, onLoad: () => load()),
       if (busy) const LinearProgressIndicator(),
       Expanded(child: ListView(padding: const EdgeInsets.all(8), children: [
         if (error != null) Text(error!),
