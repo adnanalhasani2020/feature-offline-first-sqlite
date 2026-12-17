@@ -8,6 +8,7 @@ class QuoteStub implements QuoteService {
   bool current = true;
   String stage = 'offered';
   int reads = 0;
+  num quantity = 2;
   final calls = <List<Object?>>[];
   @override
   Future<Map> quotes(int account, int? company, int? before) async {
@@ -16,7 +17,7 @@ class QuoteStub implements QuoteService {
       {'id': 9, 'number': 'SO9', 'state': 'draft', 'stage': stage,
         'offer_current': current, 'offer_digest': digest, 'total': 600,
         'currency': 'YER', 'fulfillment': 'pickup', 'payment_method': 'credit',
-        'lines': [{'name': 'سكر', 'quantity': 2, 'unit': 'كيلو', 'price_unit': 300, 'total': 600}]}
+        'lines': [{'name': 'سكر', 'quantity': quantity, 'unit': 'كيلو', 'price_unit': 300, 'total': 600}]}
     ]};
   }
 
@@ -41,10 +42,14 @@ void main() {
     await open(tester, interval: const Duration(seconds: 20));
     final binding = tester.binding;
     binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.ensureVisible(find.text('قبول العرض'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('قبول العرض'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 20));
     expect(service.reads, 1);
+    await tester.ensureVisible(find.text('تراجع'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('تراجع'));
     await tester.pumpAndSettle();
     service.stage = 'accepted';
@@ -53,7 +58,7 @@ void main() {
     expect(service.reads, 2);
     expect(find.text('SO9'), findsOneWidget);
     expect(find.text('وافق العميل'), findsOneWidget);
-    expect(find.text('600 YER'), findsOneWidget);
+    expect(find.text('600 YER'), findsWidgets);
     expect(find.text('توجد تحديثات جديدة على الطلبات.'), findsOneWidget);
     expect(find.text('قبول العرض'), findsNothing);
     expect(service.calls, isEmpty);
@@ -64,20 +69,38 @@ void main() {
     await open(tester);
     expect(find.text('رفض الطلب'), findsNothing);
     expect(find.text('SO9'), findsOneWidget);
-    expect(find.text('600 YER'), findsOneWidget);
+    expect(find.text('600 YER'), findsWidgets);
     await tester.ensureVisible(find.text('قبول العرض'));
+    await tester.ensureVisible(find.text('قبول العرض'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('قبول العرض'));
     await tester.pumpAndSettle();
     expect(service.calls, isEmpty);
+    await tester.ensureVisible(find.text('تأكيد قبول العرض'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('تأكيد قبول العرض'));
     await tester.pumpAndSettle();
     expect(service.calls.single, [4, null, 9, 'accept', service.digest]);
     expect(service.reads, 2);
   });
 
+  testWidgets('quote table shows fractional Odoo quantity without local calculation', (tester) async {
+    await open(tester);
+    service.quantity = 2.75;
+    await tester.tap(find.byTooltip('تحديث العروض'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.text('2.75'), findsOneWidget);
+    expect(find.text('300'), findsOneWidget);
+    expect(find.text('600 YER'), findsWidgets);
+    expect(service.calls, isEmpty);
+  });
+
   testWidgets('stale quote permits negotiation without a write', (tester) async {
     await open(tester, current: false);
     expect(find.text('قبول العرض'), findsNothing);
+    await tester.ensureVisible(find.text('طلب تعديل الكمية برسالة'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('طلب تعديل الكمية برسالة'));
     expect(draft, contains('SO9'));
     expect(service.calls, isEmpty);
@@ -87,7 +110,11 @@ void main() {
     await open(tester, company: 2);
     expect(find.text('قبول العرض'), findsNothing);
     expect(find.text('سحب الطلب'), findsNothing);
+    await tester.ensureVisible(find.text('رفض الطلب'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('رفض الطلب'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('تراجع'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('تراجع'));
     await tester.pumpAndSettle();
