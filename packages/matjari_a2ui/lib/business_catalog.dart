@@ -33,7 +33,16 @@ class MatjariBarChart extends StatelessWidget {
         const Text('المقارنة النسبية'),
         SizedBox(height: 150, child: BarChart(BarChartData(
           minY: 0, maxY: 1,
-          titlesData: const FlTitlesData(show: false),
+          titlesData: FlTitlesData(
+            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+            bottomTitles: AxisTitles(sideTitles: SideTitles(
+              showTitles: true, reservedSize: 24, interval: 1,
+              getTitlesWidget: (value, meta) => Text('${value.toInt() + 1}',
+                style: const TextStyle(fontSize: 10)),
+            )),
+          ),
           borderData: FlBorderData(show: false),
           gridData: const FlGridData(show: false),
           barTouchData: BarTouchData(enabled: false),
@@ -47,8 +56,8 @@ class MatjariBarChart extends StatelessWidget {
               ]),
           ],
         ), duration: Duration.zero)),
-        for (final point in points)
-          Text('${point['label']}: ${point['value']}'),
+        for (var i = 0; i < points.length; i++)
+          Text('${i + 1}. ${points[i]['label']}: ${points[i]['value']}'),
       ]);
   }
 }
@@ -84,3 +93,62 @@ final matjariBusinessCatalog = CatalogImplementation(
   protocolVersion: A2uiProtocolVersion.v1_0,
   components: [matjariBarChartComponent],
 );
+
+class MatjariChartSurface extends StatefulWidget {
+  final List<Map> points;
+  const MatjariChartSurface({super.key, required this.points});
+  @override
+  State<MatjariChartSurface> createState() => _MatjariChartSurfaceState();
+}
+
+class _MatjariChartSurfaceState extends State<MatjariChartSurface> {
+  final processor = MessageProcessor<ComponentImplementation>(
+    catalogs: [matjariBusinessCatalog],
+  );
+  SurfaceModel<ComponentImplementation>? surface;
+
+  void update() {
+    if (!MatjariBarChart.valid(widget.points)) return;
+    processor.processMessages([
+      {'version': '1.0', 'updateComponents': {
+        'surfaceId': 'chart',
+        'components': [
+          {'id': 'root', 'component': 'MatjariBarChart',
+            'points': [for (final p in widget.points)
+              {'label': p['label'], 'value': p['value']}]},
+        ],
+      }},
+    ]);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    processor.model.onSurfaceCreated.subscribe((created) {
+      if (mounted) setState(() => surface = created);
+    });
+    processor.processMessages([
+      {'version': '1.0', 'createSurface': {
+        'surfaceId': 'chart', 'catalogId': matjariBusinessCatalogId,
+      }},
+    ]);
+    update();
+  }
+
+  @override
+  void didUpdateWidget(covariant MatjariChartSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    update();
+  }
+
+  @override
+  void dispose() {
+    processor.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => !MatjariBarChart.valid(widget.points)
+    ? const Text('بيانات المخطط غير صالحة.')
+    : surface == null ? const SizedBox.shrink() : A2uiSurface(surface: surface!);
+}
