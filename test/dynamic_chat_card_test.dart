@@ -98,6 +98,45 @@ void main() {
     }
   });
 
+  testWidgets('conditional visibility, required fields and computed preview', (tester) async {
+    final values = <String, String>{};
+    var calls = 0;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child:
+      StatefulBuilder(builder: (context, update) => DynamicChatCard(
+        document: {'version': 1, 'root': {'type': 'column', 'children': [
+          {'type': 'input', 'field': 'qty', 'label': 'Quantity'},
+          {'type': 'input', 'field': 'price', 'label': 'Price'},
+          {'type': 'product_metric', 'left': 'qty', 'right': 'price', 'label': 'Total'},
+          {'type': 'select', 'field': 'method', 'label': 'Method', 'options': ['cash', 'bank']},
+          {'type': 'when', 'field': 'method', 'equals': 'bank',
+            'child': {'type': 'text', 'text': 'Bank instructions'}},
+          {'type': 'button', 'label': 'Confirm', 'action': 'confirm', 'requires': ['qty', 'price']},
+        ]}}, values: values, actions: {'confirm': () => calls++},
+        onChanged: (field, value) => update(() => values[field] = value),
+      ))))));
+    expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Confirm')).onPressed, isNull);
+    expect(find.text('Bank instructions'), findsNothing);
+    await tester.enterText(find.byType(TextFormField).at(0), '2');
+    await tester.enterText(find.byType(TextFormField).at(1), '300');
+    await tester.pump();
+    expect(find.text('Total: 600.00'), findsOneWidget);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('bank').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Bank instructions'), findsOneWidget);
+    await tester.ensureVisible(find.text('Confirm'));
+    await tester.tap(find.text('Confirm'));
+    expect(calls, 1);
+  });
+
+  test('rejects invalid conditional descendants and required fields', () {
+    expect(DynamicChatCard.valid({'type': 'when', 'field': 'method',
+      'equals': 'bank', 'child': {'type': 'script'}}, 0, [100]), isFalse);
+    expect(DynamicChatCard.valid({'type': 'button', 'label': 'Confirm',
+      'action': 'confirm', 'requires': ['invalid field']}, 0, [100]), isFalse);
+  });
+
   test('rejects excessive nesting', () {
     Object root = {'type': 'text', 'text': 'deep'};
     for (var i = 0; i < 10; i++) {
