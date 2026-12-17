@@ -601,7 +601,18 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService {
+  @override
+  Future<ReturnDispatchPreview> returnDispatchOptions(int company,int warehouse,int receipt,int returned)async=>
+    parseReturnDispatch(await _rpc('/merchant/v1/stock/return/dispatch/options',
+      returnDispatchScope(company,warehouse,receipt,returned)),company,warehouse,receipt,returned);
+  @override
+  Future<void> dispatchSupplierReturn(int company,int warehouse,int receipt,int returned,ReturnDispatchPreview preview)async{
+    final result=await _rpc('/merchant/v1/stock/return/dispatch',
+      returnDispatchPayload(company,warehouse,receipt,returned,preview));
+    validateReturnDispatched(result,company,warehouse,receipt,returned,preview);
+  }
+
   @override
   Future<SupplierReturnOptions> supplierReturnOptions(int company,int warehouse,int receipt)async{
     if(receipt<=0||receipt>2147483647)throw const ChatFailure('الاستلام غير صالح.');
