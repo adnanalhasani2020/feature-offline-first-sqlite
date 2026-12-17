@@ -18,6 +18,8 @@ import 'voucher_reporting.dart';
 import 'voucher_report_panel.dart';
 import 'voucher_recovery.dart';
 import 'voucher_recovery_panel.dart';
+import 'voucher_purchase_allocations.dart';
+import 'voucher_purchase_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -39,7 +41,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   String filterQuery = '';
   int generation = 0;
   String? notice, pendingAction;
-  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow, allocationRow, crossRow, reversalRow, replacementRow;
+  VoucherRow? pendingRow, counterRow, historyRow, proofRow, approvalRow, settlementRow, allocationRow, crossRow, reversalRow, replacementRow, purchaseRow;
   String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
@@ -126,6 +128,10 @@ class _VoucherPanelState extends State<VoucherPanel> {
     ? VoucherReportPanel(service: widget.service as VoucherReportingService,
         account:widget.account,company:widget.company,
         close:(){setState(()=>reportOpen=false);load();})
+    : purchaseRow != null
+    ? VoucherPurchasePanel(service:widget.service as VoucherPurchaseAllocationService,
+        account:widget.account,company:widget.company,row:purchaseRow!,
+        close:(){setState(()=>purchaseRow=null);load();})
     : reversalRow != null
     ? VoucherReversalPanel(service: widget.service as VoucherReversalService,
         account: widget.account, company: widget.company!, row: reversalRow!,
@@ -278,6 +284,10 @@ class _VoucherPanelState extends State<VoucherPanel> {
                   voucherReversalActions(row, widget.company).isNotEmpty)
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => reversalRow = row), child: const Text('معالجة الإلغاء المحاسبي')),
+              if (widget.service is VoucherPurchaseAllocationService && row.kind == 'receipt' &&
+                  (row.state == 'accepted' || row.nativePayment != null))
+                OutlinedButton(onPressed:busy || pendingRow != null ? null :
+                  () => setState(() => purchaseRow = row), child: const Text('تخصيصات الأسرة ونقاط البيع')),
               if (widget.service is VoucherAllocationHistoryService &&
                   (row.state == 'accepted' || row.state == 'cancelled' || row.nativePayment != null))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
