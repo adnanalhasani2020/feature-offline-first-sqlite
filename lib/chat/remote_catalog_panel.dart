@@ -5,7 +5,7 @@ import 'package:matjari_a2ui/business_catalog.dart';
 import 'odoo_discuss.dart';
 
 /// Accept Arabic or Latin digits, never round an entered quantity.
-num? parseOdooQuantity(String input, int? precision) {
+num? parseOdooQuantity(String input, int? precision, {num maximum=100000,bool allowZero=false}) {
   var text = input.trim().replaceAll('٫', '.').replaceAll(',', '.');
   const arabic = '٠١٢٣٤٥٦٧٨٩';
   const persian = '۰۱۲۳۴۵۶۷۸۹';
@@ -16,7 +16,7 @@ num? parseOdooQuantity(String input, int? precision) {
   final fraction = text.contains('.') ? text.split('.').last.replaceFirst(RegExp(r'0+$'), '') : '';
   if (fraction.length > (precision ?? 0)) return null;
   final value = num.tryParse(text);
-  if (value == null || !value.isFinite || value <= 0 || value > 100000) return null;
+  if (value == null || !value.isFinite || value < 0 || (!allowZero && value == 0) || value > maximum) return null;
   // Refuse quantities that cannot survive numeric serialization unchanged.
   final whole = text.split('.').first.replaceFirst(RegExp(r'^0+(?=[0-9])'), '');
   final canonical = fraction.isEmpty ? whole : '$whole.$fraction';
