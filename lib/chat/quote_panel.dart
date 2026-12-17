@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
+import 'quote_edit_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
 
@@ -23,6 +24,7 @@ class QuotePanel extends StatefulWidget {
 
 class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
   List<Map> rows = [];
+  Map? editing;
   int? next, selected;
   String? pending, notice;
   String inboxStatus='open';
@@ -45,7 +47,7 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
     final interval = widget.refreshInterval;
     if (interval != null) {
       timer = Timer.periodic(interval, (_) {
-        if (mounted && !busy && pending == null && !olderPage &&
+        if (mounted && !busy && pending == null && editing == null && !olderPage &&
             WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
             ModalRoute.of(context)?.isCurrent == true) {
           refresh(automatic: true);
@@ -64,19 +66,19 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if(!widget.merchantInbox)return;
+    if(!widget.merchantInbox&&editing==null)return;
     foreground=state==AppLifecycleState.resumed;
     if(!foreground&&mounted){
       generation++;
-      setState((){rows=[];next=null;pending=null;selected=null;busy=false;notice=null;});
+      setState((){rows=[];next=null;pending=null;selected=null;editing=null;busy=false;notice=null;});
     }
     if(foreground&&mounted)refresh();
   }
 
   Future<void> refresh({int? before, String? message, bool automatic = false}) async {
-    if(!foreground)return;
-    final token=++generation;
+    if(!foreground||editing!=null)return;
     if (automatic && (busy || pending != null || olderPage)) return;
+    final token=++generation;
     final previous = {for (final row in rows) row['id']: row};
     if (!automatic) olderPage = before != null;
     setState(() {
@@ -178,6 +180,10 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
       (row['total'] as num)>0&&row['currency'] is String&&activeAccount;
     final canPublish=!customer&&open&&reviewable&&validDigest(row['preview_digest'])&&
       (row['stage']=='requested'||!current&&['offered','accepted'].contains(row['stage']));
+    final canEdit=!customer&&open&&reviewable&&validDigest(row['preview_digest'])&&
+      widget.service is QuoteEditService&&row['quantity_precision'] is int&&
+      lines.every((l)=>l['line_id'] is int&&(l['line_id'] as int)>0&&
+        l['product_id'] is int&&(l['product_id'] as int)>0);
     final canConfirm=!customer&&open&&reviewable&&current&&row['stage']=='accepted'&&
       row['payment_method']=='credit'&&validDigest(digest)&&row['preview_digest']==digest;
     final status = row['state'] == 'cancel' ? 'ملغى' : row['state'] == 'sale'
@@ -229,6 +235,8 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
           const Text('العرض غير سارٍ. اطلب من التاجر إعادة نشره.'),
         if (open && !busy && pending == null)
           Wrap(spacing: 8, children: [
+            if(canEdit) FilledButton.tonalIcon(onPressed:()=>setState(()=>editing=row),
+              icon:const Icon(Icons.edit_outlined),label:const Text('تعديل الطلب')),
             for (final action in [if (canAccept) 'accept',if(canPublish)'publish',if(canConfirm)'confirm', customer ? 'withdraw' : 'reject'])
               OutlinedButton(onPressed: () => setState(() {
                 selected = row['id'] as int;
@@ -248,7 +256,13 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) => editing!=null
+    ? QuoteEditPanel(service:widget.service as QuoteEditService,
+      account:widget.merchantInbox?editing!['account_id'] as int:widget.account,
+      company:widget.company!,row:editing!,
+      close:(){setState(()=>editing=null);refresh();},
+      saved:(){setState(()=>editing=null);refresh(message:'تم تعديل الطلب في أودو. انشر العرض الجديد للعميل.');})
+    : Column(children: [
     Row(children: [
       Expanded(child: TextButton.icon(onPressed: widget.close,
         icon: const Icon(Icons.chat_outlined), label: Text(widget.merchantInbox?'العودة إلى العملاء':'العودة للمحادثة'))),
