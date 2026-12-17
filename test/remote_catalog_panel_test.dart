@@ -74,7 +74,7 @@ void main() {
       RemoteCatalogPanel(service: service, account: 4, close: () {}))));
     await tester.tap(find.byTooltip('بحث في أصناف التاجر'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('إضافة سكر'));
+    await tester.tap(find.text('إضافة سكر'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byTooltip('تعديل كمية سكر'));
     await tester.tap(find.byTooltip('تعديل كمية سكر'));
@@ -107,11 +107,15 @@ void main() {
       RemoteCatalogPanel(service: service, account: 4, close: () {}))));
     await tester.tap(find.byTooltip('بحث في أصناف التاجر'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('إضافة سكر'));
+    await tester.tap(find.text('إضافة سكر'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('زيادة سكر'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('زيادة سكر'));
     await tester.pumpAndSettle();
     expect(service.keys, isEmpty);
+    await tester.ensureVisible(find.text('مراجعة طلب عرض السعر'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('مراجعة طلب عرض السعر'));
     await tester.pumpAndSettle();
     expect(service.keys, isEmpty);
