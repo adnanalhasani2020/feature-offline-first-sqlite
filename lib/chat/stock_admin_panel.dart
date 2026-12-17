@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'stock_admin.dart';
 import 'stock_count_panel.dart';
 import 'stock_history_panel.dart';
+import 'stock_receipt_panel.dart';
 import 'remote_catalog_panel.dart' show formatOdooQuantity;
 
 class StockAdminPanel extends StatefulWidget {
@@ -60,6 +61,13 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
       if(mounted&&token==generation)setState(()=>notice='تعذر قراءة المخزون الأصلي.');
     }finally{if(mounted&&token==generation)setState(()=>busy=false);}
   }
+  Future<void> openReceipts()async{
+    final service=widget.service,selected=warehouse;
+    if(busy||!foreground||selected==null||service is! StockReceiptService)return;
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>StockReceiptPanel(
+      service:service as StockReceiptService,company:widget.company,warehouse:selected)));
+    if(mounted&&foreground)await load();
+  }
   Future<void> openHistory(StockBalance item)async{
     final service=widget.service,selected=warehouse;
     if(busy||!foreground||selected==null||service is! StockHistoryService)return;
@@ -94,6 +102,9 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
         items:[for(final w in warehouses!)DropdownMenuItem(value:w.id,child:Text(w.name))],
         onChanged:busy?null:(id){setState(()=>warehouse=id);load();})),
       if(warehouses?.isEmpty==true)const Text('لا توجد مستودعات متاحة لهذه الشركة.'),
+      if(warehouse!=null&&widget.service is StockReceiptService)
+        FilledButton.tonalIcon(onPressed:busy?null:openReceipts,icon:const Icon(Icons.local_shipping_outlined),
+          label:const Text('استلام بضائع الموردين')),
       if(warehouse!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:TextField(
         controller:query,maxLength:100,enabled:!busy,onSubmitted:(_)=>load(),
         decoration:InputDecoration(labelText:'اسم الصنف أو رمزه أو الباركود',counterText:'',
