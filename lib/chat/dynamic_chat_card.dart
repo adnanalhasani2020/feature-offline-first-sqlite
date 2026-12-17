@@ -17,6 +17,15 @@ class DynamicChatCard extends StatelessWidget {
     bool cells(Object? value, int size) => value is List &&
         value.length == size && value.every(text);
     switch (root['type']) {
+      case 'bound_text':
+        return field(root['field']) && text(root['label']);
+      case 'bar_chart':
+        final points = root['points'];
+        return points is List && points.isNotEmpty && points.length <= 20 &&
+            points.every((point) => point is Map && text(point['label']) &&
+                point['value'] is num && (point['value'] as num).isFinite &&
+                (point['value'] as num) >= 0);
+
       case 'input':
         return field(root['field']) && text(root['label']);
       case 'select':
@@ -52,6 +61,24 @@ class DynamicChatCard extends StatelessWidget {
 
   Widget render(BuildContext context, Map node) {
     switch (node['type']) {
+      case 'bound_text':
+        return Text('${node['label']}: ${values[node['field']] ?? ''}');
+      case 'bar_chart':
+        final points = (node['points'] as List).cast<Map>();
+        final max = points.fold<double>(0, (highest, point) {
+          final value = (point['value'] as num).toDouble();
+          return value > highest ? value : highest;
+        });
+        return Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final point in points) ...[
+              Text('${point['label']}: ${point['value']}'),
+              LinearProgressIndicator(value: max == 0 ? 0 :
+                (point['value'] as num).toDouble() / max),
+              const SizedBox(height: 8),
+            ],
+          ]);
+
       case 'input':
         final field = node['field'] as String;
         return TextFormField(key: ValueKey('input:$field'),
