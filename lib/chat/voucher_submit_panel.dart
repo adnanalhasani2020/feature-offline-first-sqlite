@@ -10,9 +10,9 @@ class VoucherSubmitPanel extends StatefulWidget {
   final int? company;
   final VoidCallback close;
   final ValueChanged<VoucherRow> submitted;
-  final VoucherRow? counter;
+  final VoucherRow? counter, replacement;
   const VoucherSubmitPanel({super.key, required this.service, required this.account,
-    required this.company, required this.close, required this.submitted, this.counter});
+    required this.company, required this.close, required this.submitted, this.counter, this.replacement}) : assert(counter == null || replacement == null);
   @override
   State<VoucherSubmitPanel> createState() => _VoucherSubmitPanelState();
 }
@@ -32,7 +32,7 @@ class _VoucherSubmitPanelState extends State<VoucherSubmitPanel> {
   @override
   void initState() {
     super.initState();
-    final original = widget.counter;
+    final original = widget.counter ?? widget.replacement;
     if (original != null) {
       kind = original.kind; method = original.method;
       amount = original.amount.toStringAsFixed(6).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
@@ -49,7 +49,7 @@ class _VoucherSubmitPanelState extends State<VoucherSubmitPanel> {
       final result = await widget.service.voucherCurrencies(widget.account, widget.company);
       if (mounted && token == generation) setState(() {
         currencies = result;
-        final original = widget.counter;
+        final original = widget.counter ?? widget.replacement;
         if (original == null) {
           currency = result.rows.singleWhere((c) => c.id == result.companyCurrency);
         } else {
@@ -90,10 +90,13 @@ class _VoucherSubmitPanelState extends State<VoucherSubmitPanel> {
     final token = ++generation;
     setState(() {busy = true; error = null; counterAttempted = widget.counter != null;});
     try {
-      final result = widget.counter == null
-        ? await widget.service.submitVoucher(widget.account, widget.company, key!, frozen)
-        : await (widget.service as VoucherNegotiationService).counterVoucher(
-            widget.account, widget.company, widget.counter!, frozen, reason.trim());
+      final result = widget.replacement != null
+        ? await (widget.service as VoucherReplacementService).replaceVoucher(
+            widget.account, widget.company, widget.replacement!, key!, frozen)
+        : widget.counter == null
+          ? await widget.service.submitVoucher(widget.account, widget.company, key!, frozen)
+          : await (widget.service as VoucherNegotiationService).counterVoucher(
+              widget.account, widget.company, widget.counter!, frozen, reason.trim());
       if (!mounted || token != generation) return;
       widget.submitted(result);
     } catch (_) {
@@ -118,7 +121,9 @@ class _VoucherSubmitPanelState extends State<VoucherSubmitPanel> {
       ]),
       if (busy) const LinearProgressIndicator(),
       Expanded(child: ListView(padding: const EdgeInsets.all(12), children: [
-        Text(widget.counter == null ? 'طلب سند جديد — لا ينشئ دفعة محاسبية ولا يحول أموالاً.' :
+        Text(widget.replacement != null ?
+          'سند مصحح بديل عن #${widget.replacement!.id} — النسخة ${widget.replacement!.revision}. طلب جديد يحتاج مراجعة واعتماداً مستقلين.' :
+          widget.counter == null ? 'طلب سند جديد — لا ينشئ دفعة محاسبية ولا يحول أموالاً.' :
           'مقترح تعديل السند #${widget.counter!.id} — النسخة ${widget.counter!.revision}'),
         if (error != null) Text(error!),
         if (frozen != null) ...[
@@ -132,7 +137,7 @@ class _VoucherSubmitPanelState extends State<VoucherSubmitPanel> {
           ]),
           const Text('راجع البيانات قبل تسجيل الطلب للطرف الآخر.'),
           FilledButton(onPressed: busy || counterAttempted ? null : submit,
-            child: Text(widget.counter != null ? 'تأكيد إرسال المقترح' : key == null ? 'تأكيد تسجيل الطلب' : 'إعادة إرسال الطلب نفسه')),
+            child: Text(widget.counter != null ? 'تأكيد إرسال المقترح' : key != null ? 'إعادة إرسال الطلب نفسه' : widget.replacement != null ? 'تأكيد طلب السند البديل' : 'تأكيد تسجيل الطلب')),
           if (key == null && !counterAttempted)
             TextButton(onPressed: busy ? null : () => setState(() => draft = null),
               child: const Text('تعديل البيانات')),
@@ -145,7 +150,7 @@ class _VoucherSubmitPanelState extends State<VoucherSubmitPanel> {
             items: const [
               DropdownMenuItem(value:'receipt', child: Text('قبض')),
               DropdownMenuItem(value:'disbursement', child: Text('صرف')),
-            ], onChanged: busy || widget.counter != null ? null : (v) => setState(() => kind = v!)),
+            ], onChanged: busy || widget.counter != null || widget.replacement != null ? null : (v) => setState(() => kind = v!)),
           DropdownButtonFormField<int>(value: currency?.id, isExpanded: true,
             decoration: const InputDecoration(labelText:'العملة'),
             items: [for (final c in currencies!.rows) DropdownMenuItem(value:c.id, child:Text(c.code))],
