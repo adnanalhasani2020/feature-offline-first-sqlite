@@ -1,6 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import 'dynamic_chat_card.dart';
+import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'odoo_discuss.dart';
 
 /// Accept Arabic or Latin digits, never round an entered quantity.
@@ -256,12 +256,13 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
         ],
       ],
       if (page?.products.isEmpty == true) const Text('لا توجد أصناف مطابقة.'),
-      if (page != null && !reviewing)
-        for (var start = 0; start < page!.products.length; start += 25)
-          DynamicChatCard(document: {'version': 1, 'root': {
-            'type': 'table', 'headers': ['الصنف', 'الوحدة'],
-            'rows': [for (final p in page!.products.skip(start).take(25)) [p.name, p.unit]],
-          }}),
+      if (page != null && !reviewing && !canOrder)
+        for (final product in page!.products)
+          Card(child: Padding(padding: const EdgeInsets.all(8),
+            child: MatjariTextCard(
+              key: ValueKey('catalog:${product.id}'),
+              lines: [product.name, product.unit],
+            ))),
       if (page?.next != null && !locked && !reviewing)
         TextButton(onPressed: () => search(after: page!.next!), child: const Text('الصفحة التالية')),
     ])),
