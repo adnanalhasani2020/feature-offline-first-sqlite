@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
+import 'dynamic_chat_card.dart';
 
 class AssistantTurn {
   final String? question;
@@ -115,13 +116,18 @@ class AssistantCard extends StatelessWidget {
         const SizedBox(height: 8),
         Text(reply.text),
         if (reply.kind == 'balance' && amount != null) ...[
-          const Divider(),
-          Text(reply.merchant!, style: Theme.of(context).textTheme.titleMedium),
-          Text(amount > 0 ? 'المبلغ المستحق عليك' : amount < 0 ? 'رصيد لصالحك' : 'صافي الرصيد صفر'),
-          Text(amount.abs().toString() + ' ' + reply.currency!, style: Theme.of(context).textTheme.headlineSmall),
-          Text('تاريخ الرصيد: ' + reply.date!),
-          Text('رقم الحساب: ' + reply.accountId.toString()),
-          const Text('رصيد محاسبي من أودو؛ ليس حد ائتمان أو إذناً بالشراء.'),
+          DynamicChatCard(document: {
+            'version': 1,
+            'root': {'type': 'column', 'children': [
+              {'type': 'text', 'text': reply.merchant!},
+              {'type': 'metric',
+                'label': amount > 0 ? 'المبلغ المستحق عليك' : amount < 0 ? 'رصيد لصالحك' : 'صافي الرصيد صفر',
+                'value': '${amount.abs()} ${reply.currency!}'},
+              {'type': 'text', 'text': 'تاريخ الرصيد: ${reply.date!}'},
+              {'type': 'text', 'text': 'رقم الحساب: ${reply.accountId}'},
+              {'type': 'text', 'text': 'رصيد محاسبي من أودو؛ ليس حد ائتمان أو إذناً بالشراء.'},
+            ]},
+          }),
         ],
         if (reply.kind == 'choose_account')
           for (final choice in reply.choices) ListTile(
