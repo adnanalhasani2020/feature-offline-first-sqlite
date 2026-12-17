@@ -29,59 +29,72 @@ class AssistantTurn {
 
 enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables }
 
+enum AssistantToolGroup { inventory, commerce, finance }
+
+class AssistantToolSpec {
+  final MerchantAssistantTool tool;
+  final String label, title;
+  final IconData icon;
+  final AssistantToolGroup group;
+  final bool accountScoped;
+  final List<String> aliases;
+  const AssistantToolSpec(this.tool, this.label, this.title, this.icon, this.group,
+    {this.accountScoped = false, this.aliases = const []});
+}
+
+/// Single source of truth for commands, labels, icons and account scope.
+const assistantTools = <AssistantToolSpec>[
+  AssistantToolSpec(MerchantAssistantTool.catalog, 'إدارة الأصناف', 'إدارة أصناف البقالة وأسعارها',
+    Icons.inventory_2_outlined, AssistantToolGroup.inventory,
+    aliases: ['أصناف البقالة', 'إدارة الأسعار', 'تعديل الأسعار', 'عرض الأصناف والأسعار', 'إضافة صنف']),
+  AssistantToolSpec(MerchantAssistantTool.stock, 'إدارة المخزون', 'إدارة مخزون البقالة',
+    Icons.warehouse_outlined, AssistantToolGroup.inventory,
+    aliases: ['مخزون البقالة', 'عرض المخزون', 'جرد المخزون', 'استلام البضاعة']),
+  AssistantToolSpec(MerchantAssistantTool.expiry, 'صلاحية المنتجات', 'تقرير صلاحية المنتجات',
+    Icons.event_busy_outlined, AssistantToolGroup.inventory,
+    aliases: ['صلاحية الأصناف', 'عرض صلاحية المنتجات', 'الأصناف المنتهية',
+      'ما الأصناف التي قاربت على الانتهاء', 'ما الأصناف التي قاربت على انتهاء الصلاحية']),
+  AssistantToolSpec(MerchantAssistantTool.orders, 'طلبات العملاء', 'طلبات العملاء وعروض الأسعار',
+    Icons.shopping_bag_outlined, AssistantToolGroup.commerce,
+    aliases: ['إدارة المبيعات', 'طلبات البقالة', 'عروض أسعار العملاء']),
+  AssistantToolSpec(MerchantAssistantTool.shopping, 'التسوق', 'التسوق من تاجر معتمد',
+    Icons.shopping_cart_outlined, AssistantToolGroup.commerce, accountScoped: true,
+    aliases: ['شراء أصناف', 'طلب بضاعة', 'الشراء من تاجر']),
+  AssistantToolSpec(MerchantAssistantTool.invoices, 'فواتيري', 'فواتير مشترياتي',
+    Icons.receipt_long_outlined, AssistantToolGroup.finance, accountScoped: true,
+    aliases: ['عرض الفواتير', 'فواتير مشترياتي']),
+  AssistantToolSpec(MerchantAssistantTool.payments, 'مدفوعاتي', 'مدفوعاتي',
+    Icons.payments_outlined, AssistantToolGroup.finance, accountScoped: true,
+    aliases: ['عرض المدفوعات']),
+  AssistantToolSpec(MerchantAssistantTool.statement, 'كشف الحساب', 'كشف الحساب',
+    Icons.account_balance_outlined, AssistantToolGroup.finance, accountScoped: true,
+    aliases: ['عرض كشف الحساب']),
+  AssistantToolSpec(MerchantAssistantTool.voucherReport, 'تقرير السندات', 'تقرير نشاط السندات',
+    Icons.analytics_outlined, AssistantToolGroup.finance, accountScoped: true,
+    aliases: ['تحليل السندات', 'نشاط السندات']),
+  AssistantToolSpec(MerchantAssistantTool.receivables, 'مديونيات العملاء', 'مديونيات العملاء',
+    Icons.account_balance_wallet_outlined, AssistantToolGroup.finance,
+    aliases: ['تقرير ديون العملاء', 'الديون المتأخرة']),
+];
+
 String normalizeMerchantCommand(String value) => value.trim()
     .replaceAll(RegExp(r'[؟?!.]+$'), '').trim().replaceAll(RegExp(r'\s+'), ' ');
 
-// Explicit commands open tools only; they never write to Odoo.
-bool isStockExpiryQuestion(String value) {
-  final normalized = normalizeMerchantCommand(value);
-  return const {
-    'صلاحية المنتجات', 'صلاحية الأصناف', 'عرض صلاحية المنتجات',
-    'الأصناف المنتهية', 'ما الأصناف التي قاربت على الانتهاء',
-    'ما الأصناف التي قاربت على انتهاء الصلاحية',
-  }.contains(normalized);
-}
+AssistantToolSpec merchantToolSpec(MerchantAssistantTool tool) =>
+    assistantTools.firstWhere((spec) => spec.tool == tool);
 
+// Explicit commands only open tools; they never write to Odoo.
 MerchantAssistantTool? merchantAssistantTool(String value) {
-  if (isStockExpiryQuestion(value)) return MerchantAssistantTool.expiry;
   final command = normalizeMerchantCommand(value);
-  if (const {'إدارة الأصناف', 'أصناف البقالة', 'إدارة الأسعار', 'تعديل الأسعار',
-    'عرض الأصناف والأسعار', 'إضافة صنف'}.contains(command)) {
-    return MerchantAssistantTool.catalog;
+  for (final spec in assistantTools) {
+    if (spec.label == command || spec.aliases.contains(command)) return spec.tool;
   }
-  if (const {'إدارة المخزون', 'مخزون البقالة', 'عرض المخزون',
-    'جرد المخزون', 'استلام البضاعة'}.contains(command)) {
-    return MerchantAssistantTool.stock;
-  }
-  if (const {'طلبات العملاء', 'إدارة المبيعات', 'طلبات البقالة', 'عروض أسعار العملاء'}.contains(command)) {
-    return MerchantAssistantTool.orders;
-  }
-  if (const {'فواتيري', 'عرض الفواتير', 'فواتير مشترياتي'}.contains(command)) return MerchantAssistantTool.invoices;
-  if (const {'مدفوعاتي', 'عرض المدفوعات'}.contains(command)) return MerchantAssistantTool.payments;
-  if (const {'كشف الحساب', 'عرض كشف الحساب'}.contains(command)) return MerchantAssistantTool.statement;
-  if (const {'التسوق', 'شراء أصناف', 'طلب بضاعة', 'الشراء من تاجر'}.contains(command)) return MerchantAssistantTool.shopping;
-  if (const {'تقرير السندات', 'تحليل السندات', 'نشاط السندات'}.contains(command)) return MerchantAssistantTool.voucherReport;
-  if (const {'مديونيات العملاء', 'تقرير ديون العملاء', 'الديون المتأخرة'}.contains(command)) return MerchantAssistantTool.receivables;
   return null;
 }
 
-bool isAccountTool(MerchantAssistantTool tool) => const {
-  MerchantAssistantTool.invoices, MerchantAssistantTool.payments,
-  MerchantAssistantTool.statement, MerchantAssistantTool.shopping, MerchantAssistantTool.voucherReport,
-}.contains(tool);
-
-String merchantToolTitle(MerchantAssistantTool tool) => switch (tool) {
-  MerchantAssistantTool.expiry => 'تقرير صلاحية المنتجات',
-  MerchantAssistantTool.catalog => 'إدارة أصناف البقالة وأسعارها',
-  MerchantAssistantTool.stock => 'إدارة مخزون البقالة',
-  MerchantAssistantTool.orders => 'طلبات العملاء وعروض الأسعار',
-  MerchantAssistantTool.invoices => 'فواتير مشترياتي',
-  MerchantAssistantTool.payments => 'مدفوعاتي',
-  MerchantAssistantTool.statement => 'كشف الحساب',
-  MerchantAssistantTool.shopping => 'التسوق من تاجر معتمد',
-  MerchantAssistantTool.voucherReport => 'تقرير نشاط السندات',
-  MerchantAssistantTool.receivables => 'مديونيات العملاء',
-};
+bool isStockExpiryQuestion(String value) => merchantAssistantTool(value) == MerchantAssistantTool.expiry;
+bool isAccountTool(MerchantAssistantTool tool) => merchantToolSpec(tool).accountScoped;
+String merchantToolTitle(MerchantAssistantTool tool) => merchantToolSpec(tool).title;
 
 bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool) {
   if (isAccountTool(tool)) {
@@ -190,28 +203,11 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       Align(alignment: AlignmentDirectional.centerStart, child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
-          if (merchantToolSupported(widget.service, MerchantAssistantTool.catalog))
-            ActionChip(label: const Text('إدارة الأصناف'), avatar: const Icon(Icons.inventory_2_outlined),
-              onPressed: busy || shoppingOpen || !active ? null : () => submit('إدارة الأصناف')),
-          if (merchantToolSupported(widget.service, MerchantAssistantTool.stock))
-            ActionChip(label: const Text('إدارة المخزون'), avatar: const Icon(Icons.warehouse_outlined),
-              onPressed: busy || shoppingOpen || !active ? null : () => submit('إدارة المخزون')),
-          if (merchantToolSupported(widget.service, MerchantAssistantTool.expiry))
-            ActionChip(label: const Text('صلاحية المنتجات'), avatar: const Icon(Icons.event_busy_outlined),
-              onPressed: busy || shoppingOpen || !active ? null : () => submit('صلاحية المنتجات')),
-          for (final entry in const {
-            MerchantAssistantTool.orders: 'طلبات العملاء',
-            MerchantAssistantTool.shopping: 'التسوق',
-            MerchantAssistantTool.invoices: 'فواتيري',
-            MerchantAssistantTool.payments: 'مدفوعاتي',
-            MerchantAssistantTool.statement: 'كشف الحساب',
-            MerchantAssistantTool.voucherReport: 'تقرير السندات',
-            MerchantAssistantTool.receivables: 'مديونيات العملاء',
-          }.entries)
-            if (merchantToolSupported(widget.service, entry.key))
-              Padding(padding: const EdgeInsetsDirectional.only(start: 6),
-                child: ActionChip(label: Text(entry.value),
-                  onPressed: busy || shoppingOpen || !active ? null : () => submit(entry.value))),
+          for (final spec in assistantTools)
+            if (merchantToolSupported(widget.service, spec.tool))
+              Padding(padding: const EdgeInsetsDirectional.only(end: 6),
+                child: ActionChip(label: Text(spec.label), avatar: Icon(spec.icon, size: 18),
+                  onPressed: busy || shoppingOpen || !active ? null : () => submit(spec.label))),
         ])))),
       Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12),
         itemCount: turns.length + 1, itemBuilder: (context, index) {
@@ -224,6 +220,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
           final tool = turn.tool;
           if (tool != null) {
             if (index != 0) return Card(child: ListTile(
+              leading: Icon(merchantToolSpec(tool).icon),
               title: Text(merchantToolTitle(tool)),
               subtitle: const Text('أرسل الطلب مجدداً لفتح أداة حديثة.')));
             if (tool == MerchantAssistantTool.expiry) return AssistantExpiryCard(

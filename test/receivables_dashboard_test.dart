@@ -26,7 +26,7 @@ void main() {
         FinancialMetric('صافي المستحق', -1200, Icons.account_balance_outlined),
         FinancialMetric('المبالغ المتأخرة', 200, Icons.schedule),
       ]),
-    )))));
+    ))));
     expect(find.text('-1200 YER'), findsOneWidget);
     expect(find.text('200 YER'), findsOneWidget);
     expect(tester.takeException(), isNull);

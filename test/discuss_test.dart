@@ -228,6 +228,19 @@ class FakeVoucherReportAssistant extends FakeAssistant implements VoucherReporti
 }
 
 void main() {
+  test('assistant registry covers every tool and aliases are unambiguous', () {
+    expect(assistantTools.map((s) => s.tool).toSet(), MerchantAssistantTool.values.toSet());
+    expect(assistantTools.length, MerchantAssistantTool.values.length);
+    final commands = <String>{};
+    for (final spec in assistantTools) {
+      expect(spec.title, isNotEmpty);
+      for (final command in [spec.label, ...spec.aliases]) {
+        expect(commands.add(normalizeMerchantCommand(command)), isTrue);
+        expect(merchantAssistantTool(command), spec.tool);
+      }
+      expect(isAccountTool(spec.tool), spec.accountScoped);
+    }
+  });
   test('statement chart uses native period movements rather than balances', () {
     final points = statementMovementChart(const StatementPage(company: 4, currency: 'YER',
       opening: -25, debit: 100, credit: 70, closing: 5, current: 12,
