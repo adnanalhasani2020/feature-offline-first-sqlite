@@ -601,7 +601,16 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService, StockScrapService {
+  @override
+  Future<StockScrapOptions> stockScrapOptions(int company,int warehouse,StockBalance product)async=>
+    parseStockScrap(await _rpc('/merchant/v1/stock/scrap/options',
+      stockCountScope(company,warehouse,product)),company,warehouse,product);
+  @override
+  Future<String> applyStockScrap(int company,int warehouse,StockBalance product,ScrapLocation row,num quantity,int reason)async=>
+    parseStockScrapped(await _rpc('/merchant/v1/stock/scrap/apply',
+      stockScrapPayload(company,warehouse,product,row,quantity,reason)),company,warehouse,product,row,quantity,reason);
+
   @override
   Future<ReturnDispatchPreview> returnDispatchOptions(int company,int warehouse,int receipt,int returned)async=>
     parseReturnDispatch(await _rpc('/merchant/v1/stock/return/dispatch/options',
