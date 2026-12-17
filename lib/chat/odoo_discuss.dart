@@ -488,7 +488,31 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService {
+  @override
+  Future<VoucherRow> counterVoucher(int account, int? company, VoucherRow row,
+      VoucherDraft draft, String reason) async {
+    final result = await _rpc('/vouchers/v1/decide',
+      voucherCounterPayload(account, company, row, draft, reason));
+    final updated = parseVoucher(result, account, company);
+    if (updated.id != row.id || updated.revision != row.revision + 1 ||
+        updated.state != 'pending' || updated.paymentStatus != 'unlinked' ||
+        updated.proposer != (company == null ? 'customer' : 'merchant')) {
+      throw const ChatFailure('لم يتأكد المقترح. حدّث السند.');
+    }
+    return updated;
+  }
+
+  @override
+  Future<VoucherHistoryPage> voucherHistory(int account, int? company, int voucher, {int? before}) async {
+    if (account <= 0 || voucher <= 0 || (company != null && company <= 0) ||
+        (before != null && before <= 0)) throw const ChatFailure('بيانات السند غير صالحة.');
+    return parseVoucherHistory(await _rpc('/vouchers/v1/history', {
+      'voucher_id': voucher, if (company != null) 'company_id': company,
+      if (before != null) 'before_id': before,
+    }), account, company, voucher, before: before);
+  }
+
   @override
   Future<VoucherCurrencies> voucherCurrencies(int account, int? company) async {
     if (account <= 0 || (company != null && company <= 0)) throw const ChatFailure('حساب غير صالح.');
