@@ -17,7 +17,9 @@ class _VoucherPanelState extends State<VoucherPanel> {
   VoucherPage? page;
   bool busy = false;
   int generation = 0;
-  String? notice;
+  String? notice, pendingAction;
+  VoucherRow? pendingRow;
+  String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
   static const payments = {'unlinked':'غير مرتبط بدفعة محاسبية', 'linked':'مرتبط بدفعة أصلية',
@@ -31,7 +33,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   Future<void> load({int? before, String? message}) async {
     if (busy) return;
     final token = ++generation;
-    setState(() {busy = true; page = null; notice = message;});
+    setState(() {busy = true; page = null; notice = message; pendingRow = null; pendingAction = null; reason = '';});
     try {
       final result = await widget.service.vouchers(widget.account, widget.company, before: before);
       if (mounted && token == generation) setState(() => page = result);
@@ -43,37 +45,24 @@ class _VoucherPanelState extends State<VoucherPanel> {
     }
   }
 
-  Future<void> decide(VoucherRow row, String action) async {
-    if (busy || !row.actions(widget.company).contains(action) ||
+  void prepare(VoucherRow row, String action) {
+    if (busy || pendingRow != null || !row.actions(widget.company).contains(action) ||
         !(page?.rows.contains(row) ?? false)) return;
-    final controller = TextEditingController();
-    String? reason;
-    try {
-      reason = await showDialog<String>(context: context, builder: (context) =>
-        StatefulBuilder(builder: (context, update) => AlertDialog(
-          title: Text(actions[action]!),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text('السند ${row.id} — ${row.amount} ${row.currency} — النسخة ${row.revision}'),
-            if (action == 'accept')
-              const Text('هذه موافقة على الطلب فقط؛ الاعتماد والترحيل بيد المحاسب.'),
-            if (action == 'reject') TextField(controller: controller, maxLength: 1000,
-              decoration: const InputDecoration(labelText: 'سبب الرفض'),
-              onChanged: (_) => update(() {})),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('تراجع')),
-            FilledButton(onPressed: action == 'reject' && controller.text.trim().isEmpty
-              ? null : () => Navigator.pop(context, controller.text.trim()),
-              child: const Text('تأكيد الإجراء')),
-          ],
-        )));
-    } finally {controller.dispose();}
-    if (!mounted || reason == null || busy || !(page?.rows.contains(row) ?? false)) return;
+    setState(() {pendingRow = row; pendingAction = action; reason = '';});
+  }
+
+  Future<void> decide() async {
+    final row = pendingRow, action = pendingAction;
+    if (row == null || action == null || busy ||
+        !row.actions(widget.company).contains(action) ||
+        !(page?.rows.contains(row) ?? false) ||
+        (action == 'reject' && reason.trim().isEmpty)) return;
+    final decisionReason = reason.trim();
     final token = ++generation;
-    setState(() {busy = true; page = null; notice = null;});
+    setState(() {busy = true; page = null; notice = null; pendingRow = null; pendingAction = null; reason = '';});
     String message;
     try {
-      await widget.service.decideVoucher(widget.account, widget.company, row, action, reason);
+      await widget.service.decideVoucher(widget.account, widget.company, row, action, decisionReason);
       message = 'تم تسجيل الإجراء في أودو.';
     } catch (_) {
       message = 'لم يتأكد الإجراء؛ راجع الحالة الجديدة قبل أي محاولة أخرى.';
@@ -113,9 +102,26 @@ class _VoucherPanelState extends State<VoucherPanel> {
             ]),
             Wrap(spacing: 8, children: [
               for (final action in row.actions(widget.company))
-                OutlinedButton(onPressed: busy ? null : () => decide(row, action),
+                OutlinedButton(onPressed: busy || pendingRow != null ? null : () => prepare(row, action),
                   child: Text(actions[action]!)),
             ]),
+            if (pendingRow == row && pendingAction != null) ...[
+              Text('تأكيد ${actions[pendingAction]} — ${row.amount} ${row.currency} — النسخة ${row.revision}'),
+              if (pendingAction == 'accept')
+                const Text('هذه موافقة على الطلب فقط؛ الاعتماد والترحيل بيد المحاسب.'),
+              if (pendingAction == 'reject')
+                TextFormField(key: ValueKey('reason:${row.id}:${row.revision}'),
+                  initialValue: reason, maxLength: 1000,
+                  decoration: const InputDecoration(labelText: 'سبب الرفض'),
+                  onChanged: (value) => setState(() => reason = value)),
+              Wrap(spacing: 8, children: [
+                FilledButton(onPressed: pendingAction == 'reject' && reason.trim().isEmpty
+                  ? null : decide, child: const Text('تأكيد الإجراء')),
+                TextButton(onPressed: () => setState(() {
+                  pendingRow = null; pendingAction = null; reason = '';
+                }), child: const Text('تراجع')),
+              ]),
+            ],
             if (widget.company != null && (row.state == 'confirmed' ||
                 (row.state == 'pending' && row.proposer == 'customer')))
               const Text('الاعتماد المالي يتطلب المحاسب في أودو.'),
