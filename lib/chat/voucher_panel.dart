@@ -1,16 +1,20 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'voucher_service.dart';
 import 'voucher_submit_panel.dart';
 import 'voucher_history_panel.dart';
+import 'voucher_proofs.dart';
+import 'voucher_proof_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
   final int account;
   final int? company;
   final VoidCallback close;
+  final Future<Uint8List?> Function()? pickProof;
   const VoucherPanel({super.key, required this.service, required this.account,
-    required this.company, required this.close});
+    required this.company, required this.close, this.pickProof});
   @override
   State<VoucherPanel> createState() => _VoucherPanelState();
 }
@@ -20,7 +24,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   bool busy = false, creating = false;
   int generation = 0;
   String? notice, pendingAction;
-  VoucherRow? pendingRow, counterRow, historyRow;
+  VoucherRow? pendingRow, counterRow, historyRow, proofRow;
   String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
@@ -78,7 +82,12 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => historyRow != null
+  Widget build(BuildContext context) => proofRow != null
+    ? VoucherProofPanel(service: widget.service as VoucherProofService,
+        account: widget.account, company: widget.company, row: proofRow!,
+        pick: widget.pickProof ?? pickVoucherProof,
+        close: () {setState(() => proofRow = null); load();})
+    : historyRow != null
     ? VoucherHistoryPanel(service: widget.service as VoucherNegotiationService,
         account: widget.account, company: widget.company, voucher: historyRow!.id,
         close: () {setState(() => historyRow = null); load();})
@@ -122,6 +131,9 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
             ]),
             Wrap(spacing: 8, children: [
+              if (widget.service is VoucherProofService)
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => proofRow = row), child: const Text('إثباتات السند')),
               if (widget.service is VoucherNegotiationService)
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => historyRow = row), child: const Text('سجل التعديلات')),
