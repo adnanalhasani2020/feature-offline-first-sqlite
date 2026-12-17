@@ -566,7 +566,20 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService {
+  @override
+  Future<CatalogUnitsPage> catalogUnits(int company,String query,{int after=0}) async {
+    if(company<=0||query.length>100||after<0||after>2147483647)throw const ChatFailure('بحث الوحدات غير صالح.');
+    return parseCatalogUnits(await _rpc('/merchant/v1/catalog/admin/units',{
+      'company_id':company,'query':query.trim(),'after_id':after,
+    }),company,after);
+  }
+  @override
+  Future<CatalogAdminProduct> createCatalogProduct(int company,Map<String,dynamic> draft) async {
+    return parseCatalogCreated(await _rpc('/merchant/v1/catalog/admin/create',
+      catalogCreatePayload(company,draft)),draft);
+  }
+
   @override
   Future<CatalogAdminPage> adminCatalog(int company,String query,String status,{int after=0}) async {
     return parseCatalogAdminPage(await _rpc('/merchant/v1/catalog/admin/list',
