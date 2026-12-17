@@ -67,6 +67,32 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('multiple inquiry lines can be added and removed before sending', (tester) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('استفسار عن صنف'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'سكر');
+    await tester.ensureVisible(find.text('إضافة صنف آخر'));
+    await tester.tap(find.text('إضافة صنف آخر'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'رز');
+    await tester.ensureVisible(find.text('إضافة صنف آخر'));
+    await tester.tap(find.text('إضافة صنف آخر'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byTooltip('حذف الصنف 1'));
+    await tester.tap(find.byTooltip('حذف الصنف 1'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'زيت');
+    await insert(tester);
+    expect(service.sent, isEmpty);
+    await tester.tap(find.byTooltip('إرسال'));
+    await tester.pumpAndSettle();
+    expect(service.sent.single, contains('هل يتوفر رز؟'));
+    expect(service.sent.single, contains('هل يتوفر زيت؟'));
+    expect(service.sent.single, isNot(contains('سكر')));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('family conversations have no trade controls', (tester) async {
     await open(tester, family: true);
     expect(find.byIcon(Icons.add_box_outlined), findsNothing);
