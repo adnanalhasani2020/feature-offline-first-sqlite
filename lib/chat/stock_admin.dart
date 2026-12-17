@@ -199,7 +199,9 @@ class StockReceiptDetail {
   final String destination;
   final List<StockReceiptLine> lines;
   final List<StockReceipt> backorders;
-  const StockReceiptDetail(this.receipt,this.destination,this.lines,this.backorders);
+  final String? revision;
+  final int? precision;
+  const StockReceiptDetail(this.receipt,this.destination,this.lines,this.backorders,{this.revision,this.precision});
 }
 bool _optionalDate(Object? v)=>v==null||v is String&&
   RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$').hasMatch(v)&&DateTime.tryParse('${v}Z')!=null;
@@ -242,7 +244,7 @@ StockReceiptPage parseStockReceipts(Object? raw,int company,int warehouse,String
 }
 StockReceiptDetail parseStockReceipt(Object? raw,int company,int warehouse,int id){
   if(raw is! Map||raw['company_id']!=company||raw['warehouse_id']!=warehouse||
-    raw['basis']!='native_supplier_receipt'||raw['validation_supported']!=false||
+    raw['basis']!='native_supplier_receipt'||raw['validation_supported'] is! bool||
     !_text(raw['destination'],500)||raw['lines'] is! List||(raw['lines'] as List).length>100||
     raw['backorders'] is! List||(raw['backorders'] as List).length>50)_invalid();
   final receipt=_receipt(raw['receipt']);
@@ -269,5 +271,44 @@ StockReceiptDetail parseStockReceipt(Object? raw,int company,int warehouse,int i
     if(row.id<=last||row.backorderOf!=id)_invalid();
     last=row.id;backorders.add(row);
   }
-  return StockReceiptDetail(receipt,raw['destination'] as String,List.unmodifiable(lines),List.unmodifiable(backorders));
+  final supported=raw['validation_supported']==true;
+  final revision=raw['revision'],precision=raw['quantity_precision'];
+  if(supported&&(!_digest(revision)||precision is! int||precision<0||precision>15||
+      receipt.state!='assigned'||lines.isEmpty||lines.length>50||backorders.isNotEmpty||
+      lines.any((l)=>l.state!='assigned'||l.tracking!='none'||l.demand<=0||l.demand>100000)))_invalid();
+  if(!supported&&revision!=null)_invalid();
+  return StockReceiptDetail(receipt,raw['destination'] as String,List.unmodifiable(lines),List.unmodifiable(backorders),
+    revision:supported?revision as String:null,precision:supported?precision as int:null);
+}
+
+abstract class StockReceiptValidationService {
+  Future<StockReceiptDetail> validateReceipt(int company,int warehouse,StockReceiptDetail detail,Map<int,num> quantities);
+}
+Map<String,dynamic> stockReceiptValidationPayload(int company,int warehouse,StockReceiptDetail detail,Map<int,num> quantities){
+  if(!_digest(detail.revision)||detail.receipt.state!='assigned'||detail.precision==null||
+    detail.lines.isEmpty||detail.lines.length>50||quantities.length!=detail.lines.length||
+    !quantities.values.any((v)=>v>0))_invalid();
+  for(final line in detail.lines){
+    final qty=quantities[line.id];
+    if(qty==null||!qty.isFinite||qty<0||qty>line.demand||line.tracking!='none')_invalid();
+  }
+  return {...stockReceiptScope(company,warehouse),'picking_id':detail.receipt.id,
+    'revision':detail.revision,'confirmed':true,'quantities':[
+      for(final line in detail.lines){'move_id':line.id,'quantity':quantities[line.id]},
+    ]};
+}
+StockReceiptDetail parseValidatedReceipt(Object? raw,int company,int warehouse,StockReceiptDetail old,Map<int,num> quantities){
+  final result=parseStockReceipt(raw,company,warehouse,old.receipt.id);
+  if(result.receipt.state!='done'||result.revision!=null)_invalid();
+  // The backend verifies exact quantities by native product/unit, including
+  // split backorders. Verify the original move IDs and visible quantities here.
+  for(final line in old.lines){
+    final matching=result.lines.where((l)=>l.id==line.id).toList();
+    final expected=quantities[line.id]!;
+    if(expected>0&&(matching.length!=1||matching.single.received!=expected||
+      matching.single.product!=line.product||matching.single.unit!=line.unit))_invalid();
+    if(expected==0&&matching.any((l)=>(l.received??0)!=0))_invalid();
+  }
+  if(old.lines.any((l)=>quantities[l.id]!<l.demand)&&result.backorders.isEmpty)_invalid();
+  return result;
 }
