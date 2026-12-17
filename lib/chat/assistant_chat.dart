@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
-import 'dynamic_chat_card.dart';
+import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class AssistantTurn {
   final String? question;
@@ -116,18 +116,13 @@ class AssistantCard extends StatelessWidget {
         const SizedBox(height: 8),
         Text(reply.text),
         if (reply.kind == 'balance' && amount != null) ...[
-          DynamicChatCard(document: {
-            'version': 1,
-            'root': {'type': 'column', 'children': [
-              {'type': 'text', 'text': reply.merchant!},
-              {'type': 'metric',
-                'label': amount > 0 ? 'المبلغ المستحق عليك' : amount < 0 ? 'رصيد لصالحك' : 'صافي الرصيد صفر',
-                'value': '${amount.abs()} ${reply.currency!}'},
-              {'type': 'text', 'text': 'تاريخ الرصيد: ${reply.date!}'},
-              {'type': 'text', 'text': 'رقم الحساب: ${reply.accountId}'},
-              {'type': 'text', 'text': 'رصيد محاسبي من أودو؛ ليس حد ائتمان أو إذناً بالشراء.'},
-            ]},
-          }),
+          MatjariBalanceSummary(
+            merchant: reply.merchant!,
+            label: amount > 0 ? 'المبلغ المستحق عليك' : amount < 0 ? 'رصيد لصالحك' : 'صافي الرصيد صفر',
+            amount: '${amount.abs()} ${reply.currency!}',
+            date: reply.date!,
+            account: '${reply.accountId}',
+          ),
         ],
         if (reply.kind == 'choose_account')
           for (final choice in reply.choices) ListTile(
