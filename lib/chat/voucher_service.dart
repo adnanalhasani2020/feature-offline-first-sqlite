@@ -1,0 +1,87 @@
+import 'statement_service.dart';
+
+abstract class VoucherService {
+  Future<VoucherPage> vouchers(int account, int? company, {int? before});
+  Future<void> decideVoucher(int account, int? company, VoucherRow row,
+      String action, String reason);
+}
+
+class VoucherPage {
+  final List<VoucherRow> rows;
+  final int? next;
+  const VoucherPage(this.rows, this.next);
+}
+
+class VoucherRow {
+  final int id, account, company, revision;
+  final String kind, currency, date, method, state, paymentStatus, origin, proposer, reference, note;
+  final String? nativePayment;
+  final num amount;
+  const VoucherRow({required this.id, required this.account, required this.company,
+    required this.revision, required this.kind, required this.currency,
+    required this.date, required this.method, required this.state,
+    required this.paymentStatus, required this.origin, required this.proposer,
+    required this.reference, required this.note, required this.nativePayment,
+    required this.amount});
+
+  List<String> actions(int? companyId) {
+    if (state != 'pending' || paymentStatus != 'unlinked') return const [];
+    final side = companyId == null ? 'customer' : 'merchant';
+    return [
+      if (proposer != side) ...[if (side == 'customer') 'accept', 'reject'],
+      if (origin == side) 'withdraw',
+    ];
+  }
+}
+
+Never _invalid() => throw const FormatException('Invalid voucher response');
+bool _id(Object? v) => v is int && v > 0 && v <= 2147483647;
+bool _text(Object? v, int limit) => v is String && v.length <= limit;
+
+VoucherRow parseVoucher(Object? raw, int account, int? company) {
+  if (raw is! Map || !_id(raw['id']) || raw['account_id'] != account ||
+      !_id(raw['company_id']) || (company != null && raw['company_id'] != company) ||
+      !_id(raw['revision']) || !['receipt','disbursement'].contains(raw['kind']) ||
+      !_text(raw['currency'], 16) || raw['currency'] == '' ||
+      raw['amount'] is! num || !(raw['amount'] as num).isFinite ||
+      (raw['amount'] as num) <= 0 || raw['payment_date'] is! String ||
+      parseStatementDate(raw['payment_date'] as String) == null ||
+      !['cash','bank','other'].contains(raw['method']) ||
+      !['pending','confirmed','accepted','rejected','withdrawn','cancelled'].contains(raw['state']) ||
+      !['unlinked','linked','cancelled','reversed','needs_review'].contains(raw['payment_status']) ||
+      !['customer','merchant'].contains(raw['origin']) ||
+      !['customer','merchant'].contains(raw['proposer_side']) ||
+      !_text(raw['reference'],120) || !_text(raw['note'],1000) ||
+      (raw['native_payment_number'] != null && !_text(raw['native_payment_number'],200))) _invalid();
+  return VoucherRow(id: raw['id'] as int, account: account,
+    company: raw['company_id'] as int, revision: raw['revision'] as int,
+    kind: raw['kind'] as String, currency: raw['currency'] as String,
+    date: raw['payment_date'] as String, method: raw['method'] as String,
+    state: raw['state'] as String, paymentStatus: raw['payment_status'] as String,
+    origin: raw['origin'] as String, proposer: raw['proposer_side'] as String,
+    reference: raw['reference'] as String, note: raw['note'] as String,
+    nativePayment: raw['native_payment_number'] as String?, amount: raw['amount'] as num);
+}
+
+VoucherPage parseVoucherPage(Object? raw, int account, int? company, {int? before}) {
+  if (raw is! Map || raw['rows'] is! List || (raw['rows'] as List).length > 50) _invalid();
+  final rows = <VoucherRow>[];
+  var last = before;
+  for (final item in raw['rows'] as List) {
+    final row = parseVoucher(item, account, company);
+    if (last != null && row.id >= last) _invalid();
+    rows.add(row); last = row.id;
+  }
+  final next = raw['next_before_id'];
+  if (next != null && (!_id(next) || rows.isEmpty || next != last)) _invalid();
+  return VoucherPage(List.unmodifiable(rows), next as int?);
+}
+
+Map<String, dynamic> voucherDecisionPayload(int account, int? company,
+    VoucherRow row, String action, String reason) {
+  if (row.account != account || (company != null && row.company != company) ||
+      !row.actions(company).contains(action) || reason.length > 1000 ||
+      (action == 'reject' && reason.trim().isEmpty)) _invalid();
+  return {'voucher_id': row.id, 'revision': row.revision, 'action': action,
+    if (company != null) 'company_id': company, 'reason': reason.trim()};
+}
