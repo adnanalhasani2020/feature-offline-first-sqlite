@@ -1,0 +1,24 @@
+name: A2UI integration pilot
+on:
+  push:
+    paths:
+      - 'packages/matjari_a2ui/**'
+      - '.github/workflows/a2ui-pilot.yml'
+  pull_request:
+    paths:
+      - 'packages/matjari_a2ui/**'
+      - '.github/workflows/a2ui-pilot.yml'
+jobs:
+  a2ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/matjari_a2ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
