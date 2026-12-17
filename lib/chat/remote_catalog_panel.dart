@@ -35,8 +35,9 @@ class RemoteCatalogPanel extends StatefulWidget {
   final RemoteCatalogService service;
   final int account;
   final VoidCallback close;
+  final bool autoLoad, keepUnconfirmedOpen;
   const RemoteCatalogPanel({super.key, required this.service,
-    required this.account, required this.close});
+    required this.account, required this.close, this.autoLoad = false, this.keepUnconfirmedOpen = false});
   @override
   State<RemoteCatalogPanel> createState() => _RemoteCatalogPanelState();
 }
@@ -60,6 +61,12 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
   String? fulfillment, paymentMethod;
   static const fulfillmentLabels = {'pickup': 'استلام من المتجر', 'delivery': 'توصيل'};
   static const paymentLabels = {'credit': 'آجل', 'cash': 'نقدي — طلب فقط', 'bank': 'تحويل بنكي — طلب فقط'};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoLoad) search();
+  }
 
   Future<void> review() async {
     if (locked || reviewing || quantities.isEmpty || !canOrder) return;
@@ -337,7 +344,10 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
             TextButton(onPressed: busy ? null : () => setState(() => reviewing = false),
               child: const Text('تعديل الأصناف')),
           if (requestKey != null && !busy)
-            TextButton(onPressed: widget.close, child: const Text('العودة لمراجعة عروض الأسعار قبل أي طلب جديد')),
+            if (widget.keepUnconfirmedOpen)
+              const Text('ابقَ في الأداة وأعد إرسال الطلب نفسه حتى يتأكد. لا تبدأ طلباً جديداً.')
+            else
+              TextButton(onPressed: widget.close, child: const Text('العودة لمراجعة عروض الأسعار قبل أي طلب جديد')),
         ],
       ],
       if (page?.products.isEmpty == true) const Text('لا توجد أصناف مطابقة.'),

@@ -11,6 +11,7 @@ import 'financial_documents.dart';
 import 'financial_documents_panel.dart';
 import 'statement_service.dart';
 import 'statement_panel.dart';
+import 'remote_catalog_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class AssistantTurn {
@@ -101,7 +102,7 @@ class AssistantChatPage extends StatefulWidget {
 class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindingObserver {
   final composer = TextEditingController();
   List<AssistantTurn> turns = [];
-  bool busy = false, active = true;
+  bool busy = false, active = true, shoppingOpen = false;
   int generation = 0;
   String? error;
   @override
@@ -111,17 +112,20 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   }
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    active = state == AppLifecycleState.resumed;
-    if (!active && mounted) clear();
+    if (!mounted) return;
+    setState(() => active = state == AppLifecycleState.resumed);
+    // Retain the active cart and retry key in memory, hidden while inactive.
+    if (!active && !shoppingOpen) clear();
   }
   void clear() {
+    if (shoppingOpen) return;
     generation++;
     composer.clear();
     setState(() {turns = []; busy = false; error = null;});
   }
   Future<void> submit(String question, {AssistantChoice? choice, String? merchant}) async {
     final value = question.trim();
-    if (!active || busy || value.isEmpty || value.length > 500) return;
+    if (!active || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
     final service = widget.service;
     final tool = choice == null ? merchantAssistantTool(value) : null;
     if (tool != null && merchantToolSupported(service, tool)) {
@@ -164,25 +168,27 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     super.dispose();
   }
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !shoppingOpen,
+    child: Scaffold(
     appBar: AppBar(title: const Text('مساعد متجري'), actions: [
-      IconButton(onPressed: busy ? null : openCatalog, tooltip: 'البحث عن الأصناف', icon: const Icon(Icons.storefront)),
-      IconButton(onPressed: clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
+      IconButton(onPressed: busy || shoppingOpen || !active ? null : openCatalog, tooltip: 'البحث عن الأصناف', icon: const Icon(Icons.storefront)),
+      IconButton(onPressed: shoppingOpen || !active ? null : clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
     ]),
-    body: SafeArea(child: Column(children: [
+    body: Offstage(offstage: !active, child: SafeArea(child: Column(children: [
       const Padding(padding: EdgeInsets.all(12), child: Text('مساعد محلي: الاستعلامات للقراءة، وإدارة المتجر من الأدوات المصرح بها بعد التأكيد. لا تُرسل البيانات إلى نموذج خارجي.')),
       Align(alignment: AlignmentDirectional.centerStart, child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12),
         child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
           if (merchantToolSupported(widget.service, MerchantAssistantTool.catalog))
             ActionChip(label: const Text('إدارة الأصناف'), avatar: const Icon(Icons.inventory_2_outlined),
-              onPressed: busy || !active ? null : () => submit('إدارة الأصناف')),
+              onPressed: busy || shoppingOpen || !active ? null : () => submit('إدارة الأصناف')),
           if (merchantToolSupported(widget.service, MerchantAssistantTool.stock))
             ActionChip(label: const Text('إدارة المخزون'), avatar: const Icon(Icons.warehouse_outlined),
-              onPressed: busy || !active ? null : () => submit('إدارة المخزون')),
+              onPressed: busy || shoppingOpen || !active ? null : () => submit('إدارة المخزون')),
           if (merchantToolSupported(widget.service, MerchantAssistantTool.expiry))
             ActionChip(label: const Text('صلاحية المنتجات'), avatar: const Icon(Icons.event_busy_outlined),
-              onPressed: busy || !active ? null : () => submit('صلاحية المنتجات')),
+              onPressed: busy || shoppingOpen || !active ? null : () => submit('صلاحية المنتجات')),
           for (final entry in const {
             MerchantAssistantTool.orders: 'طلبات العملاء',
             MerchantAssistantTool.shopping: 'التسوق',
@@ -193,7 +199,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
             if (merchantToolSupported(widget.service, entry.key))
               Padding(padding: const EdgeInsetsDirectional.only(start: 6),
                 child: ActionChip(label: Text(entry.value),
-                  onPressed: busy || !active ? null : () => submit(entry.value))),
+                  onPressed: busy || shoppingOpen || !active ? null : () => submit(entry.value))),
         ])))),
       Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12),
         itemCount: turns.length + 1, itemBuilder: (context, index) {
@@ -214,7 +220,8 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               warehouses: widget.service as StockAdminService,
               expiry: widget.service as StockExpiryService);
             if (isAccountTool(tool)) return AssistantAccountToolCard(
-              key: ObjectKey(turn), service: widget.service, tool: tool);
+              key: ObjectKey(turn), service: widget.service, tool: tool,
+              onShoppingOpen: (value) => setState(() => shoppingOpen = value));
             return AssistantMerchantCard(key: ObjectKey(turn), service: widget.service, tool: tool);
           }
           final reply = turn.reply!;
@@ -225,14 +232,16 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       if (busy) const LinearProgressIndicator(),
       if (error != null) Padding(padding: const EdgeInsets.all(8), child: Text(error!,
         style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      if (shoppingOpen) const Padding(padding: EdgeInsets.all(6),
+        child: Text('أغلق أداة التسوق قبل بدء طلب أو محادثة أخرى.')),
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
-        Expanded(child: TextField(controller: composer, enabled: !busy, maxLength: 500,
+        Expanded(child: TextField(controller: composer, enabled: !busy && !shoppingOpen, maxLength: 500,
           minLines: 1, maxLines: 3, onSubmitted: submit,
           decoration: const InputDecoration(hintText: 'اكتب سؤالاً أو اختر أداة…', counterText: '', border: OutlineInputBorder()))),
-        IconButton.filled(onPressed: busy ? null : () => submit(composer.text),
+        IconButton.filled(onPressed: busy || shoppingOpen ? null : () => submit(composer.text),
           tooltip: 'إرسال السؤال', icon: const Icon(Icons.send))
       ])),
-    ])));
+    ])))));
 }
 
 // Private merchant report. Reuse the native report, with company and warehouse
@@ -368,7 +377,9 @@ class _AssistantMerchantCardState extends State<AssistantMerchantCard> {
 class AssistantAccountToolCard extends StatefulWidget {
   final AssistantService service;
   final MerchantAssistantTool tool;
-  const AssistantAccountToolCard({super.key, required this.service, required this.tool});
+  final ValueChanged<bool> onShoppingOpen;
+  const AssistantAccountToolCard({super.key, required this.service, required this.tool,
+    required this.onShoppingOpen});
   @override
   State<AssistantAccountToolCard> createState() => _AssistantAccountToolCardState();
 }
@@ -397,10 +408,13 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> {
       if (mounted) setState(() => busy = false);
     }
   }
-  void openShopping(MerchantChatAccount account) {
-    // Keep existing order-request idempotency and retry workflow in its own thread.
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
-      MerchantAccountThread(service: widget.service as MerchantChatService, account: account)));
+  void openTool() {
+    if (widget.tool == MerchantAssistantTool.shopping) widget.onShoppingOpen(true);
+    setState(() => opened = true);
+  }
+  void closeTool() {
+    setState(() => opened = false);
+    if (widget.tool == MerchantAssistantTool.shopping) widget.onShoppingOpen(false);
   }
   @override
   Widget build(BuildContext context) {
@@ -421,18 +435,20 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> {
         if (next != null && !opened) TextButton(onPressed: busy ? null : () => load(append: true),
           child: const Text('المزيد من الحسابات')),
         if (account != null && !opened) FilledButton(
-          onPressed: busy ? null : () {
-            if (widget.tool == MerchantAssistantTool.shopping) {openShopping(account);}
-            else {setState(() => opened = true);}
-          },
-          child: Text(widget.tool == MerchantAssistantTool.shopping ? 'فتح محادثة التاجر والكتالوج' : 'عرض المستندات')),
-        if (account != null && opened) SizedBox(height: 480, child:
-          widget.tool == MerchantAssistantTool.statement
-            ? StatementPanel(service: widget.service as StatementService,
-                account: account.id, close: () => setState(() => opened = false))
-            : FinancialDocumentsPanel(service: widget.service as FinancialDocumentService,
-                account: account.id, initialPayments: widget.tool == MerchantAssistantTool.payments,
-                autoLoad: true, close: () => setState(() => opened = false))),
+          onPressed: busy ? null : openTool,
+          child: Text(widget.tool == MerchantAssistantTool.shopping ? 'فتح كتالوج التاجر' :
+            widget.tool == MerchantAssistantTool.statement ? 'عرض كشف الحساب' : 'عرض المستندات')),
+        if (account != null && opened) SizedBox(height: 480, child: switch (widget.tool) {
+          MerchantAssistantTool.shopping => RemoteCatalogPanel(
+            key: ValueKey('shopping:${account.id}'),
+            service: widget.service as RemoteCatalogService, account: account.id,
+            autoLoad: true, keepUnconfirmedOpen: true, close: closeTool),
+          MerchantAssistantTool.statement => StatementPanel(service: widget.service as StatementService,
+            account: account.id, close: closeTool),
+          _ => FinancialDocumentsPanel(service: widget.service as FinancialDocumentService,
+            account: account.id, initialPayments: widget.tool == MerchantAssistantTool.payments,
+            autoLoad: true, close: closeTool),
+        }),
       ],
     )));
   }

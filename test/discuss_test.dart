@@ -7,6 +7,7 @@ import 'package:matjari_merchant/chat/chat_media.dart';
 import 'package:matjari_merchant/chat/conversation_info.dart';
 import 'package:matjari_merchant/chat/merchant_chat.dart';
 import 'package:matjari_merchant/chat/assistant_chat.dart';
+import 'package:matjari_merchant/chat/remote_catalog_panel.dart';
 import 'package:matjari_merchant/chat/stock_admin.dart';
 import 'package:matjari_merchant/chat/financial_documents.dart';
 import 'package:matjari_merchant/chat/catalog_admin.dart';
@@ -197,7 +198,41 @@ class FakeFinancialAssistant extends FakeAssistant implements FinancialDocumentS
   Future<NativeInvoice> financialInvoice(int account, int invoice, {int after = 0}) async =>
     throw StateError('Unexpected invoice request');
 }
+class FakeShoppingAssistant extends FakeExpiryAssistant implements RemoteCatalogService {
+  int? shoppingAccount;
+  @override
+  Future<RemoteCatalogPage> remoteCatalog(int account, String query, {int after = 0}) async {
+    shoppingAccount = account;
+    return const RemoteCatalogPage([AssistantProduct(8, 'سكر', 'كيلو', 'available')], null);
+  }
+}
+
 void main() {
+  testWidgets('shopping opens scoped catalog inline and locks conversation until closed', (tester) async {
+    final service = FakeShoppingAssistant();
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    final chip = find.widgetWithText(ActionChip, 'التسوق');
+    await tester.ensureVisible(chip);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    expect(service.shoppingAccount, isNull);
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('متجر النور — 12').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('فتح كتالوج التاجر'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AssistantChatPage), findsOneWidget);
+    expect(find.byType(RemoteCatalogPanel), findsOneWidget);
+    expect(service.shoppingAccount, 12);
+    expect(tester.widget<IconButton>(find.byTooltip('مسح المحادثة')).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.byTooltip('إرسال السؤال')).onPressed, isNull);
+    await tester.ensureVisible(find.text('العودة للمحادثة'));
+    await tester.tap(find.text('العودة للمحادثة'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RemoteCatalogPanel), findsNothing);
+    expect(tester.widget<IconButton>(find.byTooltip('مسح المحادثة')).onPressed, isNotNull);
+  });
   test('customer and seller commands route to distinct scopes', () {
     expect(merchantAssistantTool('طلبات العملاء'), MerchantAssistantTool.orders);
     expect(merchantAssistantTool('فواتيري'), MerchantAssistantTool.invoices);
