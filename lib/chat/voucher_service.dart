@@ -163,3 +163,63 @@ Map<String, dynamic> voucherSubmitPayload(int account, int? company, String key,
     'amount': amount, 'payment_date': draft.date, 'method': draft.method,
     'reference': draft.reference.trim(), 'note': draft.note.trim()};
 }
+
+abstract class VoucherNegotiationService {
+  Future<VoucherRow> counterVoucher(int account, int? company, VoucherRow row,
+      VoucherDraft draft, String reason);
+  Future<VoucherHistoryPage> voucherHistory(int account, int? company, int voucher, {int? before});
+}
+
+bool canCounterVoucher(VoucherRow row, int? company) =>
+    row.state == 'pending' && row.paymentStatus == 'unlinked' &&
+    (company == null || row.company == company) &&
+    row.proposer != (company == null ? 'customer' : 'merchant');
+
+Map<String, dynamic> voucherCounterPayload(int account, int? company,
+    VoucherRow row, VoucherDraft draft, String reason) {
+  if (row.account != account || !canCounterVoucher(row, company) ||
+      draft.kind != row.kind || reason.trim().isEmpty || reason.length > 1000 ||
+      reason.contains('\u0000')) _invalid();
+  final validated = voucherSubmitPayload(account, company, 'counter_validation', draft);
+  return {'voucher_id': row.id, 'revision': row.revision, 'action': 'counter',
+    if (company != null) 'company_id': company, 'reason': reason.trim(),
+    'proposal': {for (final field in ['currency_id','amount','payment_date','method','reference','note'])
+      field: validated[field]}};
+}
+
+class VoucherHistoryEvent {
+  final int id, revision;
+  final String side, action, reason, date;
+  final VoucherRow snapshot;
+  const VoucherHistoryEvent(this.id, this.revision, this.side, this.action,
+    this.reason, this.date, this.snapshot);
+}
+
+class VoucherHistoryPage {
+  final List<VoucherHistoryEvent> rows;
+  final int? next;
+  const VoucherHistoryPage(this.rows, this.next);
+}
+
+VoucherHistoryPage parseVoucherHistory(Object? raw, int account, int? company,
+    int voucher, {int? before}) {
+  if (raw is! Map || raw['rows'] is! List || (raw['rows'] as List).length > 50) _invalid();
+  final rows = <VoucherHistoryEvent>[];
+  var last = before;
+  for (final item in raw['rows'] as List) {
+    if (item is! Map || !_id(item['id']) || !_id(item['revision']) ||
+        !['merchant','customer'].contains(item['side']) ||
+        !_text(item['action'],80) || !_text(item['reason'],1000) ||
+        !_text(item['date'],40)) _invalid();
+    final id = item['id'] as int;
+    final snapshot = parseVoucher(item['snapshot'], account, company);
+    if ((last != null && id >= last) || snapshot.id != voucher ||
+        snapshot.revision != item['revision']) _invalid();
+    last = id;
+    rows.add(VoucherHistoryEvent(id, item['revision'] as int, item['side'] as String,
+      item['action'] as String, item['reason'] as String, item['date'] as String, snapshot));
+  }
+  final next = raw['next_before_id'];
+  if (next != null && (!_id(next) || rows.isEmpty || next != last)) _invalid();
+  return VoucherHistoryPage(List.unmodifiable(rows), next as int?);
+}
