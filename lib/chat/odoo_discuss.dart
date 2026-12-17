@@ -414,12 +414,39 @@ abstract class RemoteCatalogService {
   Future<RemoteCatalogPage> remoteCatalog(int account, String query, {int after = 0});
 }
 
+abstract class RemoteOrderService {
+  Future<String> submitRemoteOrder(int account, String key, Map<int, int> quantities);
+}
+
+Map<String, dynamic> remoteOrderPayload(int account, String key, Map<int, int> quantities) {
+  if (account <= 0 || !RegExp(r'^[a-f0-9]{32}$').hasMatch(key) ||
+      quantities.isEmpty || quantities.length > 50 ||
+      quantities.entries.any((entry) => entry.key <= 0 || entry.value <= 0 || entry.value > 100000)) {
+    throw const ChatFailure('تحقق من الأصناف والكميات.');
+  }
+  return {'account_id': account, 'key': key, 'lines': [
+    for (final entry in quantities.entries)
+      {'product_id': entry.key, 'quantity': entry.value},
+  ]};
+}
+
 abstract class QuoteService {
   Future<Map> quotes(int account, int? company, int? before);
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService {
+  @override
+  Future<String> submitRemoteOrder(int account, String key, Map<int, int> quantities) async {
+    final result = await _rpc('/merchant/v1/remote/submit',
+      remoteOrderPayload(account, key, quantities));
+    if (result is! Map || result['id'] is! int || (result['id'] as int) <= 0 ||
+        result['number'] is! String || (result['number'] as String).trim().isEmpty) {
+      throw const ChatFailure('لم يتأكد تسجيل الطلب.');
+    }
+    return result['number'] as String;
+  }
+
   @override
   Future<RemoteCatalogPage> remoteCatalog(int account, String query, {int after = 0}) async {
     if (account <= 0 || query.length > 100 || after < 0 || after > 2147483647) {
