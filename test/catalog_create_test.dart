@@ -55,6 +55,8 @@ void main(){
     await tester.pumpAndSettle();
     expect(stub.calls.length,1);
     await tester.scrollUntilVisible(find.text('إعادة المحاولة بنفس البيانات'),150,scrollable:scroll);
+    await tester.ensureVisible(find.text('إعادة المحاولة بنفس البيانات'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('إعادة المحاولة بنفس البيانات'));
     await tester.pumpAndSettle();
     expect(stub.calls.length,2);
