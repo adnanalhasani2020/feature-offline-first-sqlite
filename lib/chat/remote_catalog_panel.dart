@@ -50,6 +50,9 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
   int generation = 0;
   final cart = <int, AssistantProduct>{};
   final quantities = <int, num>{};
+  final selectedUnits=<int,SaleUnit>{};
+  String saleUnitName(AssistantProduct p)=>selectedUnits[p.id]?.name??p.unit;
+  bool get canChooseUnit=>widget.service is RemoteUnitOrderService;
   int? precision;
   String? requestKey, receipt;
   bool reviewing = false;
@@ -103,6 +106,7 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
       if (quantity <= 0) {
         cart.remove(product.id);
         quantities.remove(product.id);
+        selectedUnits.remove(product.id);
       } else {
         cart[product.id] = product;
         quantities[product.id] = quantity;
@@ -120,7 +124,7 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
         content: TextFormField(initialValue: input, autofocus: true,
           maxLength: 32, keyboardType: TextInputType.numberWithOptions(decimal: (precision ?? 0) > 0),
           onChanged: (value) {input = value; update(() => errorText = null);},
-          decoration: InputDecoration(labelText: product.unit, errorText: errorText,
+          decoration: InputDecoration(labelText: saleUnitName(product), errorText: errorText,
             helperText: precision == null ? 'الدقة غير متاحة؛ أعداد صحيحة فقط' : 'الدقة من أودو: $precision')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
@@ -136,6 +140,39 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
     if (mounted && result != null) setQuantity(product, result);
   }
 
+  Future<void> chooseUnit(AssistantProduct product) async {
+    if(locked||reviewing||!canChooseUnit||product.saleUnits.length<2||!cart.containsKey(product.id))return;
+    var unitId=selectedUnits[product.id]?.id??product.baseUnitId;
+    var input=formatOdooQuantity(quantities[product.id]??1);
+    final result=await showDialog<(SaleUnit,num)>(context:context,builder:(context)=>
+      StatefulBuilder(builder:(context,update){
+        final unit=product.saleUnits.where((u)=>u.id==unitId).firstOrNull;
+        final quantity=parseOdooQuantity(input,precision);
+        return AlertDialog(title:Text('وحدة بيع ${product.name}'),
+          content:Column(mainAxisSize:MainAxisSize.min,children:[
+            DropdownButtonFormField<int>(value:unitId,isExpanded:true,
+              decoration:const InputDecoration(labelText:'وحدة البيع'),
+              items:[for(final u in product.saleUnits)DropdownMenuItem(value:u.id,child:Text(u.name))],
+              onChanged:(id)=>update(()=>unitId=id)),
+            if(unit!=null)Text('كل ${unit.name} = ${formatOdooQuantity(unit.baseQuantity)} ${product.unit}'),
+            TextFormField(initialValue:input,keyboardType:const TextInputType.numberWithOptions(decimal:true),
+              maxLength:32,decoration:const InputDecoration(labelText:'الكمية بالوحدة المختارة'),
+              onChanged:(value)=>update(()=>input=value)),
+            const Text('تأكد من الكمية بالوحدة الجديدة. أودو يحسب التحويل والسعر النهائي.'),
+          ]),actions:[
+            TextButton(onPressed:()=>Navigator.pop(context),child:const Text('إلغاء')),
+            FilledButton(onPressed:unit==null||quantity==null?null:()=>Navigator.pop(context,(unit,quantity)),
+              child:const Text('اعتماد الوحدة')),
+          ]);
+      }));
+    if(!mounted||result==null||locked||reviewing)return;
+    setQuantity(product,result.$2);
+    setState((){
+      if(result.$1.id==product.baseUnitId){selectedUnits.remove(product.id);}
+      else{selectedUnits[product.id]=result.$1;}
+    });
+  }
+
   Future<void> submit() async {
     if (busy || !reviewing || quantities.isEmpty || !canOrder ||
         options == null || !options!.fulfillment.contains(fulfillment) ||
@@ -146,12 +183,17 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
     final token = ++generation;
     setState(() {busy = true; error = null; receipt = null;});
     try {
-      final number = await (widget.service as RemoteOrderService).submitRemoteOrder(
-        widget.account, requestKey!, Map<int, num>.unmodifiable(quantities),
-        fulfillment: fulfillment!, paymentMethod: paymentMethod!);
+      final service=widget.service;
+      final amounts=Map<int,num>.unmodifiable(quantities);
+      final number=selectedUnits.isNotEmpty
+        ? await (service as RemoteUnitOrderService).submitRemoteUnitOrder(
+          widget.account,requestKey!,amounts,Map.unmodifiable({for(final e in selectedUnits.entries)e.key:e.value.id}),
+          fulfillment:fulfillment!,paymentMethod:paymentMethod!)
+        : await (service as RemoteOrderService).submitRemoteOrder(
+          widget.account,requestKey!,amounts,fulfillment:fulfillment!,paymentMethod:paymentMethod!);
       if (mounted && token == generation) setState(() {
         receipt = number; requestKey = null; reviewing = false; options = null; fulfillment = null; paymentMethod = null;
-        cart.clear(); quantities.clear();
+        cart.clear(); quantities.clear(); selectedUnits.clear();
       });
     } catch (_) {
       if (mounted && token == generation) setState(() =>
@@ -246,13 +288,17 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
               headers: const ['الصنف', 'الكمية', 'الوحدة'],
               rows: [
                 for (final product in cart.values.skip(start).take(25))
-                  [product.name, formatOdooQuantity(quantities[product.id]!), product.unit],
+                  [product.name, formatOdooQuantity(quantities[product.id]!), saleUnitName(product)],
               ],
             )
         else
         for (final product in cart.values)
           ListTile(title: Text(product.name),
-            subtitle: Text('${formatOdooQuantity(quantities[product.id]!)} ${product.unit}'),
+            subtitle: Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Text('${formatOdooQuantity(quantities[product.id]!)} ${saleUnitName(product)}'),
+              if(canChooseUnit&&product.saleUnits.length>1)TextButton(
+                onPressed:locked||reviewing?null:()=>chooseUnit(product),child:const Text('تغيير وحدة البيع')),
+            ]),
             onTap: locked || reviewing ? null : () => editQuantity(product),
             trailing: Wrap(children: [
               IconButton(tooltip: 'تعديل كمية ${product.name}', icon: const Icon(Icons.edit_outlined),
