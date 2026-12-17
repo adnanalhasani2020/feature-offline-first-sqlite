@@ -15,14 +15,16 @@ class VoucherPage {
 class VoucherRow {
   final int id, account, company, revision;
   final String kind, currency, date, method, state, paymentStatus, origin, proposer, reference, note;
-  final String? nativePayment;
+  final String? nativePayment, cancellationSide;
+  final String cancellationState, cancellationReason;
   final num amount;
   const VoucherRow({required this.id, required this.account, required this.company,
     required this.revision, required this.kind, required this.currency,
     required this.date, required this.method, required this.state,
     required this.paymentStatus, required this.origin, required this.proposer,
     required this.reference, required this.note, required this.nativePayment,
-    required this.amount});
+    required this.amount, this.cancellationState = 'unknown',
+    this.cancellationSide, this.cancellationReason = ''});
 
   List<String> actions(int? companyId) {
     if (state != 'pending' || paymentStatus != 'unlinked') return const [];
@@ -53,7 +55,16 @@ VoucherRow parseVoucher(Object? raw, int account, int? company) {
       !['customer','merchant'].contains(raw['proposer_side']) ||
       !_text(raw['reference'],120) || !_text(raw['note'],1000) ||
       (raw['native_payment_number'] != null && !_text(raw['native_payment_number'],200))) _invalid();
+  final cancelState = raw['cancellation_state'] ?? 'unknown';
+  final cancelSide = raw['cancellation_side'];
+  final cancelReason = raw['cancellation_reason'] ?? '';
+  if (!['unknown','none','pending','rejected','agreed','resolved','withdrawn'].contains(cancelState) ||
+      (cancelSide != null && !['merchant','customer'].contains(cancelSide)) ||
+      (['pending','agreed'].contains(cancelState) && cancelSide == null) ||
+      !_text(cancelReason,1000)) _invalid();
   return VoucherRow(id: raw['id'] as int, account: account,
+    cancellationState: cancelState as String, cancellationSide: cancelSide as String?,
+    cancellationReason: cancelReason as String,
     company: raw['company_id'] as int, revision: raw['revision'] as int,
     kind: raw['kind'] as String, currency: raw['currency'] as String,
     date: raw['payment_date'] as String, method: raw['method'] as String,
@@ -222,4 +233,57 @@ VoucherHistoryPage parseVoucherHistory(Object? raw, int account, int? company,
   final next = raw['next_before_id'];
   if (next != null && (!_id(next) || rows.isEmpty || next != last)) _invalid();
   return VoucherHistoryPage(List.unmodifiable(rows), next as int?);
+}
+
+abstract class VoucherCancellationService {
+  Future<VoucherRow> cancelVoucher(int account, int? company, VoucherRow row,
+      String action, String reason);
+}
+
+List<String> voucherCancellationActions(VoucherRow row, int? company) {
+  if ((company != null && row.company != company) ||
+      !['confirmed','accepted'].contains(row.state)) return const [];
+  if (['none','rejected','withdrawn'].contains(row.cancellationState)) return const ['request'];
+  if (row.cancellationState != 'pending') return const [];
+  final side = company == null ? 'customer' : 'merchant';
+  return row.cancellationSide == side ? const ['withdraw'] : const ['accept','reject'];
+}
+
+bool cancellationNeedsReason(String action) => ['request','reject'].contains(action);
+
+String voucherCancellationPath(String action) {
+  switch (action) {
+    case 'request': return '/vouchers/v1/cancel/request';
+    case 'withdraw': return '/vouchers/v1/cancel/withdraw';
+    case 'accept':
+    case 'reject': return '/vouchers/v1/cancel/decide';
+    default: _invalid();
+  }
+}
+
+Map<String,dynamic> voucherCancellationPayload(int account, int? company,
+    VoucherRow row, String action, String reason) {
+  if (!_id(account) || row.account != account ||
+      !voucherCancellationActions(row, company).contains(action) ||
+      reason.length > 1000 || reason.contains('\u0000') ||
+      (cancellationNeedsReason(action) && reason.trim().isEmpty)) _invalid();
+  return {'voucher_id':row.id,'revision':row.revision,
+    if (company != null) 'company_id':company,
+    if (action != 'withdraw') 'reason':reason.trim(),
+    if (action == 'accept' || action == 'reject') 'accept':action == 'accept'};
+}
+
+bool validCancellationResult(VoucherRow original, VoucherRow result, String action) {
+  if (result.id != original.id || result.account != original.account ||
+      result.company != original.company || result.revision != original.revision + 1) return false;
+  switch (action) {
+    case 'request': return result.state == original.state && result.cancellationState == 'pending';
+    case 'reject': return result.state == original.state && result.cancellationState == 'rejected';
+    case 'withdraw': return result.state == original.state && result.cancellationState == 'withdrawn';
+    case 'accept':
+      return (result.state == original.state && result.cancellationState == 'agreed') ||
+        (original.state == 'confirmed' && result.state == 'cancelled' &&
+          result.cancellationState == 'resolved' && result.paymentStatus == 'unlinked');
+    default: return false;
+  }
 }
