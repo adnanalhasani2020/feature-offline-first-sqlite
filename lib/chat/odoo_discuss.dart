@@ -601,7 +601,19 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService {
+  @override
+  Future<StockReceiptPage> stockReceipts(int company,int warehouse,String status,String query,{int? before})async=>
+    parseStockReceipts(await _rpc('/merchant/v1/stock/receipts',
+      stockReceiptsPayload(company,warehouse,status,query,before:before)),
+      company,warehouse,status,before:before);
+  @override
+  Future<StockReceiptDetail> stockReceipt(int company,int warehouse,int receipt)async{
+    if(receipt<=0||receipt>2147483647)throw const ChatFailure('الاستلام غير صالح.');
+    return parseStockReceipt(await _rpc('/merchant/v1/stock/receipt',
+      {...stockReceiptScope(company,warehouse),'picking_id':receipt}),company,warehouse,receipt);
+  }
+
   @override
   Future<StockHistoryPage> stockHistory(int company,int warehouse,StockBalance product,
     String start,String end,String direction,{int? before})async=>
