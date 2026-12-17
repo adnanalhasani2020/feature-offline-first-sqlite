@@ -7,8 +7,8 @@ abstract class VoucherReversalService {
 
 List<String> voucherReversalActions(VoucherRow row,int? company) {
   if(company==null || company!=row.company || row.state!='accepted' ||
-      row.cancellationState!='agreed' || row.nativePayment==null ||
-      row.nativePayment!.isEmpty) return const [];
+      row.cancellationState!='agreed' ||
+      (row.paymentId==null && (row.nativePayment==null || row.nativePayment!.isEmpty))) return const [];
   return [
     if(row.paymentStatus=='cancelled') 'resolve',
     if(row.paymentStatus=='needs_review' || row.paymentStatus=='linked') 'link',
@@ -44,7 +44,8 @@ VoucherRow parseReversalResult(Object? raw,int account,int company,VoucherRow or
   if(row.id!=original.id || row.revision!=original.revision+1 ||
       row.state!='cancelled' || row.cancellationState!='resolved' ||
       row.amount!=original.amount || row.currency!=original.currency ||
-      row.nativePayment!=original.nativePayment ||
+      (original.paymentId!=null && row.paymentId!=original.paymentId) ||
+      (original.nativePayment!=null && row.nativePayment!=original.nativePayment) ||
       row.paymentStatus!=(action=='resolve'?'cancelled':'reversed')) {
     throw const FormatException('Unconfirmed reversal');
   }
