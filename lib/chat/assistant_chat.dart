@@ -453,7 +453,9 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> {
           child: Text(widget.tool == MerchantAssistantTool.shopping ? 'فتح كتالوج التاجر' :
             widget.tool == MerchantAssistantTool.statement ? 'عرض كشف الحساب' :
             widget.tool == MerchantAssistantTool.voucherReport ? 'فتح تقرير السندات' : 'عرض المستندات')),
-        if (account != null && opened) SizedBox(height: 480, child: switch (widget.tool) {
+        if (account != null && opened) SizedBox(
+          height: (MediaQuery.sizeOf(context).height * .65).clamp(320.0, 480.0).toDouble(),
+          child: switch (widget.tool) {
           MerchantAssistantTool.shopping => RemoteCatalogPanel(
             key: ValueKey('shopping:${account.id}'),
             service: widget.service as RemoteCatalogService, account: account.id,

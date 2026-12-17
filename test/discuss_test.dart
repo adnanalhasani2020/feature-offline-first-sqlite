@@ -257,6 +257,8 @@ void main() {
     expect(service.company, isNull);
   });
   testWidgets('shopping opens scoped catalog inline and locks conversation until closed', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1100));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = FakeShoppingAssistant();
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
     final chip = find.widgetWithText(ActionChip, 'التسوق');

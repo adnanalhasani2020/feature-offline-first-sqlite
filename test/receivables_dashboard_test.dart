@@ -1,4 +1,6 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:matjari_a2ui/financial_metrics.dart';
 import 'package:matjari_merchant/chat/receivables_dashboard.dart';
 import 'package:matjari_merchant/chat/assistant_chat.dart';
 
@@ -16,6 +18,19 @@ Map<String,dynamic> sample() => {
   ],
 };
 void main() {
+  testWidgets('shared metrics fit a compact phone with signed native amounts', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Padding(
+      padding: EdgeInsets.all(16), child: FinancialMetricGrid(currency: 'YER', metrics: [
+        FinancialMetric('صافي المستحق', -1200, Icons.account_balance_outlined),
+        FinancialMetric('المبالغ المتأخرة', 200, Icons.schedule),
+      ]),
+    )))));
+    expect(find.text('-1200 YER'), findsOneWidget);
+    expect(find.text('200 YER'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
   test('dashboard preserves native page totals and unknown balances', () {
     final page = parseReceivablesDashboard(sample(), 4, null);
     expect(page.totals['customer_debt'], 80);

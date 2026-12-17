@@ -41,6 +41,8 @@ void main() {
   });
 
   testWidgets('read-only statement pages keep native period totals', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = Stub();
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: StatementPanel(
       service: service, account: 4, close: () {},
@@ -50,13 +52,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MatjariBusinessTable), findsOneWidget);
     expect(find.text('INV8'), findsOneWidget);
-    expect(find.text('الرصيد الختامي: 300 YER'), findsOneWidget);
+    expect(find.text('الرصيد الختامي'), findsOneWidget);
+    expect(find.text('300 YER'), findsOneWidget);
     await tester.ensureVisible(find.text('الصفحة التالية'));
     await tester.tap(find.text('الصفحة التالية'));
     await tester.pumpAndSettle();
     expect(find.text('INV9'), findsOneWidget);
     expect(find.text('INV8'), findsNothing);
-    expect(find.text('الرصيد الختامي: 300 YER'), findsOneWidget);
+    expect(find.text('الرصيد الختامي'), findsOneWidget);
+    expect(find.text('300 YER'), findsOneWidget);
     expect(service.calls, [0,8]);
   });
 }
