@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:matjari_a2ui/business_catalog.dart';
 import 'package:matjari_merchant/chat/dynamic_chat_card.dart';
 
 void main() {
@@ -85,9 +86,10 @@ void main() {
     await tester.enterText(find.byType(TextFormField), 'سكر');
     await tester.pump();
     expect(find.text('Preview: سكر'), findsOneWidget);
-    final bars = tester.widgetList<LinearProgressIndicator>(
-      find.byType(LinearProgressIndicator)).toList();
-    expect(bars.map((bar) => bar.value).toList(), [0.5, 1.0]);
+    await tester.pumpAndSettle();
+    expect(find.text('1. A: 5'), findsOneWidget);
+    expect(find.text('2. B: 10'), findsOneWidget);
+    expect(find.byType(MatjariChartSurface), findsOneWidget);
   });
 
   test('rejects negative and nonfinite chart values', () {
