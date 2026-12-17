@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'catalog_admin.dart';
 import 'catalog_create_panel.dart';
 import 'catalog_image_panel.dart';
+import 'catalog_camera.dart';
 import 'remote_catalog_panel.dart';
 
 class CatalogAdminPanel extends StatefulWidget {
@@ -90,6 +91,14 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
     await load();
     if(mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
   }
+  Future<void> scanSearch() async{
+    if(busy||reviewing||!foreground)return;
+    final value=await scanCatalogBarcode(context);
+    if(!mounted||!foreground||value==null)return;
+    query.text=value;
+    setState(()=>status='all');
+    await load();
+  }
   Future<void> openImage(CatalogAdminProduct product) async{
     final service=widget.service;
     if(busy||reviewing||!foreground||service is! CatalogImageService)return;
@@ -118,6 +127,7 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
   @override
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('أصناف البقالة'),actions:[
+      IconButton(tooltip:'بحث بالباركود',onPressed:busy||reviewing?null:scanSearch,icon:const Icon(Icons.qr_code_scanner)),
       IconButton(tooltip:'تحديث الأصناف',onPressed:busy||reviewing?null:()=>load(),icon:const Icon(Icons.refresh)),
     ]),
     floatingActionButton:widget.service is CatalogCreateService?FloatingActionButton.extended(
