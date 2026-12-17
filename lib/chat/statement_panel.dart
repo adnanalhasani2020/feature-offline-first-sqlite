@@ -3,6 +3,12 @@ import 'package:matjari_a2ui/business_catalog.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'statement_service.dart';
 
+/// Compare only the native period totals, never balances or paginated sums.
+List<Map> statementMovementChart(StatementPage page) => [
+  {'label': 'مدين خلال الفترة', 'value': page.debit},
+  {'label': 'دائن خلال الفترة', 'value': page.credit},
+];
+
 class StatementPanel extends StatefulWidget {
   final StatementService service;
   final int account;
@@ -93,6 +99,11 @@ class _StatementPanelState extends State<StatementPanel> {
             'صافي المستحق الحالي: ${result.current} ${result.currency}',
           ]),
           const Text('إجماليات الفترة من أودو، وليست مجموع هذه الصفحة. صافي المستحق الحالي ليس حد الائتمان.'),
+          if (MatjariBarChart.valid(statementMovementChart(result))) ...[
+            Text('مقارنة حركات الفترة — ${result.currency}'),
+            MatjariChartSurface(points: statementMovementChart(result)),
+            const Text('المدين والدائن حركات محاسبية وليسا صافي ربح أو تدفقات نقدية.'),
+          ],
           if (result.includesLegacy) const Text('يتضمن حسابات سابقة مرتبطة بموافقة معتمدة.'),
           Text('صفحة $pageNumber — القيم بعملة ${result.currency}'),
           if (result.rows.isEmpty) const Text('لا توجد حركات في هذه الفترة.'),

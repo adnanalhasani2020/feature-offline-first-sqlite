@@ -7,6 +7,11 @@ import 'package:matjari_merchant/chat/chat_media.dart';
 import 'package:matjari_merchant/chat/conversation_info.dart';
 import 'package:matjari_merchant/chat/merchant_chat.dart';
 import 'package:matjari_merchant/chat/assistant_chat.dart';
+import 'package:matjari_merchant/chat/statement_panel.dart';
+import 'package:matjari_merchant/chat/statement_service.dart';
+import 'package:matjari_merchant/chat/voucher_reporting.dart';
+import 'package:matjari_merchant/chat/voucher_service.dart';
+import 'package:matjari_merchant/chat/voucher_report_panel.dart';
 import 'package:matjari_merchant/chat/remote_catalog_panel.dart';
 import 'package:matjari_merchant/chat/stock_admin.dart';
 import 'package:matjari_merchant/chat/financial_documents.dart';
@@ -207,7 +212,50 @@ class FakeShoppingAssistant extends FakeExpiryAssistant implements RemoteCatalog
   }
 }
 
+class FakeVoucherReportAssistant extends FakeAssistant implements VoucherReportingService {
+  int? account, company;
+  @override
+  Future<VoucherActivity> voucherActivity(int account, int? company, String start, String end) async {
+    this.account = account; this.company = company;
+    return VoucherActivity(start, end, const []);
+  }
+  @override
+  Future<VoucherCounts> voucherCounts(int account, int? company) async =>
+    VoucherCounts({for (final key in voucherStates.keys) key: 0}, 0, 0, 0, 0);
+  @override
+  Future<VoucherPage> searchVouchers(int account, int? company, VoucherFilter filter, {int? before}) async =>
+    throw StateError('Unexpected search');
+}
+
 void main() {
+  test('statement chart uses native period movements rather than balances', () {
+    final points = statementMovementChart(const StatementPage(company: 4, currency: 'YER',
+      opening: -25, debit: 100, credit: 70, closing: 5, current: 12,
+      includesLegacy: false, rows: [], next: null));
+    expect(points.map((p) => p['value']).toList(), [100, 70]);
+    expect(merchantAssistantTool('تقرير السندات؟'), MerchantAssistantTool.voucherReport);
+    expect(merchantAssistantTool('صافي الأرباح'), isNull);
+  });
+  testWidgets('voucher report opens inline for explicitly selected account', (tester) async {
+    final service = FakeVoucherReportAssistant();
+    await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
+    await tester.tap(find.widgetWithText(ActionChip, 'تقرير السندات'));
+    await tester.pumpAndSettle();
+    expect(service.account, isNull);
+    await tester.tap(find.byType(DropdownButtonFormField<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('متجر النور — 12').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('فتح تقرير السندات'));
+    await tester.pumpAndSettle();
+    expect(find.byType(VoucherReportPanel), findsOneWidget);
+    expect(service.account, isNull);
+    await tester.ensureVisible(find.text('تحميل التقرير'));
+    await tester.tap(find.text('تحميل التقرير'));
+    await tester.pumpAndSettle();
+    expect(service.account, 12);
+    expect(service.company, isNull);
+  });
   testWidgets('shopping opens scoped catalog inline and locks conversation until closed', (tester) async {
     final service = FakeShoppingAssistant();
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
@@ -225,13 +273,13 @@ void main() {
     expect(find.byType(AssistantChatPage), findsOneWidget);
     expect(find.byType(RemoteCatalogPanel), findsOneWidget);
     expect(service.shoppingAccount, 12);
-    expect(tester.widget<IconButton>(find.byTooltip('مسح المحادثة')).onPressed, isNull);
-    expect(tester.widget<IconButton>(find.byTooltip('إرسال السؤال')).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'مسح المحادثة')).onPressed, isNull);
+    expect(tester.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'إرسال السؤال')).onPressed, isNull);
     await tester.ensureVisible(find.text('العودة للمحادثة'));
     await tester.tap(find.text('العودة للمحادثة'));
     await tester.pumpAndSettle();
     expect(find.byType(RemoteCatalogPanel), findsNothing);
-    expect(tester.widget<IconButton>(find.byTooltip('مسح المحادثة')).onPressed, isNotNull);
+    expect(tester.widget<IconButton>(find.byWidgetPredicate((w) => w is IconButton && w.tooltip == 'مسح المحادثة')).onPressed, isNotNull);
   });
   test('customer and seller commands route to distinct scopes', () {
     expect(merchantAssistantTool('طلبات العملاء'), MerchantAssistantTool.orders);

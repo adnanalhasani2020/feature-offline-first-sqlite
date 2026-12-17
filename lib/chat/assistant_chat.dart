@@ -12,6 +12,8 @@ import 'financial_documents_panel.dart';
 import 'statement_service.dart';
 import 'statement_panel.dart';
 import 'remote_catalog_panel.dart';
+import 'voucher_reporting.dart';
+import 'voucher_report_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class AssistantTurn {
@@ -23,7 +25,7 @@ class AssistantTurn {
   AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value;
 }
 
-enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping }
+enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport }
 
 String normalizeMerchantCommand(String value) => value.trim()
     .replaceAll(RegExp(r'[؟?!.]+$'), '').trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -56,12 +58,13 @@ MerchantAssistantTool? merchantAssistantTool(String value) {
   if (const {'مدفوعاتي', 'عرض المدفوعات'}.contains(command)) return MerchantAssistantTool.payments;
   if (const {'كشف الحساب', 'عرض كشف الحساب'}.contains(command)) return MerchantAssistantTool.statement;
   if (const {'التسوق', 'شراء أصناف', 'طلب بضاعة', 'الشراء من تاجر'}.contains(command)) return MerchantAssistantTool.shopping;
+  if (const {'تقرير السندات', 'تحليل السندات', 'نشاط السندات'}.contains(command)) return MerchantAssistantTool.voucherReport;
   return null;
 }
 
 bool isAccountTool(MerchantAssistantTool tool) => const {
   MerchantAssistantTool.invoices, MerchantAssistantTool.payments,
-  MerchantAssistantTool.statement, MerchantAssistantTool.shopping,
+  MerchantAssistantTool.statement, MerchantAssistantTool.shopping, MerchantAssistantTool.voucherReport,
 }.contains(tool);
 
 String merchantToolTitle(MerchantAssistantTool tool) => switch (tool) {
@@ -73,6 +76,7 @@ String merchantToolTitle(MerchantAssistantTool tool) => switch (tool) {
   MerchantAssistantTool.payments => 'مدفوعاتي',
   MerchantAssistantTool.statement => 'كشف الحساب',
   MerchantAssistantTool.shopping => 'التسوق من تاجر معتمد',
+  MerchantAssistantTool.voucherReport => 'تقرير نشاط السندات',
 };
 
 bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool) {
@@ -80,6 +84,7 @@ bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool)
     return switch (tool) {
       MerchantAssistantTool.invoices || MerchantAssistantTool.payments => service is FinancialDocumentService,
       MerchantAssistantTool.statement => service is StatementService,
+      MerchantAssistantTool.voucherReport => service is VoucherReportingService,
       MerchantAssistantTool.shopping => service is MerchantChatService && service is RemoteCatalogService,
       _ => false,
     };
@@ -195,6 +200,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
             MerchantAssistantTool.invoices: 'فواتيري',
             MerchantAssistantTool.payments: 'مدفوعاتي',
             MerchantAssistantTool.statement: 'كشف الحساب',
+            MerchantAssistantTool.voucherReport: 'تقرير السندات',
           }.entries)
             if (merchantToolSupported(widget.service, entry.key))
               Padding(padding: const EdgeInsetsDirectional.only(start: 6),
@@ -437,7 +443,8 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> {
         if (account != null && !opened) FilledButton(
           onPressed: busy ? null : openTool,
           child: Text(widget.tool == MerchantAssistantTool.shopping ? 'فتح كتالوج التاجر' :
-            widget.tool == MerchantAssistantTool.statement ? 'عرض كشف الحساب' : 'عرض المستندات')),
+            widget.tool == MerchantAssistantTool.statement ? 'عرض كشف الحساب' :
+            widget.tool == MerchantAssistantTool.voucherReport ? 'فتح تقرير السندات' : 'عرض المستندات')),
         if (account != null && opened) SizedBox(height: 480, child: switch (widget.tool) {
           MerchantAssistantTool.shopping => RemoteCatalogPanel(
             key: ValueKey('shopping:${account.id}'),
@@ -445,6 +452,9 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> {
             autoLoad: true, keepUnconfirmedOpen: true, close: closeTool),
           MerchantAssistantTool.statement => StatementPanel(service: widget.service as StatementService,
             account: account.id, close: closeTool),
+          MerchantAssistantTool.voucherReport => VoucherReportPanel(
+            service: widget.service as VoucherReportingService, account: account.id,
+            company: null, close: closeTool),
           _ => FinancialDocumentsPanel(service: widget.service as FinancialDocumentService,
             account: account.id, initialPayments: widget.tool == MerchantAssistantTool.payments,
             autoLoad: true, close: closeTool),
