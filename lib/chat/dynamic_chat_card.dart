@@ -1,3 +1,4 @@
+import 'package:matjari_a2ui/business_catalog.dart';
 import 'package:flutter/material.dart';
 
 /// Versioned, bounded JSON component tree. No evaluation, URLs or RPCs.
@@ -82,20 +83,7 @@ class DynamicChatCard extends StatelessWidget {
       case 'bound_text':
         return Text('${node['label']}: ${values[node['field']] ?? ''}');
       case 'bar_chart':
-        final points = (node['points'] as List).cast<Map>();
-        final max = points.fold<double>(0, (highest, point) {
-          final value = (point['value'] as num).toDouble();
-          return value > highest ? value : highest;
-        });
-        return Column(mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (final point in points) ...[
-              Text('${point['label']}: ${point['value']}'),
-              LinearProgressIndicator(value: max == 0 ? 0 :
-                (point['value'] as num).toDouble() / max),
-              const SizedBox(height: 8),
-            ],
-          ]);
+        return MatjariChartSurface(points: (node['points'] as List).cast<Map>());
 
       case 'input':
         final field = node['field'] as String;
