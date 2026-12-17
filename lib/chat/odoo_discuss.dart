@@ -6,6 +6,7 @@ import 'dart:math';
 import 'odoo_bus.dart';
 import 'statement_service.dart';
 import 'financial_documents.dart';
+import 'voucher_service.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -487,7 +488,31 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService {
+  @override
+  Future<VoucherPage> vouchers(int account, int? company, {int? before}) async {
+    if (account <= 0 || (company != null && company <= 0) ||
+        (before != null && before <= 0)) throw const ChatFailure('بيانات الحساب غير صالحة.');
+    final result = await _rpc('/vouchers/v1/list', {
+      'account_id': account, if (company != null) 'company_id': company,
+      if (before != null) 'before_id': before,
+    });
+    return parseVoucherPage(result, account, company, before: before);
+  }
+
+  @override
+  Future<void> decideVoucher(int account, int? company, VoucherRow row,
+      String action, String reason) async {
+    final result = await _rpc('/vouchers/v1/decide',
+      voucherDecisionPayload(account, company, row, action, reason));
+    final updated = parseVoucher(result, account, company);
+    final expected = {'accept':'confirmed','reject':'rejected','withdraw':'withdrawn'}[action];
+    if (updated.id != row.id || updated.revision != row.revision + 1 ||
+        updated.state != expected || updated.paymentStatus != 'unlinked') {
+      throw const ChatFailure('لم يتأكد الإجراء. حدّث السند.');
+    }
+  }
+
   @override
   Future<FinancialDocumentPage> financialDocuments(int account,
       {required bool payments, int? before}) async {
