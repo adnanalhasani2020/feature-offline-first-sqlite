@@ -12,6 +12,7 @@ import 'voucher_approval.dart';
 import 'voucher_settlement.dart';
 import 'voucher_reversal.dart';
 import 'voucher_reporting.dart';
+import 'voucher_recovery.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -493,7 +494,40 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService {
+  final _voucherJournal = const VoucherJournal(SecureVoucherJournalStore());
+  String? _database;
+
+  String _journalScope(int account,int? company) {
+    final uid=_uid, db=_database;
+    if(_session==null||uid==null||db==null) throw const ChatFailure('سجل الدخول أولاً.');
+    return voucherJournalScope(origin.toString(),db,uid,account,company);
+  }
+
+  bool _journalAuthorized(String scope,int account,int? company) {
+    try{return _journalScope(account,company)==scope;}catch(_){return false;}
+  }
+
+  @override
+  Future<PendingVoucher?> pendingVoucher(int account,int? company) async {
+    final scope=_journalScope(account,company);
+    final pending=await _voucherJournal.read(scope,account,company);
+    if(!_journalAuthorized(scope,account,company)) throw const ChatFailure('تغيرت الجلسة.');
+    return pending;
+  }
+
+  Future<VoucherRow> _sendJournaledVoucher(PendingVoucher pending,{bool recovery=false}) async {
+    final scope=_journalScope(pending.account,pending.company);
+    return _voucherJournal.submit(scope,pending,(path,data)=>_rpc(path,data),
+      authorized:()=>_journalAuthorized(scope,pending.account,pending.company),recovery:recovery);
+  }
+
+  @override
+  Future<VoucherRow> retryPendingVoucher(int account,int? company,PendingVoucher expected) async {
+    if(expected.account!=account||expected.company!=company) throw const ChatFailure('نطاق طلب غير صالح.');
+    return _sendJournaledVoucher(expected,recovery:true);
+  }
+
   @override
   Future<VoucherPage> searchVouchers(int account,int? company,VoucherFilter filter,{int? before}) async {
     final result = parseVoucherPage(await _rpc('/vouchers/v1/list',
@@ -524,8 +558,9 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   @override
   Future<VoucherRow> replaceVoucher(int account,int? company,VoucherRow original,
       String key,VoucherDraft draft) async {
-    final payload = voucherReplacementPayload(account,company,original,key,draft);
-    return parseReplacementResult(await _rpc('/vouchers/v1/replace',payload),account,company,original,draft);
+    voucherReplacementPayload(account,company,original,key,draft);
+    return _sendJournaledVoucher(PendingVoucher(account:account,company:company,
+      key:key,draft:draft,original:original.id,revision:original.revision));
   }
 
   @override
@@ -680,8 +715,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
   @override
   Future<VoucherRow> submitVoucher(int account, int? company, String key, VoucherDraft draft) async {
-    final raw = await _rpc('/vouchers/v1/submit', voucherSubmitPayload(account, company, key, draft));
-    return parseVoucher(raw, account, company);
+    return _sendJournaledVoucher(PendingVoucher(account:account,company:company,key:key,draft:draft));
   }
 
   @override
@@ -971,6 +1005,9 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   }
 
   Future<void> login(String database, String login, String password) async {
+    _database = null;
+    _uid = null;
+    _partner = null;
     final result = await _rpc('/web/session/authenticate',
         {'db': database, 'login': login, 'password': password});
     if (result is! Map || result['uid'] is! int || _session == null) {
@@ -985,6 +1022,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       if (records.isNotEmpty) _partner = _relationId(records.first['partner_id']);
     }
     if (_partner == null) throw const ChatFailure('لم يتم التحقق من هوية صاحب الجلسة.');
+    _database = database;
     final info = result['bus_info'];
     if (info is Map && info['worker_version'] is String && info['last_id'] is int) {
       _bus?.dispose();
@@ -1448,6 +1486,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     _session = null;
     _uid = null;
     _partner = null;
+    _database = null;
     _http.close(force: true);
   }
 }
