@@ -104,7 +104,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     foreground = state == AppLifecycleState.resumed;
-    if (!foreground && mounted) setState(() {allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; statementOpen = false; rows = [];});
+    if (!foreground && mounted) setState(() {allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; statementOpen = false; documentsOpen = false; rows = [];});
     if (foreground && mounted) load();
   }
   Future<void> load({bool older = false}) async {
@@ -118,7 +118,7 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
         allowed = true; more = result.length == 50;
       });
     } catch (e) {
-      if (mounted) setState(() {rows = []; allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; statementOpen = false; error = e is ChatFailure ? e.message : 'المحادثة غير متاحة.';});
+      if (mounted) setState(() {rows = []; allowed = false; quotesOpen = false; showCard = false; catalogOpen = false; statementOpen = false; documentsOpen = false; error = e is ChatFailure ? e.message : 'المحادثة غير متاحة.';});
     } finally {if (mounted) setState(() => loading = false);}
   }
   Future<void> send() async {
