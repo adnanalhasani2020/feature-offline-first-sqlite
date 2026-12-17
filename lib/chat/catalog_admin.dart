@@ -10,9 +10,9 @@ class CatalogAdminProduct {
   final int id;
   final String name,unit,currency,revision,code,barcode;
   final num price;
-  final bool published,owned,canEditPrice,canPublish,hasImage,canEditImage;
+  final bool published,owned,canEditPrice,canPublish,hasImage,canEditImage,canEditUnits;
   const CatalogAdminProduct(this.id,this.name,this.unit,this.currency,this.revision,
-    this.price,this.published,this.owned,this.canEditPrice,this.canPublish,{this.code='',this.barcode='',this.hasImage=false,this.canEditImage=false});
+    this.price,this.published,this.owned,this.canEditPrice,this.canPublish,{this.code='',this.barcode='',this.hasImage=false,this.canEditImage=false,this.canEditUnits=false});
 }
 class CatalogAdminPage {
   final List<CatalogAdminProduct> rows;
@@ -34,7 +34,8 @@ CatalogAdminProduct parseCatalogAdminProduct(Object? raw) {
     raw['currency'] as String,raw['revision'] as String,raw['base_price'] as num,
     raw['published'] as bool,raw['owned'] as bool,raw['can_edit_price'] as bool,raw['can_publish'] as bool,
     code:raw['code'] is String?raw['code'] as String:'',barcode:raw['barcode'] is String?raw['barcode'] as String:'',
-    hasImage:raw['has_image']==true,canEditImage:raw['can_edit_image']==true&&raw['owned']==true&&raw['single_variant']==true);
+    hasImage:raw['has_image']==true,canEditImage:raw['can_edit_image']==true&&raw['owned']==true&&raw['single_variant']==true,
+    canEditUnits:raw['can_edit_units']==true&&raw['owned']==true&&raw['single_variant']==true);
 }
 Map<String,dynamic> catalogAdminQuery(int company,String query,String status,int after) {
   if(!_id(company)||after<0||after>2147483647||query.length>100||
@@ -141,5 +142,62 @@ CatalogAdminProduct parseCatalogImageChanged(Object? raw,CatalogAdminProduct old
   final row=parseCatalogAdminProduct(raw);
   if(row.id!=old.id||!row.owned||row.price!=old.price||row.currency!=old.currency||
     row.published!=old.published||row.hasImage!=expectedImage)_invalid();
+  return row;
+}
+
+abstract class CatalogSaleUnitService {
+  Future<CatalogSaleUnitPage> catalogSaleUnits(int company,CatalogAdminProduct product,String query,{int after=0});
+  Future<CatalogAdminProduct> changeCatalogSaleUnit(int company,CatalogAdminProduct product,int unit,bool enabled);
+}
+class CatalogSaleUnit {
+  final int id;
+  final String name;
+  final num? baseQuantity;
+  final bool enabled;
+  const CatalogSaleUnit(this.id,this.name,this.baseQuantity,this.enabled);
+}
+class CatalogSaleUnitPage {
+  final CatalogUnit base;
+  final List<CatalogSaleUnit> configured,rows;
+  final int? next;
+  const CatalogSaleUnitPage(this.base,this.configured,this.rows,this.next);
+}
+CatalogSaleUnitPage parseCatalogSaleUnits(Object? raw,CatalogAdminProduct product,int after){
+  if(raw is! Map||raw['product_id']!=product.id||raw['revision']!=product.revision||
+    raw['base_unit'] is! Map||raw['configured'] is! List||raw['rows'] is! List||
+    (raw['configured'] as List).length>100||(raw['rows'] as List).length>50)_invalid();
+  final base=raw['base_unit'] as Map;
+  if(!_id(base['id'])||!_label(base['name'],200)||base['name']!=product.unit)_invalid();
+  List<CatalogSaleUnit> parse(List data,{required bool configured}){
+    final units=<CatalogSaleUnit>[];
+    var last=configured?0:after;
+    for(final row in data){
+      if(row is! Map||!_id(row['id'])||(row['id'] as int)<=last||
+        row['id']==base['id']||!_label(row['name'],200)||row['enabled'] is! bool||
+        (configured&&row['enabled']!=true))_invalid();
+      final q=row['base_quantity'];
+      if(q!=null&&!(q is num&&q.isFinite&&q>0))_invalid();
+      last=row['id'] as int;
+      units.add(CatalogSaleUnit(last,row['name'] as String,q as num?,row['enabled'] as bool));
+    }
+    return List.unmodifiable(units);
+  }
+  final configured=parse(raw['configured'] as List,configured:true);
+  final rows=parse(raw['rows'] as List,configured:false);
+  for(final row in rows){
+    if(row.enabled!=configured.any((u)=>u.id==row.id))_invalid();
+  }
+  final next=raw['next_after_id'];
+  if(next!=null&&(!_id(next)||rows.isEmpty||next!=rows.last.id))_invalid();
+  return CatalogSaleUnitPage(CatalogUnit(base['id'] as int,base['name'] as String),configured,rows,next as int?);
+}
+Map<String,dynamic> catalogSaleUnitChange(int company,CatalogAdminProduct product,int unit,bool enabled){
+  if(!product.owned||!product.canEditUnits||!_id(unit))_invalid();
+  return {...catalogImageScope(company,product),'change':{'sale_unit':{'unit_id':unit,'enabled':enabled}}};
+}
+CatalogAdminProduct parseCatalogSaleUnitChanged(Object? raw,CatalogAdminProduct old){
+  final row=parseCatalogAdminProduct(raw);
+  if(row.id!=old.id||!row.owned||row.unit!=old.unit||row.currency!=old.currency||
+    row.price!=old.price||row.published!=old.published||row.hasImage!=old.hasImage)_invalid();
   return row;
 }
