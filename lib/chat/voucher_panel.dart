@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'voucher_service.dart';
 import 'voucher_submit_panel.dart';
+import 'voucher_history_panel.dart';
 
 class VoucherPanel extends StatefulWidget {
   final VoucherService service;
@@ -19,7 +20,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
   bool busy = false, creating = false;
   int generation = 0;
   String? notice, pendingAction;
-  VoucherRow? pendingRow;
+  VoucherRow? pendingRow, counterRow, historyRow;
   String reason = '';
   static const states = {'pending':'بانتظار المراجعة', 'confirmed':'بانتظار المحاسب',
     'accepted':'معتمد ومسجل', 'rejected':'مرفوض', 'withdrawn':'مسحوب', 'cancelled':'ملغى'};
@@ -77,14 +78,19 @@ class _VoucherPanelState extends State<VoucherPanel> {
   void dispose() {generation++; super.dispose();}
 
   @override
-  Widget build(BuildContext context) => creating
+  Widget build(BuildContext context) => historyRow != null
+    ? VoucherHistoryPanel(service: widget.service as VoucherNegotiationService,
+        account: widget.account, company: widget.company, voucher: historyRow!.id,
+        close: () {setState(() => historyRow = null); load();})
+    : creating || counterRow != null
     ? VoucherSubmitPanel(
         service: widget.service as VoucherSubmissionService,
-        account: widget.account, company: widget.company,
-        close: () {setState(() => creating = false); load();},
+        account: widget.account, company: widget.company, counter: counterRow,
+        close: () {setState(() {creating = false; counterRow = null;}); load();},
         submitted: (row) {
-          setState(() => creating = false);
-          load(message: 'تم تسجيل طلب السند #${row.id}. راجع حالته في القائمة.');
+          final counter = counterRow != null;
+          setState(() {creating = false; counterRow = null;});
+          load(message: counter ? 'تم تسجيل مقترح التعديل. راجع النسخة الجديدة.' : 'تم تسجيل طلب السند #${row.id}. راجع حالته في القائمة.');
         },
       )
     : Column(children: [
@@ -116,6 +122,13 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
             ]),
             Wrap(spacing: 8, children: [
+              if (widget.service is VoucherNegotiationService)
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => historyRow = row), child: const Text('سجل التعديلات')),
+              if (widget.service is VoucherNegotiationService &&
+                  widget.service is VoucherSubmissionService && canCounterVoucher(row, widget.company))
+                OutlinedButton(onPressed: busy || pendingRow != null ? null :
+                  () => setState(() => counterRow = row), child: const Text('اقتراح تعديل')),
               for (final action in row.actions(widget.company))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null : () => prepare(row, action),
                   child: Text(actions[action]!)),
