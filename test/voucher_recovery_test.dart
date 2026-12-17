@@ -49,6 +49,29 @@ void main(){
     expect(sent[0],sent[1]);
     expect(await reopened.read(scope,4,null),isNull);
   });
+  test('read-only status preserves absent journal and clears only verified recorded request',()async{
+    final store=MemoryStore();
+    final scope=voucherJournalScope('https://odoo.example','matjari',7,4,null);
+    final pending=request(),journal=VoucherJournal(store);
+    await store.write(scope,pending.encode());
+    final absent=await journal.check(scope,pending,(data)async{
+      expect(data,{'account_id':4,'request_key':pending.key});
+      return {'found':false,'voucher':null};
+    },authorized:()=>true);
+    expect(absent,isNull);
+    expect(store.data[scope],pending.encode());
+    await expectLater(journal.check(scope,pending,(data)async=>{'found':true,'voucher':{
+      ...fixtures.row(proposer:'customer'),'account_id':5,
+    }},authorized:()=>true),throwsFormatException);
+    expect(store.data[scope],pending.encode());
+    final row=await journal.check(scope,pending,(data)async=>{'found':true,'voucher':{
+      ...fixtures.row(proposer:'customer'),'payment_date':'2026-12-17',
+      'amount':250.5,'reference':'','note':'',
+    }},authorized:()=>true);
+    expect(row?.id,8);
+    expect(await journal.read(scope,4,null),isNull);
+  });
+
   test('failure to persist or changed session never sends request',()async{
     final store=MemoryStore()..failWrite=true;
     final scope=voucherJournalScope('https://odoo.example','matjari',7,4,null);
