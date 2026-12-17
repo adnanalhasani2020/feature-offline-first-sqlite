@@ -505,12 +505,51 @@ Map<String, dynamic> remoteOrderPayload(int account, String key, Map<int, num> q
   ]};
 }
 
+const merchantOrderStatuses = ['open','requested','offered','accepted','confirmed','cancelled','all'];
+
+abstract class MerchantOrderInboxService {
+  Future<Map> merchantOrderInbox(int company,String status,{int? before});
+}
+
+Map parseMerchantOrderInbox(Object? raw,int? before) {
+  if(raw is! Map||raw['rows'] is! List||(raw['rows'] as List).length>25) {
+    throw const ChatFailure('قائمة الطلبات غير صالحة.');
+  }
+  int? last=before;
+  for(final row in raw['rows'] as List) {
+    if(row is! Map||row['id'] is! int||(row['id'] as int)<=0||
+        (last!=null&&(row['id'] as int)>=last)||
+        row['account_id'] is! int||(row['account_id'] as int)<=0||
+        row['customer'] is! String||(row['customer'] as String).length>250||
+        row['account_state'] is! String||row['lines'] is! List||
+        (row['lines'] as List).length>50) {
+      throw const ChatFailure('بيانات الطلب غير صالحة.');
+    }
+    last=row['id'] as int;
+  }
+  final next=raw['next_before_id'];
+  if(next!=null&&(next is! int||next<=0||(last!=null&&next>last)||(before!=null&&next>=before))) {
+    throw const ChatFailure('صفحة الطلبات غير صالحة.');
+  }
+  return raw;
+}
+
 abstract class QuoteService {
   Future<Map> quotes(int account, int? company, int? before);
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService {
+  @override
+  Future<Map> merchantOrderInbox(int company,String status,{int? before}) async {
+    if(company<=0||!merchantOrderStatuses.contains(status)||(before!=null&&before<=0)) {
+      throw const ChatFailure('نطاق الطلبات غير صالح.');
+    }
+    return parseMerchantOrderInbox(await _rpc('/merchant/v1/remote/inbox',{
+      'company_id':company,'status':status,if(before!=null)'before_id':before,
+    }),before);
+  }
+
   @override
   Future<List<OwnedVoucherFamily>> voucherFamilies(int account,VoucherRow row) async {
     checkPurchaseScope(account,null,row);
@@ -873,14 +912,16 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
   @override
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest) async {
-    if (company == null ? !(action == 'withdraw' || action == 'accept' && digest != null)
-        : action != 'reject') {
+    final hasDigest=digest!=null&&RegExp(r'^[a-f0-9]{64}$').hasMatch(digest);
+    if(account<=0||order<=0||(company!=null&&company<=0)||
+        (company == null ? !(action == 'withdraw' || action == 'accept' && hasDigest)
+        : !(action == 'reject'||['publish','confirm'].contains(action)&&hasDigest))) {
       throw const ChatFailure('إجراء غير متاح.');
     }
     await _rpc('/merchant/v1/remote/action', {
       'account_id': account, 'order_id': order, 'action': action,
       if (company != null) 'company_id': company,
-      if (action == 'accept') 'offer_digest': digest,
+      if (['accept','publish','confirm'].contains(action)) 'offer_digest': digest,
     });
   }
 
