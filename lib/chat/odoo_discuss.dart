@@ -16,6 +16,7 @@ import 'voucher_recovery.dart';
 import 'voucher_purchase_allocations.dart';
 import 'catalog_admin.dart';
 import 'stock_admin.dart';
+import 'receivables_dashboard.dart';
 import 'package:html/parser.dart' as html;
 
 class ChatFailure implements Exception {
@@ -601,7 +602,12 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService, StockScrapService, StockExpiryService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService, StockAdminService, StockCountService, StockHistoryService, StockReceiptService, StockReceiptValidationService, SupplierReturnService, SupplierReturnDispatchService, StockScrapService, StockExpiryService, ReceivablesDashboardService {
+  @override
+  Future<ReceivablesPage> receivablesDashboard(int company, String query, String? state, {int? before}) async =>
+    parseReceivablesDashboard(await _rpc('/merchant/v1/accounts/receivables-dashboard',
+      receivablesPayload(company, query, state, before: before)), company, state, before: before);
+
   @override
   Future<StockExpiryPage> stockExpiry(int company,int warehouse,String status,int days,String query,{int after=0})async=>
     parseStockExpiry(await _rpc('/merchant/v1/stock/expiry',

@@ -1,0 +1,31 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:matjari_merchant/chat/receivables_dashboard.dart';
+import 'package:matjari_merchant/chat/assistant_chat.dart';
+
+Map<String,dynamic> sample() => {
+  'company_id': 4, 'currency': 'YER', 'date': '2026-12-17',
+  'covers_all_company_receivables': false, 'complete_filtered_result': false,
+  'next_before_id': null,
+  'page_totals': {'gross_receivable': 100, 'unapplied_credit': 20,
+    'net_receivable': 80, 'overdue_receivable': 30, 'customer_debt': 80, 'customer_credit': 0},
+  'rows': [
+    {'account_id': 12, 'customer': 'عميل', 'state': 'active', 'available': true,
+      'gross_receivable': 100, 'unapplied_credit': 20, 'net_receivable': 80,
+      'overdue_receivable': 30, 'includes_legacy': false},
+    {'account_id': 10, 'customer': 'عميل آخر', 'state': 'closed', 'available': false},
+  ],
+};
+void main() {
+  test('dashboard preserves native page totals and unknown balances', () {
+    final page = parseReceivablesDashboard(sample(), 4, null);
+    expect(page.totals['customer_debt'], 80);
+    expect(page.rows.last.net, isNull);
+    expect(page.complete, isFalse);
+    expect(() => parseReceivablesDashboard(sample(), 5, null), throwsFormatException);
+    expect(() => parseReceivablesDashboard(sample(), 4, 'active'), throwsFormatException);
+    expect(() => parseReceivablesDashboard({...sample(), 'complete_filtered_result': true}, 4, null), throwsFormatException);
+    expect(() => parseReceivablesDashboard({...sample(), 'covers_all_company_receivables': true}, 4, null), throwsFormatException);
+    expect(receivablesPayload(4, ' عميل ', 'active'), {'company_id':4,'query':'عميل','state':'active'});
+    expect(merchantAssistantTool('مديونيات العملاء'), MerchantAssistantTool.receivables);
+  });
+}

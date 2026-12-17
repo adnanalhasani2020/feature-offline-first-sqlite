@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
-import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'statement_service.dart';
+import 'package:matjari_a2ui/financial_metrics.dart';
 
 /// Compare only the native period totals, never balances or paginated sums.
 List<Map> statementMovementChart(StatementPage page) => [
@@ -89,14 +89,14 @@ class _StatementPanelState extends State<StatementPanel> {
       Expanded(child: ListView(padding: const EdgeInsets.all(8), children: [
         if (error != null) Text(error!),
         if (result != null) ...[
-          MatjariTextCard(lines: [
-            'كشف الحساب • حساب ${widget.account}',
-            'الفترة: $start — $end',
-            'الرصيد الافتتاحي: ${result.opening} ${result.currency}',
-            'مدين خلال الفترة: ${result.debit} ${result.currency}',
-            'دائن خلال الفترة: ${result.credit} ${result.currency}',
-            'الرصيد الختامي: ${result.closing} ${result.currency}',
-            'صافي المستحق الحالي: ${result.current} ${result.currency}',
+          Text('كشف الحساب • حساب ${widget.account}', style: Theme.of(context).textTheme.titleMedium),
+          Text('الفترة: $start — $end'),
+          FinancialMetricGrid(currency: result.currency, metrics: [
+            FinancialMetric('الرصيد الافتتاحي', result.opening, Icons.account_balance_wallet_outlined),
+            FinancialMetric('مدين خلال الفترة', result.debit, Icons.arrow_upward),
+            FinancialMetric('دائن خلال الفترة', result.credit, Icons.arrow_downward),
+            FinancialMetric('الرصيد الختامي', result.closing, Icons.account_balance_outlined),
+            FinancialMetric('صافي المستحق الحالي', result.current, Icons.receipt_long_outlined),
           ]),
           const Text('إجماليات الفترة من أودو، وليست مجموع هذه الصفحة. صافي المستحق الحالي ليس حد الائتمان.'),
           if (MatjariBarChart.valid(statementMovementChart(result))) ...[

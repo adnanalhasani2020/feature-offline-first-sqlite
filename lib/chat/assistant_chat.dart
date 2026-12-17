@@ -14,6 +14,8 @@ import 'statement_panel.dart';
 import 'remote_catalog_panel.dart';
 import 'voucher_reporting.dart';
 import 'voucher_report_panel.dart';
+import 'receivables_dashboard.dart';
+import 'receivables_dashboard_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 class AssistantTurn {
@@ -25,7 +27,7 @@ class AssistantTurn {
   AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value;
 }
 
-enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport }
+enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables }
 
 String normalizeMerchantCommand(String value) => value.trim()
     .replaceAll(RegExp(r'[؟?!.]+$'), '').trim().replaceAll(RegExp(r'\s+'), ' ');
@@ -59,6 +61,7 @@ MerchantAssistantTool? merchantAssistantTool(String value) {
   if (const {'كشف الحساب', 'عرض كشف الحساب'}.contains(command)) return MerchantAssistantTool.statement;
   if (const {'التسوق', 'شراء أصناف', 'طلب بضاعة', 'الشراء من تاجر'}.contains(command)) return MerchantAssistantTool.shopping;
   if (const {'تقرير السندات', 'تحليل السندات', 'نشاط السندات'}.contains(command)) return MerchantAssistantTool.voucherReport;
+  if (const {'مديونيات العملاء', 'تقرير ديون العملاء', 'الديون المتأخرة'}.contains(command)) return MerchantAssistantTool.receivables;
   return null;
 }
 
@@ -77,6 +80,7 @@ String merchantToolTitle(MerchantAssistantTool tool) => switch (tool) {
   MerchantAssistantTool.statement => 'كشف الحساب',
   MerchantAssistantTool.shopping => 'التسوق من تاجر معتمد',
   MerchantAssistantTool.voucherReport => 'تقرير نشاط السندات',
+  MerchantAssistantTool.receivables => 'مديونيات العملاء',
 };
 
 bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool) {
@@ -94,6 +98,7 @@ bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool)
     MerchantAssistantTool.catalog => service is CatalogAdminService,
     MerchantAssistantTool.stock => service is StockAdminService,
     MerchantAssistantTool.orders => service is QuoteService && service is MerchantOrderInboxService,
+    MerchantAssistantTool.receivables => service is ReceivablesDashboardService,
     _ => false,
   });
 }
@@ -201,6 +206,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
             MerchantAssistantTool.payments: 'مدفوعاتي',
             MerchantAssistantTool.statement: 'كشف الحساب',
             MerchantAssistantTool.voucherReport: 'تقرير السندات',
+            MerchantAssistantTool.receivables: 'مديونيات العملاء',
           }.entries)
             if (merchantToolSupported(widget.service, entry.key))
               Padding(padding: const EdgeInsetsDirectional.only(start: 6),
@@ -364,6 +370,8 @@ class _AssistantMerchantCardState extends State<AssistantMerchantCard> {
               company: company!, embedded: true),
           MerchantAssistantTool.stock => StockAdminPanel(service: widget.service as StockAdminService,
               company: company!, embedded: true),
+          MerchantAssistantTool.receivables => ReceivablesDashboardPanel(
+            service: widget.service as ReceivablesDashboardService, company: company!),
           MerchantAssistantTool.orders => QuotePanel(service: widget.service as QuoteService,
             account: 0, company: company!, merchantInbox: true,
             close: () => setState(() => company = null), draft: (_) {},
