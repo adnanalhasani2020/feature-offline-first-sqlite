@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:matjari_a2ui/business_catalog.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 import 'package:matjari_merchant/chat/remote_catalog_panel.dart';
 
@@ -122,7 +123,7 @@ void main() {
     await tester.tap(find.text('مراجعة طلب عرض السعر'));
     await tester.pumpAndSettle();
     expect(service.keys, isEmpty);
-    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.byType(MatjariBusinessTable), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
     expect(find.byTooltip('تعديل كمية سكر'), findsNothing);
     await tester.ensureVisible(find.text('إرسال طلب عرض السعر'));
@@ -131,7 +132,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(service.requests.single, {8: 2});
     expect(find.byTooltip('زيادة سكر'), findsNothing);
-    expect(find.byType(DataTable), findsOneWidget);
+    expect(find.byType(MatjariBusinessTable), findsOneWidget);
     await tester.ensureVisible(find.text('إعادة إرسال الطلب نفسه'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('إعادة إرسال الطلب نفسه'));
