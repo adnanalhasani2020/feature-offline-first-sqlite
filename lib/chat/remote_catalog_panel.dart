@@ -189,6 +189,22 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
     super.dispose();
   }
 
+  Widget stockStatus(AssistantProduct product) {
+    final status=product.availability;
+    final label=const {'available':'متوفر حسب آخر تحديث','out_of_stock':'نفد المخزون حسب آخر تحديث',
+      'not_tracked':'المخزون غير متابع'}[status]??'التوفر غير مؤكد';
+    final color=status=='available'?Colors.green.shade700:
+      status=='out_of_stock'?Theme.of(context).colorScheme.error:Theme.of(context).colorScheme.onSurfaceVariant;
+    return Row(children:[
+      Icon(status=='available'?Icons.check_circle_outline:status=='out_of_stock'?
+        Icons.remove_circle_outline:Icons.info_outline,color:color,size:18),
+      const SizedBox(width:6),
+      Expanded(child:Text(product.availableQuantity==null?label:
+        '$label — ${formatOdooQuantity(product.availableQuantity!)} ${product.unit}',
+        style:TextStyle(color:color))),
+    ]);
+  }
+
   @override
   Widget build(BuildContext context) => Column(children: [
     Row(children: [
@@ -203,7 +219,9 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
         icon: const Icon(Icons.search)),
     ])),
     const Padding(padding: EdgeInsets.all(8), child: Text(
-      'الأصناف المنشورة للبيع. السعر النهائي في عرض أودو؛ الظهور لا يضمن توفر المخزون.')),
+      'الأصناف المنشورة للبيع. السعر النهائي في عرض أودو؛ المخزون المعروض تقريبي ولا يحجز الصنف.')),
+    if(page?.availabilityAsOf!=null&&!reviewing)
+      Text('آخر تحديث للمخزون (UTC): ${page!.availabilityAsOf}'),
     if (busy) const LinearProgressIndicator(),
     if (error != null) Text(error!),
     Expanded(child: ListView(children: [
@@ -211,12 +229,14 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
       if (canOrder && !reviewing && page != null)
         for (final product in page!.products)
           Card(child: Padding(padding: const EdgeInsets.all(8),
-            child: MatjariTextCard(
+            child: Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              stockStatus(product),
+              MatjariTextCard(
               key: ValueKey('orderable:${product.id}'),
               lines: [product.name, product.unit],
               refreshLabel: 'إضافة ${product.name}',
               onRefresh: locked ? null : () => change(product, 1),
-            ))),
+            )]))),
       if (canOrder && cart.isNotEmpty) ...[
         const Text('الأصناف المختارة'),
         if (reviewing)
@@ -278,10 +298,12 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
       if (page != null && !reviewing && !canOrder)
         for (final product in page!.products)
           Card(child: Padding(padding: const EdgeInsets.all(8),
-            child: MatjariTextCard(
+            child: Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+              stockStatus(product),
+              MatjariTextCard(
               key: ValueKey('catalog:${product.id}'),
               lines: [product.name, product.unit],
-            ))),
+            )]))),
       if (page?.next != null && !locked && !reviewing)
         TextButton(onPressed: () => search(after: page!.next!), child: const Text('الصفحة التالية')),
     ])),
