@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'stock_admin.dart';
 import 'stock_count_panel.dart';
+import 'stock_scrap_panel.dart';
 import 'stock_history_panel.dart';
 import 'stock_receipt_panel.dart';
 import 'remote_catalog_panel.dart' show formatOdooQuantity;
@@ -67,6 +68,16 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>StockReceiptPanel(
       service:service as StockReceiptService,company:widget.company,warehouse:selected)));
     if(mounted&&foreground)await load();
+  }
+  Future<void> openScrap(StockBalance item)async{
+    final service=widget.service,selected=warehouse;
+    if(busy||!foreground||selected==null||!item.canCount||service is! StockScrapService)return;
+    final reference=await Navigator.of(context).push<String>(MaterialPageRoute(builder:(_)=>StockScrapPanel(
+      service:service as StockScrapService,company:widget.company,warehouse:selected,product:item)));
+    if(!mounted||!foreground)return;
+    await load();
+    if(reference!=null&&mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content:Text('تم تأكيد الإتلاف: $reference')));
   }
   Future<void> openHistory(StockBalance item)async{
     final service=widget.service,selected=warehouse;
@@ -139,6 +150,9 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
             if(item.canCount&&widget.service is StockCountService)
               OutlinedButton.icon(onPressed:busy?null:()=>openCount(item),
                 icon:const Icon(Icons.fact_check_outlined),label:const Text('جرد الصنف')),
+            if(item.canCount&&widget.service is StockScrapService)
+              OutlinedButton.icon(onPressed:busy?null:()=>openScrap(item),
+                icon:const Icon(Icons.remove_circle_outline),label:const Text('تسجيل التالف')),
             if(item.tracking!='none')Text(item.tracking=='lot'?'متتبع بالدفعة':'متتبع بالرقم التسلسلي'),
           ]))),
         if(page?.next!=null)TextButton(onPressed:busy?null:()=>load(after:page!.next!),child:const Text('أصناف أخرى')),
