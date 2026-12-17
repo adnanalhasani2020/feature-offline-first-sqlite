@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'stock_admin.dart';
+import 'supplier_return_dispatch_panel.dart';
 import 'remote_catalog_panel.dart' show formatOdooQuantity,parseOdooQuantity;
 
 class SupplierReturnPanel extends StatefulWidget {
@@ -34,6 +35,17 @@ class _SupplierReturnPanelState extends State<SupplierReturnPanel> with WidgetsB
     }catch(_){
       if(mounted&&token==generation)setState(()=>notice='تعذر قراءة المرتجعات. قد تتطلب العملية مراجعة في أودو.');
     }finally{if(mounted&&token==generation)setState(()=>busy=false);}
+  }
+  Future<void> openDispatch(SupplierReturnRef item)async{
+    final service=widget.service;
+    if(busy||reviewing||!foreground||item.state!='draft'||service is! SupplierReturnDispatchService)return;
+    final result=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>
+      SupplierReturnDispatchPanel(service:service as SupplierReturnDispatchService,company:widget.company,
+        warehouse:widget.warehouse,receipt:widget.receipt,returned:item.id)));
+    if(!mounted||!foreground)return;
+    await load();
+    if(result==true&&mounted&&foreground)ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content:Text('تم تأكيد خروج المرتجع في أودو.')));
   }
   Map<int,num>? quantities(){
     final value=options;
@@ -95,7 +107,11 @@ class _SupplierReturnPanelState extends State<SupplierReturnPanel> with WidgetsB
           ]))),
         if(options!.returns.isNotEmpty)...[
           const Text('المرتجعات المرتبطة'),
-          for(final item in options!.returns)ListTile(leading:const Icon(Icons.assignment_return_outlined),title:Text(item)),
+          for(final item in options!.refs)ListTile(
+            leading:const Icon(Icons.assignment_return_outlined),title:Text(item.number),
+            subtitle:Text(item.state=='done'?'منفذ':item.state=='draft'?'مسودة':'غير منفذ'),
+            trailing:item.state=='draft'&&widget.service is SupplierReturnDispatchService?
+              OutlinedButton(onPressed:busy||reviewing?null:()=>openDispatch(item),child:const Text('اعتماد')):null),
         ],
         if(!options!.canCreate)const Text('لا يمكن إنشاء مرتجع إضافي حالياً. راجع الكميات أو المرتجع المفتوح في أودو.'),
         if(options!.canCreate&&!attempted)FilledButton(onPressed:busy||reviewing||quantities()==null?null:confirm,
