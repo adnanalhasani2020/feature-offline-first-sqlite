@@ -7,6 +7,10 @@ abstract class VoucherRecoveryService {
   Future<VoucherRow> retryPendingVoucher(int account,int? company,PendingVoucher expected);
 }
 
+abstract class VoucherStatusService {
+  Future<VoucherRow?> checkPendingVoucher(int account,int? company,PendingVoucher expected);
+}
+
 abstract class VoucherJournalStore {
   Future<String?> read(String key);
   Future<void> write(String key,String value);
@@ -101,6 +105,30 @@ class VoucherJournal {
   Future<PendingVoucher?> read(String scope,int account,int? company) async{
     final value=await store.read(scope);
     return value==null?null:PendingVoucher.decode(value,account,company);
+  }
+
+  Future<VoucherRow?> check(String scope,PendingVoucher expected,
+      Future<Object?> Function(Map<String,dynamic>) lookup,
+      {required bool Function() authorized}) async {
+    if(!authorized()||!_inFlight.add(scope))throw StateError('Voucher journal unavailable');
+    try{
+      if(await store.read(scope)!=expected.encode()||!authorized()){
+        throw StateError('Pending voucher changed');
+      }
+      final raw=await lookup({'account_id':expected.account,
+        if(expected.company!=null)'company_id':expected.company,
+        'request_key':expected.key,if(expected.original!=null)'original_id':expected.original});
+      if(!authorized()||raw is! Map||raw['found'] is! bool){
+        throw const FormatException('Unconfirmed submission status');
+      }
+      if(raw['found']==false){
+        if(raw['voucher']!=null)throw const FormatException('Invalid submission status');
+        return null;
+      }
+      final row=expected.parseResult(raw['voucher']);
+      await store.delete(scope);
+      return row;
+    }finally{_inFlight.remove(scope);}
   }
 
   Future<VoucherRow> submit(String scope,PendingVoucher expected,
