@@ -491,7 +491,32 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService {
+  @override
+  Future<AllocationHistory> allocationHistory(int account,int? company,VoucherRow row) async {
+    if (account <= 0 || row.account != account || (company != null && (company <= 0 || company != row.company))) {
+      throw const ChatFailure('حساب غير صالح.');
+    }
+    return parseAllocationHistory(await _rpc('/vouchers/v1/settlement/history',{
+      'voucher_id':row.id,if(company != null) 'company_id':company,
+    }),row);
+  }
+
+  @override
+  Future<CrossCurrencyPage> crossCurrencyOptions(int account,int company,VoucherRow row,{int? before}) async {
+    checkSettlementScope(account,company,row);
+    if (before != null && before <= 0) throw const ChatFailure('صفحة غير صالحة.');
+    return parseCrossCurrencyPage(await _rpc('/vouchers/v1/settlement/cross/options',{
+      'voucher_id':row.id,'company_id':company,if(before != null) 'before_id':before,
+    }),row,before:before);
+  }
+
+  @override
+  Future<VoucherRow> confirmCrossCurrency(int account,int company,VoucherRow row,CrossCurrencyPlan plan,{required bool confirmed}) async {
+    return parseCrossCurrencyResult(await _rpc('/vouchers/v1/settlement/cross/confirm',
+      crossCurrencyPayload(account,company,row,plan,confirmed:confirmed)),account,company,row,plan);
+  }
+
   @override
   Future<SettlementOptions> settlementOptions(int account,int company,VoucherRow row,{int? before}) async {
     checkSettlementScope(account,company,row);
