@@ -30,7 +30,11 @@ void main() {
 
   Future<void> insert(WidgetTester tester) async {
     final button = find.text('إضافة إلى المسودة');
-    await tester.ensureVisible(button);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(tester.element(button), alignment: 0.5);
+    await tester.pumpAndSettle();
+    expect(button.hitTestable(), findsOneWidget);
     await tester.tap(button);
     await tester.pumpAndSettle();
   }
