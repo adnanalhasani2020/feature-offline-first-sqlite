@@ -534,12 +534,57 @@ Map parseMerchantOrderInbox(Object? raw,int? before) {
   return raw;
 }
 
+abstract class QuoteEditService {
+  Future<RemoteCatalogPage> quoteEditCatalog(int account,int company,int order,String digest,String query,{int after=0});
+  Future<Map> editQuote(int account,int company,int order,String digest,Map<String,dynamic> change);
+}
+
+Map<String,dynamic> quoteEditScope(int account,int company,int order,String digest) {
+  if([account,company,order].any((v)=>v<=0||v>2147483647)||
+    !RegExp(r'^[a-f0-9]{64}$').hasMatch(digest))throw const ChatFailure('نطاق تعديل غير صالح.');
+  return {'account_id':account,'company_id':company,'order_id':order,'preview_digest':digest};
+}
+
+Map<String,dynamic> quoteEditPayload(int account,int company,int order,String digest,Map<String,dynamic> change) {
+  final action=change['action'];
+  final keys=action=='update'?{'action','line_id','quantity','price_unit'}:
+    action=='remove'?{'action','line_id'}:action=='add'?{'action','product_id','quantity'}:null;
+  bool id(Object? v)=>v is int&&v>0&&v<=2147483647;
+  final qty=change['quantity'],price=change['price_unit'];
+  if(keys==null||change.length!=keys.length||!keys.every(change.containsKey)||
+    !id(change[action=='add'?'product_id':'line_id'])||
+    (action!='remove'&&!(qty is num&&qty.isFinite&&qty>0&&qty<=100000))||
+    (action=='update'&&!(price is num&&price.isFinite&&price>=0&&price<=1000000000000))) {
+    throw const ChatFailure('تعديل غير صالح.');
+  }
+  return {...quoteEditScope(account,company,order,digest),'change':Map<String,dynamic>.of(change)};
+}
+
 abstract class QuoteService {
   Future<Map> quotes(int account, int? company, int? before);
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService {
+  @override
+  Future<RemoteCatalogPage> quoteEditCatalog(int account,int company,int order,String digest,String query,{int after=0}) async {
+    if(query.length>100||after<0||after>2147483647)throw const ChatFailure('بحث غير صالح.');
+    return parseRemoteCatalog(await _rpc('/merchant/v1/remote/edit/catalog',{
+      ...quoteEditScope(account,company,order,digest),'query':query.trim(),'after_id':after,
+    }),after);
+  }
+  @override
+  Future<Map> editQuote(int account,int company,int order,String digest,Map<String,dynamic> change) async {
+    final raw=await _rpc('/merchant/v1/remote/edit',quoteEditPayload(account,company,order,digest,change));
+    if(raw is! Map||raw['id']!=order||!['draft','sent'].contains(raw['state'])||
+      raw['stage']!='requested'||raw['offer_current']!=false||raw['offer_digest']!=null||
+      raw['preview_digest'] is! String||!RegExp(r'^[a-f0-9]{64}$').hasMatch(raw['preview_digest'] as String)||
+      raw['lines'] is! List||(raw['lines'] as List).isEmpty||(raw['lines'] as List).length>50) {
+      throw const ChatFailure('لم يؤكد أودو التعديل.');
+    }
+    return raw;
+  }
+
   @override
   Future<Map> merchantOrderInbox(int company,String status,{int? before}) async {
     if(company<=0||!merchantOrderStatuses.contains(status)||(before!=null&&before<=0)) {
