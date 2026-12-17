@@ -54,7 +54,8 @@ void main() {
     final field = find.widgetWithText(TextFormField,'المبلغ');
     await tester.enterText(field,'٢٥٠٫٥');
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.ensureVisible(find.text('مراجعة طلب السند'));
+    await tester.scrollUntilVisible(find.text('مراجعة طلب السند'), 180, scrollable: find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('مراجعة طلب السند'));
     await tester.pumpAndSettle();
     expect(service.payloads,isEmpty);
