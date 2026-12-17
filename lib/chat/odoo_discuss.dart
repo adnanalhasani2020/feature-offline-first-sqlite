@@ -600,7 +600,19 @@ abstract class QuoteService {
   Future<void> decideQuote(int account, int? company, int order, String action, String? digest);
 }
 
-class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService {
+class OdooDiscuss implements DiscussService, MerchantChatService, AssistantService, QuoteService, RemoteCatalogService, RemoteOrderService, StatementService, FinancialDocumentService, VoucherService, VoucherSubmissionService, VoucherNegotiationService, VoucherProofService, VoucherCancellationService, VoucherApprovalService, VoucherSettlementService, VoucherAllocationHistoryService, VoucherCrossCurrencyService, VoucherReversalService, VoucherReplacementService, VoucherReportingService, VoucherRecoveryService, VoucherStatusService, VoucherPurchaseAllocationService, MerchantOrderInboxService, QuoteEditService, CatalogAdminService, CatalogCreateService, CatalogImageService, RemoteUnitOrderService, CatalogSaleUnitService {
+  @override
+  Future<CatalogSaleUnitPage> catalogSaleUnits(int company,CatalogAdminProduct product,String query,{int after=0}) async {
+    if(!product.canEditUnits||query.length>100||after<0||after>2147483647)throw const ChatFailure('بحث الوحدات غير صالح.');
+    return parseCatalogSaleUnits(await _rpc('/merchant/v1/catalog/admin/sale-units',{
+      ...catalogImageScope(company,product),'query':query.trim(),'after_id':after,
+    }),product,after);
+  }
+  @override
+  Future<CatalogAdminProduct> changeCatalogSaleUnit(int company,CatalogAdminProduct product,int unit,bool enabled) async =>
+    parseCatalogSaleUnitChanged(await _rpc('/merchant/v1/catalog/admin/change',
+      catalogSaleUnitChange(company,product,unit,enabled)),product);
+
   @override
   Future<String> submitRemoteUnitOrder(int account,String key,Map<int,num> quantities,
     Map<int,int> units,{required String fulfillment,required String paymentMethod}) async {
