@@ -1,4 +1,5 @@
 import '../setup/store_setup_page.dart';
+import '../auth/identity_page.dart';
 import 'package:flutter/material.dart';
 import 'account_tools.dart';
 import 'catalog_admin_panel.dart';
@@ -14,7 +15,8 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
   header:(state)=>StoreHeader(
     name:state.data is Map && state.data['company'] is String ? state.data['company'] as String : 'متجري',
     updated:state.data == null ? null : state.updated,
-    customers:customers,setup:state.busy?null:()=>state.open(storeSetupPage(api,company))),
+    customers:customers,setup:state.busy?null:()=>state.open(storeSetupPage(api,company)),
+    identity:state.busy?null:()=>state.open(IdentityPage.forApi(api))),
   load:(_,cursor)async{
   final scope={'company_id':company};
   final data=await api.mobile(MobileAction.today,scope);
@@ -93,8 +95,8 @@ Widget voucherQueue(OdooDiscuss api,int company,bool accounting)=>ToolPage(
 class StoreHeader extends StatelessWidget {
   final String name;
   final DateTime? updated;
-  final VoidCallback? customers, setup;
-  const StoreHeader({super.key, required this.name, this.updated, this.customers, this.setup});
+  final VoidCallback? customers, setup, identity;
+  const StoreHeader({super.key, required this.name, this.updated, this.customers, this.setup, this.identity});
 
   @override
   Widget build(BuildContext context) => Container(
@@ -108,6 +110,8 @@ class StoreHeader extends StatelessWidget {
         const SizedBox(width: 12),
         Expanded(child: Text(name, style: const TextStyle(fontSize: 21,
           fontWeight: FontWeight.bold, color: Colors.white))),
+        if(identity!=null)IconButton(onPressed:identity,tooltip:'حسابي وهويتي',
+          icon:const Icon(Icons.manage_accounts_outlined,color:Colors.white)),
       ]),
       if (updated != null) Padding(padding: const EdgeInsets.only(top: 8),
         child: Text('آخر تحديث · ${TimeOfDay.fromDateTime(updated!).format(context)}',

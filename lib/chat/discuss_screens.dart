@@ -10,6 +10,7 @@ import 'merchant_chat.dart';
 import 'assistant_chat.dart';
 import 'account_tools.dart';
 import 'family_tools.dart';
+import '../auth/identity_page.dart';
 export '../auth/login_page.dart' show DiscussLogin;
 
 class Inbox extends StatefulWidget {
@@ -132,6 +133,8 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
       appBar: stores?null:AppBar(title: const Text('المحادثات'), actions: [
         Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
         IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
+        if(widget.service is OdooDiscuss)IconButton(tooltip:'حسابي وهويتي',icon:const Icon(Icons.manage_accounts_outlined),
+          onPressed:leaving?null:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>IdentityPage.forApi(widget.service as OdooDiscuss)))),
         IconButton(onPressed: leaving ? null : logout, tooltip: 'خروج', icon: const Icon(Icons.logout))
       ]),
       bottomNavigationBar:widget.service is OdooDiscuss?NavigationBar(

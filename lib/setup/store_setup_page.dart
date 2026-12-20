@@ -5,6 +5,8 @@ import '../chat/odoo_discuss.dart' show OdooDiscuss, MobileTools, ChatFailure;
 import '../chat/stock_admin_panel.dart';
 import 'store_setup.dart';
 import 'setup_records_page.dart';
+import 'order_settings_page.dart';
+import '../auth/identity_page.dart';
 
 Widget storeSetupPage(OdooDiscuss api, int company) {
   final setup = api.storeSetup(company);
@@ -46,6 +48,8 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
           ]),
         ),
         heading('بيانات المنشأة'),
+        tile(Icons.verified_user_outlined, 'حسابي وهويتي', 'توثيق رقم الجوال أو تغييره',
+          () => IdentityPage.forApi(api)),
         tile(Icons.business_outlined, 'الاسم والعنوان والتواصل',
           store.text('phone').isEmpty ? 'لم يُسجّل هاتف للمنشأة' : store.text('phone'),
           () => StoreEditor(setup: setup, store: store)),
@@ -69,6 +73,11 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
           () => StockAdminPanel(service: api, company: company)),
         tile(Icons.local_shipping_outlined, 'الموردون', 'إضافة الموردين وبيانات التواصل',
           () => preparationPage(setup,store,SetupKind.suppliers)),
+        if(store.admin)...[
+          heading('البيع عن بُعد'),
+          tile(Icons.shopping_cart_checkout, 'الطلبات والدفع والتوصيل', 'استقبال الطلبات وخيارات الدفع والاستلام',
+            () => orderSettingsPage(setup,()=>CatalogAdminPanel(service:api,company:company))),
+        ],
         heading('التجهيز المالي'),
         tile(Icons.account_balance_wallet_outlined, 'الصناديق والبنوك واليوميات',
           'إنشاء يوميات القبض والصرف ومراجعتها', () => journalPage(setup, store)),

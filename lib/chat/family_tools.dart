@@ -3,9 +3,13 @@ import 'account_tools.dart' show accountLabels;
 import 'mobile_tools.dart';
 import 'merchant_chat.dart';
 import 'odoo_discuss.dart';
+import '../auth/identity_page.dart';
 import 'remote_catalog_panel.dart' show parseOdooQuantity;
 
 Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسرتي',load:(_,cursor)=>api.mobile(MobileAction.families),
+  header:(s)=>s.notice==null?const SizedBox.shrink():OutlinedButton.icon(
+    icon:const Icon(Icons.verified_user_outlined),label:const Text('مراجعة توثيق رقم الجوال'),
+    onPressed:s.busy?null:()=>s.open(IdentityPage.forApi(api))),
   content:(s,d){
     final owned=records(d['owned']),joined=records(d['memberships']);
     Future<void> change(MobileAction op,Params p,String label,String name)=>s.run(label,name,()async{
@@ -180,3 +184,4 @@ class _GrantEditorState extends State<GrantEditor>{
       FilledButton(onPressed:save,child:const Text('مراجعة وحفظ')),
     ]))));
 }
+

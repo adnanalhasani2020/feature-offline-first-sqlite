@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:math';
 import 'odoo_bus.dart';
 import '../auth/session_store.dart';
+import '../auth/phone_identity.dart';
 import '../setup/store_setup.dart' show StoreSetup;
 import 'statement_service.dart';
 import 'financial_documents.dart';
@@ -1253,6 +1254,48 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     await _rpc('/discuss/channel/notify_typing', {'channel_id': channel, 'is_typing': typing});
   }
   OdooDiscuss(String url) : origin = validatedOrigin(url);
+
+  PhoneIdentityFlow phoneIdentity() {
+    final uid = _uid;
+    if (uid == null || _session == null) throw const ChatFailure('سجل الدخول أولاً.');
+    return PhoneIdentityFlow(uid, (path, form) async {
+      try {
+        if (_closed || _ending || _uid != uid || _session == null) throw const SessionEnded();
+        if (form == null ? path != '/platform' :
+            !const ['/platform/start','/platform/check','/platform/finish'].contains(path)) {
+          throw const ChatFailure('مسار الهوية غير صالح.');
+        }
+        final request = await _fileRequest(form == null ? 'GET' : 'POST', path);
+        if (form != null) {
+          request.headers.contentType = ContentType('application','x-www-form-urlencoded',charset:'utf-8');
+          request.write(Uri(queryParameters:form).query);
+        }
+        var response = await request.close().timeout(const Duration(seconds:20));
+        if (form != null && (response.statusCode == 302 || response.statusCode == 303)) {
+          final location=response.headers.value('location');
+          final next=location==null?null:origin.resolve(location);
+          await _receiveCookies(response.cookies);
+          await response.drain<void>().timeout(const Duration(seconds:10));
+          if(next==null||next.origin!=origin.origin||next.userInfo.isNotEmpty||
+             next.path!='/platform'||next.hasQuery||next.hasFragment) {
+            throw const ChatFailure('لم يتأكد تنفيذ طلب الهوية. حدّث الصفحة.');
+          }
+          response=await (await _fileRequest('GET','/platform')).close().timeout(const Duration(seconds:20));
+        }
+        if (response.statusCode != 200) {
+          await response.drain<void>().timeout(const Duration(seconds:10));
+          throw const ChatFailure('تعذر فتح حساب المنصة. تحقق من الجلسة وإضافة الهوية.');
+        }
+        return utf8.decode(await _fileResponse(response,1024*1024).timeout(const Duration(seconds:15)));
+      } on TimeoutException {
+        throw const ChatFailure('لم يتأكد الطلب. حدّث حالة الهوية قبل المحاولة مرة أخرى.');
+      } on SocketException {
+        throw const ChatFailure('تعذر الاتصال بخادم أودو.');
+      } on FormatException {
+        throw const ChatFailure('استجابة صفحة الهوية غير صالحة.');
+      }
+    });
+  }
 
   Future<HttpClientRequest> _fileRequest(String method, String path) async {
     if (_session == null || _uid == null) throw const ChatFailure('سجل الدخول أولاً.');

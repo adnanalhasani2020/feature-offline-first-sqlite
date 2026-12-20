@@ -1,6 +1,7 @@
 import '../chat/odoo_discuss.dart' show ChatFailure;
 
 part 'setup_records.dart';
+part 'setup_orders.dart';
 
 const activities = {
   'grocery': 'بقالة ومواد غذائية',

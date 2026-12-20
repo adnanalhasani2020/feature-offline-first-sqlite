@@ -18,6 +18,7 @@ import 'financial_documents.dart';
 import 'financial_documents_panel.dart';
 import 'voucher_service.dart';
 import 'voucher_panel.dart';
+import '../auth/identity_page.dart';
 import 'voucher_proof_panel.dart';
 
 class MerchantChatDirectory extends StatefulWidget {
@@ -99,6 +100,7 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
             'business'=>businessVouchers(api,company!),
             'stock'=>StockAdminPanel(service:api,company:company!),
             'requests'=>accountRequests(api,company:merchant?company:null),
+            'identity'=>IdentityPage.forApi(api),
             _=>storeDirectory(api),
           };
           await Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
@@ -106,6 +108,7 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
         },itemBuilder:(_)=>[
           if(!merchant)const PopupMenuItem(value:'find',child:Text('البحث عن متجر')),
           const PopupMenuItem(value:'requests',child:Text('طلبات الحسابات')),
+          const PopupMenuItem(value:'identity',child:Text('حسابي وهويتي')),
           if(merchant&&company!=null)...const [
             PopupMenuItem(value:'catalog',child:Text('إدارة الأصناف والأسعار')),
             PopupMenuItem(value:'stock',child:Text('المخزون والاستلام')),
@@ -132,7 +135,12 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
         ]),
       Padding(padding: const EdgeInsets.all(12), child: Text(widget.familyMode ? 'المحادثة الخاصة بين رب الأسرة والعضو المعتمد.' : 'المحادثات متاحة للحسابات التجارية النشطة والمعتمدة فقط.')),
       if (busy) const LinearProgressIndicator(),
-      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+      if (error != null) ...[
+        Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        if(!widget.familyMode&&!merchant&&widget.service is OdooDiscuss)
+          TextButton.icon(icon:const Icon(Icons.verified_user_outlined),label:const Text('مراجعة توثيق رقم الجوال'),
+            onPressed:busy?null:()async{await Navigator.push(context,MaterialPageRoute(builder:(_)=>IdentityPage.forApi(widget.service as OdooDiscuss)));if(mounted)await load();}),
+      ],
       Expanded(child: ListView(children: [
         if(!busy&&rows.isEmpty&&!widget.familyMode&&!merchant&&widget.service is OdooDiscuss)
           FilledButton.icon(icon:const Icon(Icons.storefront),label:const Text('البحث عن متجر وطلب حساب'),
