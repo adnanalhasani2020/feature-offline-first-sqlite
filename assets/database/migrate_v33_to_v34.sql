@@ -4,8 +4,7 @@ BEGIN IMMEDIATE;
 CREATE TEMP TABLE matjari_v34_guard(previous_version INTEGER CHECK(previous_version=33));
 INSERT OR ROLLBACK INTO matjari_v34_guard SELECT user_version FROM pragma_user_version;
 DROP TABLE matjari_v34_guard;
-ALTER TABLE res_partner_company_settings ADD COLUMN property_payment_term_id INTEGER REFERENCES account_payment_term(id) DEFERRABLE INITIALLY DEFERRED;
-ALTER TABLE res_partner_company_settings ADD COLUMN property_supplier_payment_term_id INTEGER REFERENCES account_payment_term(id) DEFERRABLE INITIALLY DEFERRED;
+-- Both company payment term columns and their foreign keys already exist since v17.
 ALTER TABLE res_partner_company_settings ADD COLUMN ignore_abnormal_invoice_date INTEGER CHECK(ignore_abnormal_invoice_date IN(0,1));
 ALTER TABLE res_partner_company_settings ADD COLUMN ignore_abnormal_invoice_amount INTEGER CHECK(ignore_abnormal_invoice_amount IN(0,1));
 ALTER TABLE partner_receivable_payable_snapshot ADD COLUMN show_credit_limit INTEGER CHECK(show_credit_limit IN(0,1));
