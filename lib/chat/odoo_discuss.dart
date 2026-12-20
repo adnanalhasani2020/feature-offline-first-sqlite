@@ -1199,6 +1199,9 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   }
 
   Future<Uint8List> _fileResponse(HttpClientResponse response, int limit) async {
+    if (response.statusCode == 404) {
+      throw const ChatFailure('هذه الخدمة غير متوفرة على الخادم. تحقق من تثبيت الإضافة وتحديثها.');
+    }
     if (response.statusCode != 200) {
       await response.drain<void>();
       throw const ChatFailure('رفض أودو طلب الملف أو انتهت الجلسة.');
@@ -1318,6 +1321,9 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       raw = utf8.decode(bytes.takeBytes());
     } else {
       raw = await utf8.decoder.bind(response).join();
+    }
+    if (response.statusCode == 404) {
+      throw const ChatFailure('هذه الخدمة غير متوفرة على الخادم. تحقق من تثبيت الإضافة وتحديثها.');
     }
     if (response.statusCode != 200) {
       throw const ChatFailure('رفض الخادم الطلب أو أن مسار الخدمة غير متاح.');
@@ -1817,4 +1823,33 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     _database = null;
     _http.close(force: true);
   }
+}
+
+/// Typed paths for mobile tools. A client cannot supply a URL in a card.
+enum MobileAction {
+  today('/merchant/v1/today'), voucherTotals('/vouchers/v1/counts'), voucherQueue('/vouchers/v1/list'),
+  businessVouchers('/vouchers/v1/business/list'),
+  directory('/merchant/v1/directory'), request('/merchant/v1/accounts/request'),
+  accounts('/merchant/v1/accounts/list'), accountDecision('/merchant/v1/accounts/action'),
+  families('/family/v1/list'), createFamily('/family/v1/create'), invite('/family/v1/invite'),
+  respond('/family/v1/respond'), suspend('/family/v1/suspend'), remove('/family/v1/remove'),
+  scopes('/family/v1/commerce/scopes'), grants('/family/v1/commerce/grants'),
+  familyItems('/family/v1/commerce/catalog'), grant('/family/v1/commerce/grant'),
+  revoke('/family/v1/commerce/revoke'), budget('/family/v1/commerce/budget'),
+  setBudget('/family/v1/commerce/budget/set'),
+  policies('/adaptive_credit/v1/policies'), dashboard('/adaptive_credit/v1/dashboard'),
+  alerts('/adaptive_credit/v1/alerts'), products('/adaptive_credit/v1/products'),
+  transfer('/adaptive_credit/v1/request'), requests('/adaptive_credit/v1/requests'),
+  carriers('/merchant/v1/remote/delivery/methods'), carrier('/merchant/v1/remote/delivery/set'),
+  tracking('/merchant/v1/remote/tracking'), acknowledge('/merchant/v1/remote/receipt/acknowledge'),
+  returns('/merchant/v1/remote/returns'), partners('/intermerchant/v1/partners'),
+  partnerStock('/intermerchant/v1/catalog'), inquiry('/intermerchant/v1/request');
+
+  final String path;
+  const MobileAction(this.path);
+}
+
+extension MobileTools on OdooDiscuss {
+  Future<dynamic> mobile(MobileAction action, [Map<String,dynamic> params=const {}]) =>
+      _rpc(action.path, params);
 }

@@ -6,7 +6,7 @@ import 'package:matjari_merchant/chat/quote_panel.dart';
 
 class QuoteStub implements QuoteService {
   final digest = 'a' * 64;
-  bool current = true;
+  bool current = true,external=false,feeMissing=false;
   String stage = 'offered';
   int reads = 0;
   num quantity = 2;
@@ -39,7 +39,9 @@ class MerchantInboxStub extends QuoteStub implements MerchantOrderInboxService {
       {'id':9,'account_id':4,'customer':'عميل البقالة','account_state':'active',
        'number':'SO9','state':'draft','stage':stage,'offer_current':current,
        'offer_digest':digest,'preview_digest':digest,'total':600,'currency':'YER',
-       'fulfillment':'pickup','payment_method':payment,
+       'fulfillment':feeMissing?'delivery':'pickup','payment_method':payment,
+       if(external)'intermerchant':true,
+       if(feeMissing)'delivery_fee_required':true,
        'lines':[{'name':'سكر','quantity':2,'unit':'كيلو','price_unit':300,'total':600}]}
     ]},before);
   }
@@ -81,6 +83,28 @@ void main() {
     await tester.tap(find.byTooltip('تحديث العروض'));
     await tester.pumpAndSettle();
     expect(find.text('تأكيد البيع الآجل'),findsNothing);
+  });
+
+  testWidgets('narrow merchant quote never confirms a partner offer or missing delivery fee',(tester)async{
+    tester.view.physicalSize=const Size(360,820);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final stub=MerchantInboxStub()..external=true..stage='accepted';
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:QuotePanel(
+      service:stub,account:0,company:2,merchantInbox:true,close:(){},draft:(_){},
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('عرض شريك غير ملزم'),findsOneWidget);
+    expect(find.byType(MatjariBusinessTable),findsNothing);
+    expect(find.text('تأكيد البيع الآجل'),findsNothing);
+    expect(tester.takeException(),isNull);
+    stub..external=false..feeMissing=true..stage='requested';
+    await tester.tap(find.byTooltip('تحديث العروض'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('بانتظار اختيار الناقل'),findsOneWidget);
+    expect(find.text('نشر عرض السعر'),findsNothing);
+    expect(stub.calls,isEmpty);
   });
 
   late QuoteStub service;

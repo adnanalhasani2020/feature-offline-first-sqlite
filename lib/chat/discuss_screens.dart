@@ -8,6 +8,9 @@ import 'chat_media.dart';
 import 'conversation_info.dart';
 import 'merchant_chat.dart';
 import 'assistant_chat.dart';
+import 'account_tools.dart';
+import 'family_tools.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class DiscussLogin extends StatefulWidget {
   const DiscussLogin({super.key});
@@ -20,6 +23,15 @@ class _DiscussLoginState extends State<DiscussLogin> {
   bool busy = false;
   String? error;
   OdooDiscuss? pending;
+  bool visible=false;
+  Future<void> registration()async{
+    try{
+      final url=validatedOrigin(server.text).resolve('/platform');
+      if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw const FormatException();
+    }catch(_){
+      if(mounted)setState(()=>error='تحقق من عنوان الخادم، ثم افتح صفحة تسجيل الجوال.');
+    }
+  }
   Future<void> connect() async {
     if (busy) return;
     setState(() {busy = true; error = null;});
@@ -51,18 +63,30 @@ class _DiscussLoginState extends State<DiscussLogin> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('متجري | المحادثات')),
     body: SafeArea(child: ListView(padding: const EdgeInsets.all(24), children: [
-      Icon(Icons.forum_outlined, size: 64, color: Theme.of(context).colorScheme.primary),
-      const Text('اتصل بحسابك في أودو', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-      const Text('تستخدم المحادثات جلسة أودو وصلاحياتك. لا نخزن كلمة المرور.'),
-      TextField(controller: server, enabled: !busy, keyboardType: TextInputType.url,
-        decoration: const InputDecoration(labelText: 'عنوان الخادم HTTPS')),
-      TextField(controller: db, enabled: !busy, decoration: const InputDecoration(labelText: 'قاعدة البيانات')),
-      TextField(controller: login, enabled: !busy, decoration: const InputDecoration(labelText: 'رقم الجوال أو اسم الدخول')),
-      TextField(controller: password, enabled: !busy, obscureText: true,
-        decoration: const InputDecoration(labelText: 'كلمة المرور'), onSubmitted: (_) => connect()),
+      const Icon(Icons.storefront_outlined,size:52,color:Color(0xff11645c)),
+      const Text('أهلًا بك في متجري',textAlign:TextAlign.center,
+        style:TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
+      const SizedBox(height:18),
+      TextField(controller:login,enabled:!busy,autofillHints:const [AutofillHints.username],
+        decoration:const InputDecoration(labelText:'الجوال أو رقم المنصة أو اسم الدخول',prefixIcon:Icon(Icons.person_outline))),
+      const SizedBox(height:12),
+      TextField(controller:password,enabled:!busy,obscureText:!visible,
+        autofillHints:const [AutofillHints.password],
+        decoration:InputDecoration(labelText:'كلمة المرور',prefixIcon:const Icon(Icons.lock_outline),
+          suffixIcon:IconButton(tooltip:visible?'إخفاء':'إظهار',onPressed:()=>setState(()=>visible=!visible),
+            icon:Icon(visible?Icons.visibility_off:Icons.visibility))),onSubmitted:(_)=>connect()),
+      ExpansionTile(title:const Text('إعدادات الاتصال'),initiallyExpanded:server.text.isEmpty,
+        children:[
+          TextField(controller:server,enabled:!busy,keyboardType:TextInputType.url,textDirection:TextDirection.ltr,
+            decoration:const InputDecoration(labelText:'عنوان الخادم HTTPS',hintText:'https://…')),
+          const SizedBox(height:12),
+          TextField(controller:db,enabled:!busy,textDirection:TextDirection.ltr,
+            decoration:const InputDecoration(labelText:'قاعدة البيانات')),
+        ]),
       const SizedBox(height: 20),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       FilledButton(onPressed: busy ? null : connect, child: Text(busy ? 'جارٍ الاتصال…' : 'دخول')),
+      TextButton(onPressed:busy?null:registration,child:const Text('إنشاء حساب بالجوال في المتصفح')),
     ])),
   );
 }
@@ -79,6 +103,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   String? error;
   bool busy = false, more = true, leaving = false;
   int offset = 0;
+  bool stores=false;
   bool foreground = true, live = false;
   Timer? fallback, debounce;
   StreamSubscription<BusEvent>? events;
@@ -87,6 +112,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    stores=widget.service is OdooDiscuss;
     live = widget.service.busConnected;
     events = widget.service.busEvents.listen((event) {
       if (event.refresh) scheduleRefresh();
@@ -97,10 +123,10 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     });
     widget.service.resumeBus();
     fallback = Timer.periodic(const Duration(seconds: 30), (_) => scheduleRefresh());
-    refresh();
+    if(!stores)refresh();
   }
   void scheduleRefresh() {
-    if (!mounted || !foreground || leaving) return;
+    if (!mounted || stores || !foreground || leaving) return;
     debounce ??= Timer(const Duration(milliseconds: 700), () {
       debounce = null;
       if (!mounted || !foreground || ModalRoute.of(context)?.isCurrent != true) return;
@@ -140,6 +166,23 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     } finally {if (mounted) setState(() => busy = false);}
     if (mounted) await refresh();
   }
+  Future<void> navigate(int destination)async{
+    final api=widget.service;
+    if(api is! OdooDiscuss||leaving)return;
+    if(destination<2){
+      if(stores==(destination==1))return;
+      setState(()=>stores=destination==1);
+      if(!stores)await refresh();
+      return;
+    }
+    final page=switch(destination){
+      2=>familyPage(api),
+      3=>creditAccounts(api),
+      _=>AssistantChatPage(service:api),
+    };
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
+    if(mounted&&!stores)await refresh();
+  }
   Future<void> logout() async {
     if (leaving) return;
     setState(() => leaving = true);
@@ -159,12 +202,23 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
       (filter == 'all' || (filter == 'unread' ? r.unread > 0 : filter == 'favorite' ? r.favorite : r.type == filter))).toList();
     final ordered = [...visible.where((r) => r.favorite), ...visible.where((r) => !r.favorite)];
     return Scaffold(
-      appBar: AppBar(title: const Text('المحادثات'), actions: [
+      appBar: stores?null:AppBar(title: const Text('المحادثات'), actions: [
         Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
         IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         IconButton(onPressed: leaving ? null : logout, tooltip: 'خروج', icon: const Icon(Icons.logout))
       ]),
-      floatingActionButton: FloatingActionButton.extended(
+      bottomNavigationBar:widget.service is OdooDiscuss?NavigationBar(
+        selectedIndex:stores?1:0,onDestinationSelected:navigate,
+        labelBehavior:MediaQuery.sizeOf(context).width<350?NavigationDestinationLabelBehavior.onlyShowSelected:
+          NavigationDestinationLabelBehavior.alwaysShow,
+        destinations:const [
+          NavigationDestination(icon:Icon(Icons.forum_outlined),label:'الدردشة'),
+          NavigationDestination(icon:Icon(Icons.store_outlined),label:'المتاجر'),
+          NavigationDestination(icon:Icon(Icons.family_restroom),label:'الأسرة'),
+          NavigationDestination(icon:Icon(Icons.account_balance_wallet_outlined),label:'ائتماني'),
+          NavigationDestination(icon:Icon(Icons.auto_awesome_outlined),label:'المساعد'),
+        ]):null,
+      floatingActionButton: stores?null:FloatingActionButton.extended(
         onPressed: leaving || busy ? null : () async {
           final created = await Navigator.of(context).push<Conversation>(MaterialPageRoute(
             builder: (_) => NewConversation(service: widget.service)));
@@ -176,7 +230,8 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
           if (mounted) refresh();
         },
         icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
-      body: SafeArea(child: Column(children: [
+      body: stores?MerchantChatDirectory(service:widget.service as OdooDiscuss,onLogout:logout):
+        SafeArea(child: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(
           onChanged: (s) => setState(() => search = s),
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'بحث في المحادثات المحملة', border: OutlineInputBorder()))),
@@ -208,19 +263,8 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
               }),
             if (more && rows.isNotEmpty) TextButton(onPressed: busy ? null : () => refresh(append: true), child: const Text('تحميل المزيد')),
           ]))),
-        if (widget.service is MerchantChatService) Padding(padding: const EdgeInsets.all(8), child: OutlinedButton.icon(
-          onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
-            MerchantChatDirectory(service: widget.service as MerchantChatService))),
-          icon: const Icon(Icons.storefront), label: const Text('محادثات العملاء والتجار'))),
-        if (widget.service is OdooDiscuss) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: OutlinedButton.icon(
-          onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
-            MerchantChatDirectory(service: FamilyChatAdapter(widget.service as OdooDiscuss), familyMode: true))),
-          icon: const Icon(Icons.family_restroom), label: const Text('محادثات الأسرة'))),
-        if (widget.service is AssistantService) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: OutlinedButton.icon(
-          onPressed: leaving ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
-            AssistantChatPage(service: widget.service as AssistantService))),
-          icon: const Icon(Icons.auto_awesome), label: const Text('مساعد متجري'))),
-        const Padding(padding: EdgeInsets.all(10), child: Text('واتساب: تظهر المحادثات المتاحة بعد تفعيل إضافة التواصل في أودو.', textAlign: TextAlign.center)),
+        if(widget.service is OdooDiscuss&&filter=='om_social')
+          const Padding(padding:EdgeInsets.all(8),child:Text('تظهر القنوات المصرّح بها عند تفعيل إضافة التواصل.')),
       ])));
   }
 }

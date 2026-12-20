@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'quote_edit_panel.dart';
+import 'order_tools.dart' show deliveryChoices, trackOrder;
+import 'mobile_tools.dart' show amount;
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
 
@@ -13,10 +15,11 @@ class QuotePanel extends StatefulWidget {
   final ValueChanged<String> draft;
   final Duration? refreshInterval;
   final bool merchantInbox;
+  final String initialStatus;
   final void Function(int,String)? openCustomer;
   const QuotePanel({super.key, required this.service, required this.account,
     required this.company, required this.close, required this.draft, this.refreshInterval,
-    this.merchantInbox=false,this.openCustomer}) : assert(!merchantInbox || company!=null);
+    this.initialStatus="open",this.merchantInbox=false,this.openCustomer}) : assert(!merchantInbox || company!=null);
 
   @override
   State<QuotePanel> createState() => _QuotePanelState();
@@ -28,6 +31,7 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
   int? next, selected;
   String? pending, notice;
   String inboxStatus='open';
+  DateTime? updated;
   int generation=0;
   bool foreground=true;
   bool busy = false, olderPage = false;
@@ -42,6 +46,7 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    inboxStatus=widget.initialStatus;
     WidgetsBinding.instance.addObserver(this);
     refresh();
     final interval = widget.refreshInterval;
@@ -66,7 +71,8 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if(!widget.merchantInbox&&editing==null&&foreground)return;
+    if(foreground&&state==AppLifecycleState.resumed)return;
+
     foreground=state==AppLifecycleState.resumed;
     if(!foreground&&mounted){
       generation++;
@@ -104,6 +110,7 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
       }
       final cursor = data['next_before_id'];
       if (mounted) setState(() {
+        updated=DateTime.now();
         if (automatic) {
           final changed = page.any((row) {
             final old = previous[row['id']];
@@ -145,6 +152,17 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
     if (mounted&&token==generation&&foreground) await refresh(message: 'تم تسجيل الإجراء في أودو.');
   }
 
+  Future<void> orderTool(Map row,bool delivery)async{
+    final service=widget.service;
+    if(service is! OdooDiscuss||busy||pending!=null)return;
+    final scope=<String,dynamic>{'order_id':row['id'],
+      'account_id':widget.merchantInbox?row['account_id']:widget.account,
+      if(widget.company!=null)'company_id':widget.company};
+    await Navigator.push(context,MaterialPageRoute(builder:(_)=>
+      delivery?deliveryChoices(service,scope):trackOrder(service,scope)));
+    if(mounted&&foreground)await refresh();
+  }
+
   String quantityText(Object? value) {
     if (value is num && value.isFinite && value.abs() <= 100000 &&
         value == value.truncate()) return value.toInt().toString();
@@ -153,6 +171,9 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
 
   Widget card(Map row) {
     final customer = widget.company == null;
+    final external=row['intermerchant']==true||row['purchase_authorization_available']==false;
+    final compact=MediaQuery.sizeOf(context).width<620||MediaQuery.textScalerOf(context).scale(16)>20;
+    String label(String action)=>external&&action=='accept'?'موافقة مبدئية':labels[action]!;
     final open = ['draft', 'sent'].contains(row['state']);
     final current = row['offer_current'] == true;
     final lines = (row['lines'] as List).cast<Map>();
@@ -168,7 +189,8 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
       line['quantity'] is num && (line['quantity'] as num).isFinite &&
       line['price_unit'] is num && (line['price_unit'] as num).isFinite &&
       line['total'] is num && (line['total'] as num).isFinite);
-    final canAccept = visibleLines && customer && open && current && row['stage'] == 'offered' &&
+    final feeReady=!delivery||row['delivery_fee_required']!=true||row['delivery_fee_configured']==true;
+    final canAccept = feeReady&&visibleLines && customer && open && current && row['stage'] == 'offered' &&
         digest is String && RegExp(r'^[a-f0-9]{64}$').hasMatch(digest) &&
         lines.isNotEmpty && lines.length <= 50 && payment != null &&
         row['total'] is num && row['currency'] is String &&
@@ -178,13 +200,13 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
     final reviewable=visibleLines&&lines.isNotEmpty&&lines.length<=50&&
       payment!=null&&row['total'] is num&&(row['total'] as num).isFinite&&
       (row['total'] as num)>0&&row['currency'] is String&&activeAccount;
-    final canPublish=!customer&&open&&reviewable&&validDigest(row['preview_digest'])&&
+    final canPublish=feeReady&&!customer&&open&&reviewable&&validDigest(row['preview_digest'])&&
       (row['stage']=='requested'||!current&&['offered','accepted'].contains(row['stage']));
-    final canEdit=!customer&&open&&reviewable&&validDigest(row['preview_digest'])&&
+    final canEdit=!customer&&!external&&open&&reviewable&&validDigest(row['preview_digest'])&&
       widget.service is QuoteEditService&&row['quantity_precision'] is int&&
       lines.every((l)=>l['line_id'] is int&&(l['line_id'] as int)>0&&
         l['product_id'] is int&&(l['product_id'] as int)>0);
-    final canConfirm=!customer&&open&&reviewable&&current&&row['stage']=='accepted'&&
+    final canConfirm=feeReady&&!customer&&!external&&open&&reviewable&&current&&row['stage']=='accepted'&&
       row['payment_method']=='credit'&&validDigest(digest)&&row['preview_digest']==digest;
     final status = row['state'] == 'cancel' ? 'ملغى' : row['state'] == 'sale'
         ? 'مؤكد' : stages[row['stage']] ?? 'غير محدد';
@@ -197,6 +219,9 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
             IconButton(tooltip:'محادثة العميل',icon:const Icon(Icons.chat_outlined),
               onPressed:busy||pending!=null?null:()=>widget.openCustomer!(row['account_id'] as int,row['customer'] as String)),
         ]),
+        if(external)ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.info_outline),
+          title:const Text('عرض شريك غير ملزم'),
+          subtitle:Text('المورّد ${row["supplier"]??"غير محدد"} · الموافقة لا تؤكد الشراء ولا تحجز ائتمانًا.')),
         MatjariQuoteSummary(
           key: ValueKey('quote:${row["id"]}'),
           number: '${row["number"]}',
@@ -205,7 +230,19 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
         ),
         if (lines.isNotEmpty) ...[
           const Text('تفاصيل الأصناف من أودو'),
-          const Text('مرّر الجدول أفقياً لعرض جميع الأسعار والإجماليات.'),
+          if(compact&&visibleLines)
+            for(final line in lines)Container(
+              margin:const EdgeInsets.symmetric(vertical:4),padding:const EdgeInsets.all(12),
+              decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerLow,
+                borderRadius:BorderRadius.circular(14)),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Text(line['is_delivery']==true?'رسوم التوصيل · ${line["name"]}':'${line["name"]}',
+                  style:Theme.of(context).textTheme.titleSmall),
+                Text('${quantityText(line["quantity"])} ${line["unit"]} × ${amount(line["price_unit"] as num)} ${row["currency"]}'),
+                Text('الإجمالي ${amount(line["total"] as num)} ${row["currency"]}',
+                  style:const TextStyle(fontWeight:FontWeight.bold)),
+              ])),
+          if(!compact&&visibleLines)
           for (var start = 0; start < lines.length; start += 25)
             MatjariTableSurface(
               key: ValueKey('quote:${row["id"]}:lines:$start'),
@@ -217,7 +254,7 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
               ],
             ),
           if (open && customer && !busy && pending == null)
-            for (final line in lines)
+            for (final line in lines)if(line["is_delivery"]!=true)
               Align(alignment: AlignmentDirectional.centerStart, child: TextButton(
                 onPressed: () => widget.draft('أرجو تعديل كمية ${line["name"]} في العرض ${row["number"]} من ${quantityText(line["quantity"])} ${line["unit"]} إلى '),
                 child: Text(lines.length == 1 ? 'طلب تعديل الكمية برسالة' :
@@ -225,6 +262,15 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
         ],
         const Divider(),
         Text('الدفع ${payment ?? "غير محدد"} · ${delivery ? "توصيل" : "استلام من المتجر"}'),
+        if(!feeReady)const Text('بانتظار اختيار الناقل وتحديد رسوم التوصيل قبل النشر.'),
+        if(delivery&&row['delivery_method'] is String)
+          Text('الناقل ${row["delivery_method"]} · الرسم ضمن الإجمالي ${row["delivery_total"]} ${row["currency"]}'),
+        if(!busy&&pending==null&&widget.service is OdooDiscuss&&!external)...[
+          if(open&&delivery&&!customer&&row['delivery_fee_required']==true)
+            OutlinedButton(onPressed:()=>orderTool(row,true),child:const Text('اختيار ناقل ومراجعة الرسوم')),
+          if(row['state']=='sale')OutlinedButton(onPressed:()=>orderTool(row,false),
+            child:const Text('متابعة التسليم والمرتجعات')),
+        ],
         if (row['payment_term'] is String) Text(row['payment_term'] as String),
         if (delivery && address is Map)
           Text([for (final key in ['street', 'street2', 'city', 'region', 'postal_code', 'country'])
@@ -241,14 +287,14 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
               OutlinedButton(onPressed: () => setState(() {
                 selected = row['id'] as int;
                 pending = action;
-              }), child: Text(labels[action]!)),
+              }), child: Text(label(action))),
           ]),
         if (selected == row['id'] && pending != null) ...[
-          Text(const {'accept':'ستوافق على هذه النسخة من العرض. تأكيد البيع بيد التاجر.',
+          Text(external&&pending=='accept'?'ستسجل موافقة مبدئية فقط. لن ينفذ الشراء.':const {'accept':'ستوافق على هذه النسخة من العرض. تأكيد البيع بيد التاجر.',
             'publish':'سيُرسل عرض السعر الحالي للعميل للمراجعة دون تأكيد البيع.',
             'confirm':'سيؤكد أودو البيع الآجل بعد فحص الائتمان وموافقة العميل.'}[pending]??'سيُلغى هذا الطلب في أودو. هل تريد المتابعة؟'),
           Wrap(children: [
-            FilledButton(onPressed: () => decide(row), child: Text('تأكيد ${labels[pending]}')),
+            FilledButton(onPressed: () => decide(row), child: Text('تأكيد ${label(pending!)}')),
             TextButton(onPressed: () => setState(() => pending = null), child: const Text('تراجع')),
           ]),
         ],
@@ -277,6 +323,8 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
       ]))),
     if (busy) const LinearProgressIndicator(),
     Expanded(child: ListView(children: [
+      if(updated!=null)Text('آخر تحديث محلي · ${TimeOfDay.fromDateTime(updated!).format(context)}'),
+      if(busy&&rows.isNotEmpty)const Text('بانتظار نتيجة الخادم…'),
       if (notice != null) Text(notice!),
       if (!busy && rows.isEmpty && notice == null) Text(widget.merchantInbox?'لا توجد طلبات في هذه الحالة.':'لا توجد طلبات لهذا الحساب.'),
       for (final row in rows) card(row),

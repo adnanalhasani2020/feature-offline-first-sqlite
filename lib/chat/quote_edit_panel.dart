@@ -102,7 +102,7 @@ class _QuoteEditPanelState extends State<QuoteEditPanel>{
         const Text('التعديل يحفظ في عرض أودو الأصلي ويلغي الموافقة السابقة. يجب نشر العرض المعدل مجدداً.'),
         if(error!=null)Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error)),
         if(action==null)...[
-          for(final item in lines)
+          for(final item in lines)if(item["is_delivery"]!=true)
             Card(child:ListTile(title:Text('${item["name"]}'),
               subtitle:Text('${formatOdooQuantity(item["quantity"] as num)} ${item["unit"]} · ${item["price_unit"]} ${widget.row["currency"]} / الوحدة'),
               trailing:Wrap(spacing:2,children:[

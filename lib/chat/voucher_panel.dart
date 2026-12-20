@@ -1,6 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
-import 'package:matjari_a2ui/matjari_a2ui.dart';
+import 'mobile_tools.dart' show amount;
 import 'voucher_service.dart';
 import 'voucher_submit_panel.dart';
 import 'voucher_history_panel.dart';
@@ -260,10 +260,19 @@ class _VoucherPanelState extends State<VoucherPanel> {
       for (final row in page?.rows ?? const <VoucherRow>[])
         Card(child: Padding(padding: const EdgeInsets.all(8), child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            MatjariTextCard(key: ValueKey('voucher:${row.id}'), lines: [
-              'سند ${row.kind == 'receipt' ? 'قبض' : 'صرف'} #${row.id}',
-              '${row.amount} ${row.currency}', row.date, methods[row.method]!,
-              states[row.state]!, payments[row.paymentStatus]!,
+            Padding(key:ValueKey('voucher:${row.id}'),padding:const EdgeInsets.all(8),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text('سند ${row.kind == 'receipt' ? 'قبض' : 'صرف'} #${row.id}',
+                  style:Theme.of(context).textTheme.titleMedium),
+                Text('${amount(row.amount)} ${row.currency}',style:Theme.of(context).textTheme.headlineSmall),
+                Text('${row.date} · ${methods[row.method]}'),
+                const Divider(),
+                const Text('حالة الطلب',style:TextStyle(fontWeight:FontWeight.bold)),
+                Text(states[row.state]!),
+                const Text('الدفعة المحاسبية',style:TextStyle(fontWeight:FontWeight.bold)),
+                Text(payments[row.paymentStatus]!),
+                if(row.paymentStatus=='linked')const Text('راجع التخصيصات للتحقق من تسوية الفواتير.'),
+                for(final note in [
               'النسخة: ${row.revision}',
               if (row.replacesId != null) 'بديل عن السند #${row.replacesId}',
               if (row.replacementId != null) 'السند البديل #${row.replacementId}',
@@ -274,8 +283,22 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (row.nativePayment != null) 'رقم الدفعة الأصلية: ${row.nativePayment}',
               if (row.reference.isNotEmpty) 'المرجع: ${row.reference}',
               if (row.note.isNotEmpty) 'ملاحظة: ${row.note}',
+                ])Text(note),
+              ])),
+            Wrap(spacing:8,children:[
+              if(widget.service is VoucherApprovalService&&canReviewVoucherApproval(row,widget.company))
+                FilledButton(onPressed:busy||pendingRow!=null?null:
+                  ()=>setState(()=>approvalRow=row),child:const Text('مراجعة الاعتماد المحاسبي')),
+              for(final action in availableActions(row))
+                OutlinedButton(onPressed:busy||pendingRow!=null?null:()=>prepare(row,action),
+                  child:Text(actions[action]!)),
             ]),
-            Wrap(spacing: 8, children: [
+            if(widget.service is VoucherNegotiationService||widget.service is VoucherProofService||
+                widget.service is VoucherSettlementService||widget.service is VoucherReplacementService||
+                widget.service is VoucherReversalService||widget.service is VoucherPurchaseAllocationService||
+                widget.service is VoucherAllocationHistoryService||widget.service is VoucherCrossCurrencyService)
+              ExpansionTile(title:const Text('المزيد من الإجراءات'),children:[
+                Wrap(spacing:8,children:[
               if (widget.service is VoucherReplacementService && widget.service is VoucherSubmissionService &&
                   canReplaceVoucher(row, widget.company))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
@@ -298,9 +321,6 @@ class _VoucherPanelState extends State<VoucherPanel> {
               if (widget.service is VoucherSettlementService && canSettleVoucher(row, widget.company))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => settlementRow = row), child: const Text('تسوية الفواتير')),
-              if (widget.service is VoucherApprovalService && canReviewVoucherApproval(row, widget.company))
-                OutlinedButton(onPressed: busy || pendingRow != null ? null :
-                  () => setState(() => approvalRow = row), child: const Text('مراجعة الاعتماد المحاسبي')),
               if (widget.service is VoucherProofService)
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => proofRow = row), child: const Text('إثباتات السند')),
@@ -311,10 +331,8 @@ class _VoucherPanelState extends State<VoucherPanel> {
                   widget.service is VoucherSubmissionService && canCounterVoucher(row, widget.company))
                 OutlinedButton(onPressed: busy || pendingRow != null ? null :
                   () => setState(() => counterRow = row), child: const Text('اقتراح تعديل')),
-              for (final action in availableActions(row))
-                OutlinedButton(onPressed: busy || pendingRow != null ? null : () => prepare(row, action),
-                  child: Text(actions[action]!)),
-            ]),
+                ]),
+              ]),
             if (pendingRow == row && pendingAction != null) ...[
               Text('تأكيد ${actions[pendingAction]} — ${row.amount} ${row.currency} — النسخة ${row.revision}'),
               if (pendingAction == 'accept')

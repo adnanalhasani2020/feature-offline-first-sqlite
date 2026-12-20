@@ -13,7 +13,12 @@ class MerchantApp extends StatelessWidget {
     locale: const Locale('ar'),
     supportedLocales: const [Locale('ar')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(useMaterial3: true),
+    theme: ThemeData(useMaterial3:true,
+      colorScheme:ColorScheme.fromSeed(seedColor:const Color(0xff00695c)),
+      scaffoldBackgroundColor:const Color(0xfff6f8f7),
+      inputDecorationTheme:const InputDecorationTheme(
+        border:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(14)))),
+      appBarTheme:const AppBarTheme(backgroundColor:Color(0xff103e42),foregroundColor:Colors.white)),
     home: const DiscussLogin(),
   );
 }

@@ -4,6 +4,10 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'trade_card.dart';
+import 'order_tools.dart' show partners;
+import 'account_tools.dart';
+import 'today.dart';
+import 'stock_admin_panel.dart';
 import 'quote_panel.dart';
 import 'catalog_admin.dart';
 import 'catalog_admin_panel.dart';
@@ -19,14 +23,15 @@ import 'voucher_proof_panel.dart';
 class MerchantChatDirectory extends StatefulWidget {
   final MerchantChatService service;
   final bool familyMode;
-  const MerchantChatDirectory({super.key, required this.service, this.familyMode = false});
+  final VoidCallback? onLogout;
+  const MerchantChatDirectory({super.key, required this.service, this.onLogout,this.familyMode = false});
   @override
   State<MerchantChatDirectory> createState() => _MerchantChatDirectoryState();
 }
 class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
   List<MerchantChatAccount> rows = [];
   int? company, next;
-  bool merchant = false, busy = false;
+  bool merchant = false, busy = false, dashboard=false,starting=true;
   String? error;
   @override
   void initState() {super.initState(); initialize();}
@@ -35,7 +40,13 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
       final value = await widget.service.merchantCompany();
       if (mounted) setState(() => company = value);
     } catch (_) {}
-    if (mounted) await load();
+    if(!mounted)return;
+    setState((){
+      starting=false;
+      dashboard=widget.onLogout!=null&&company!=null;
+      merchant=dashboard;
+    });
+    if(!dashboard)await load();
   }
   Future<void> load({bool append = false}) async {
     if (busy) return;
@@ -56,14 +67,14 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CatalogAdminPanel(
       service:service as CatalogAdminService,company:selectedCompany)));
   }
-  Future<void> openInbox() async {
+  Future<void> openInbox([String status='open']) async {
     final service=widget.service, selectedCompany=company;
     if(busy||widget.familyMode||selectedCompany==null||
       service is! QuoteService||service is! MerchantOrderInboxService)return;
     await Navigator.of(context).push(MaterialPageRoute(builder:(context)=>Scaffold(
       appBar:AppBar(title:const Text('طلبات البقالة')),
       body:SafeArea(child:QuotePanel(
-        service:service as QuoteService,account:0,company:selectedCompany,merchantInbox:true,
+        service:service as QuoteService,account:0,company:selectedCompany,merchantInbox:true,initialStatus:status,
         refreshInterval:const Duration(seconds:20),draft:(_){},
         close:()=>Navigator.of(context).pop(),
         openCustomer:(account,name)=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>
@@ -71,17 +82,36 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
             company:selectedCompany))),
       )),
     )));
-    if(mounted)load();
+    if(mounted&&!dashboard)load();
   }
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.familyMode ? 'محادثات الأسرة' : 'المحادثات التجارية'), actions: [
-      if(!widget.familyMode&&company!=null&&widget.service is CatalogAdminService)
-        IconButton(tooltip:'إدارة أصناف البقالة',icon:const Icon(Icons.inventory_2_outlined),
-          onPressed:busy?null:openCatalogAdmin),
-      if(!widget.familyMode&&company!=null&&widget.service is QuoteService&&widget.service is MerchantOrderInboxService)
-        IconButton(tooltip:'طلبات البقالة',icon:const Icon(Icons.shopping_bag_outlined),
-          onPressed:busy?null:openInbox),
+  Widget build(BuildContext context) => starting?const Center(child:CircularProgressIndicator()):
+    dashboard?today(widget.service as OdooDiscuss,company!,openInbox,customers:(){
+      setState(()=>dashboard=false);load();
+    },logout:widget.onLogout):Scaffold(
+    appBar: AppBar(title: Text(widget.familyMode ? 'محادثات الأسرة' : merchant?'عملائي':'متاجري'), actions: [
+      if(widget.onLogout!=null)IconButton(tooltip:'خروج',icon:const Icon(Icons.logout),onPressed:widget.onLogout),
+      if(!widget.familyMode&&widget.service is OdooDiscuss)
+        PopupMenuButton<String>(tooltip:'إجراءات الحسابات',onSelected:(key)async{
+          final api=widget.service as OdooDiscuss;
+          if(key=='catalog'){await openCatalogAdmin();return;}
+          final page=switch(key){
+            'business'=>businessVouchers(api,company!),
+            'stock'=>StockAdminPanel(service:api,company:company!),
+            'requests'=>accountRequests(api,company:merchant?company:null),
+            _=>storeDirectory(api),
+          };
+          await Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
+          if(mounted)load();
+        },itemBuilder:(_)=>[
+          if(!merchant)const PopupMenuItem(value:'find',child:Text('البحث عن متجر')),
+          const PopupMenuItem(value:'requests',child:Text('طلبات الحسابات')),
+          if(merchant&&company!=null)...const [
+            PopupMenuItem(value:'catalog',child:Text('إدارة الأصناف والأسعار')),
+            PopupMenuItem(value:'stock',child:Text('المخزون والاستلام')),
+            PopupMenuItem(value:'business',child:Text('سندات المنشآت')),
+          ],
+        ]),
       IconButton(onPressed: busy ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
     ]),
     body: SafeArea(child: Column(children: [
@@ -92,14 +122,24 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
         setState(() {merchant = value.single; rows = []; next = null;});
         load();
       }),
-      if(!widget.familyMode&&merchant&&company!=null&&widget.service is QuoteService&&widget.service is MerchantOrderInboxService)
-        Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:FilledButton.icon(
-          onPressed:busy?null:openInbox,icon:const Icon(Icons.shopping_bag_outlined),
-          label:const Text('إدارة طلبات العملاء'))),
+      if(!widget.familyMode&&merchant&&company!=null&&widget.service is QuoteService&&widget.service is MerchantOrderInboxService&&MediaQuery.viewInsetsOf(context).bottom==0)
+        Wrap(alignment:WrapAlignment.center,spacing:8,children:[
+          if(widget.service is OdooDiscuss)
+            FilledButton.icon(icon:const Icon(Icons.today),label:const Text('اليوم'),
+              onPressed:busy?null:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>
+                today(widget.service as OdooDiscuss,company!,openInbox)))),
+          OutlinedButton(onPressed:busy?null:()=>openInbox(),child:const Text('إدارة طلبات العملاء')),
+        ]),
       Padding(padding: const EdgeInsets.all(12), child: Text(widget.familyMode ? 'المحادثة الخاصة بين رب الأسرة والعضو المعتمد.' : 'المحادثات متاحة للحسابات التجارية النشطة والمعتمدة فقط.')),
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
       Expanded(child: ListView(children: [
+        if(!busy&&rows.isEmpty&&!widget.familyMode&&!merchant&&widget.service is OdooDiscuss)
+          FilledButton.icon(icon:const Icon(Icons.storefront),label:const Text('البحث عن متجر وطلب حساب'),
+            onPressed:()async{
+              await Navigator.push(context,MaterialPageRoute(builder:(_)=>storeDirectory(widget.service as OdooDiscuss)));
+              if(mounted)load();
+            }),
         if (!busy && error == null && rows.isEmpty) ListTile(title: Text(widget.familyMode ? 'لا توجد عضويات أسرية نشطة' : 'لا توجد حسابات نشطة')),
         for (final account in rows) ListTile(leading: Icon(widget.familyMode || merchant ? Icons.person : Icons.storefront),
           title: Text(account.name), subtitle: Text(widget.familyMode ? 'عضوية معتمدة' : 'حساب معتمد'),
@@ -187,6 +227,33 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
     }
   }
 
+  Future<void> showTools() async {
+    final customer=widget.company==null;
+    final entries=<(String,IconData,VoidCallback)>[
+      if(customer&&widget.service is RemoteCatalogService)
+        ('كتالوج التاجر',Icons.storefront,()=>setState(()=>catalogOpen=true)),
+      if(widget.service is QuoteService)
+        ('عروض الأسعار',Icons.receipt_long_outlined,()=>setState(()=>quotesOpen=true)),
+      if(customer&&widget.service is StatementService)
+        ('كشف الحساب',Icons.account_balance_wallet_outlined,()=>setState(()=>statementOpen=true)),
+      if(customer&&widget.service is FinancialDocumentService)
+        ('الفواتير والمدفوعات',Icons.description_outlined,()=>setState(()=>documentsOpen=true)),
+      if(widget.service is VoucherService)
+        ('طلبات السندات',Icons.request_quote_outlined,()=>setState(()=>vouchersOpen=true)),
+      if(customer&&widget.service is OdooDiscuss)
+        ('البحث لدى تاجر شريك',Icons.store_mall_directory_outlined,(){
+          Navigator.push(context,MaterialPageRoute(builder:(_)=>partners(
+            widget.service as OdooDiscuss,widget.account.id,widget.account.name)));
+        }),
+    ];
+    final chosen=await showModalBottomSheet<int>(context:context,useSafeArea:true,showDragHandle:true,
+      builder:(ctx)=>ListView(shrinkWrap:true,children:[
+        for(var i=0;i<entries.length;i++)ListTile(leading:Icon(entries[i].$2),title:Text(entries[i].$1),
+          onTap:()=>Navigator.pop(ctx,i)),
+      ]));
+    if(mounted&&foreground&&allowed&&!loading&&!sending&&retryKey==null&&chosen!=null)entries[chosen].$3();
+  }
+
   Future<void> send() async {
     if (!allowed || sending || loading || composer.text.trim().isEmpty) return;
     final body = composer.text.trim();
@@ -208,31 +275,10 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(widget.account.name), actions: [
-      if (!widget.familyMode && widget.company == null &&
-          widget.service is RemoteCatalogService && !catalogOpen && !statementOpen && !documentsOpen && !vouchersOpen)
-        IconButton(tooltip: 'كتالوج التاجر', icon: const Icon(Icons.storefront),
-          onPressed: allowed && !quotesOpen && !showCard && !loading && !sending && retryKey == null
-            ? () => setState(() => catalogOpen = true) : null),
-      if (!widget.familyMode && widget.service is QuoteService && !quotesOpen && !catalogOpen && !statementOpen && !documentsOpen && !vouchersOpen)
-        IconButton(tooltip: 'عروض الأسعار', icon: const Icon(Icons.receipt_long_outlined),
-          onPressed: allowed && !showCard && !loading && !sending && retryKey == null
-            ? () => setState(() => quotesOpen = true) : null),
-      if (!widget.familyMode && widget.company == null &&
-          widget.service is StatementService && !statementOpen && !vouchersOpen && !documentsOpen && !catalogOpen && !quotesOpen)
-        IconButton(tooltip: 'كشف الحساب', icon: const Icon(Icons.account_balance_wallet_outlined),
-          onPressed: allowed && !showCard && !loading && !sending && retryKey == null
-            ? () => setState(() => statementOpen = true) : null),
-      if (!widget.familyMode && widget.company == null &&
-          widget.service is FinancialDocumentService && !vouchersOpen && !documentsOpen &&
-          !statementOpen && !catalogOpen && !quotesOpen)
-        IconButton(tooltip: 'الفواتير والمدفوعات', icon: const Icon(Icons.description_outlined),
-          onPressed: allowed && !showCard && !loading && !sending && retryKey == null
-            ? () => setState(() => documentsOpen = true) : null),
-      if (!widget.familyMode && widget.service is VoucherService && !vouchersOpen &&
-          !documentsOpen && !statementOpen && !catalogOpen && !quotesOpen)
-        IconButton(tooltip: 'طلبات السندات', icon: const Icon(Icons.request_quote_outlined),
-          onPressed: allowed && !showCard && !loading && !sending && retryKey == null
-            ? () => setState(() => vouchersOpen = true) : null),
+      if (!widget.familyMode && !vouchersOpen && !documentsOpen && !statementOpen &&
+          !catalogOpen && !quotesOpen && !showCard)
+        IconButton(tooltip:'إجراءات الحساب',icon:const Icon(Icons.apps_rounded),
+          onPressed:allowed&&!sending&&!loading&&retryKey==null?showTools:null),
       IconButton(onPressed: vouchersOpen || documentsOpen || statementOpen || catalogOpen || quotesOpen || showCard || loading || sending ? null : () => load(), icon: const Icon(Icons.refresh), tooltip: 'تحديث')
     ]),
     body: SafeArea(child: Column(children: [
