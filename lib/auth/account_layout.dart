@@ -20,9 +20,8 @@ class AccountLayout extends StatelessWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 18, vertical: 16),
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 474),
-          child: DecoratedBox(decoration: BoxDecoration(color: Colors.white,
-            borderRadius: BorderRadius.circular(26),
-            boxShadow: const [BoxShadow(color: Color(0x100f4543), blurRadius: 28, offset: Offset(0, 10))]),
+          child: Material(color: Colors.white, borderRadius: BorderRadius.circular(26),
+            clipBehavior: Clip.antiAlias, elevation: 5, shadowColor: const Color(0x330f4543),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
                 child: DecoratedBox(decoration: const BoxDecoration(

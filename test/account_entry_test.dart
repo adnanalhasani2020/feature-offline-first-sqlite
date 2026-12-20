@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -11,9 +12,10 @@ import 'package:matjari_merchant/chat/odoo_discuss.dart';
 class _Memory implements LoginStore {
   SavedSession? value;
   int deleted = 0;
-  bool unavailable = false;
+  bool unavailable = false, blocked = false;
   @override
   Future<SavedSession?> read() async {
+    if (blocked) return Completer<SavedSession?>().future;
     if (unavailable) throw StateError('unavailable');
     return value;
   }
@@ -225,6 +227,14 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.tap(find.text('تجهيز المتجر'));
     expect(opened, isTrue);
+  });
+
+  testWidgets('A stalled platform keystore never blocks manual sign-in indefinitely', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: DiscussLogin(store: _Memory()..blocked = true)));
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('دخول'), findsOneWidget);
+    expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value, isFalse);
   });
 
   testWidgets('An unavailable secure store keeps manual sign-in accessible', (tester) async {

@@ -75,7 +75,8 @@ class _DiscussLoginState extends State<DiscussLogin> {
     setState(() {restoring = true; error = null; retry = false;});
     SavedSession? saved;
     try {
-      saved = await widget.store.read();
+      // A missing or unresponsive platform keystore must not trap the user on startup.
+      saved = await widget.store.read().timeout(const Duration(seconds: 6));
       if (!mounted || saved == null) return;
       server.text = saved.server;
       db.text = saved.database;
