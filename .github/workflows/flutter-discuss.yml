@@ -22,3 +22,5 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos lib test
       - run: flutter test
+      - name: Compile Android Dart bundle
+        run: flutter build bundle --debug --target-platform android-arm64 --no-pub

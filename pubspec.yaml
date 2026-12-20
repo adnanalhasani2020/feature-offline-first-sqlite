@@ -12,7 +12,8 @@ dependencies:
   file_picker: ^8.3.7
   mobile_scanner: 7.2.0
   image_picker: 1.2.1
-  record: 5.2.1
+  # 6.2.1 requires a Linux implementation compatible with the 1.6 interface.
+  record: 6.2.1
   audioplayers: 6.1.0
   path_provider: ^2.1.4
   flutter_secure_storage: 10.0.0
