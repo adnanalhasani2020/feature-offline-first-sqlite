@@ -1,3 +1,4 @@
+import '../setup/store_setup_page.dart';
 import 'package:flutter/material.dart';
 import 'account_tools.dart';
 import 'catalog_admin_panel.dart';
@@ -9,7 +10,8 @@ import 'voucher_reporting.dart';
 import 'voucher_service.dart';
 
 Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
-    {VoidCallback? customers,VoidCallback? logout})=>ToolPage(onLogout:logout,onDirectory:customers,title:'اليوم',load:(_,cursor)async{
+    {VoidCallback? customers,VoidCallback? logout})=>ToolPage(onLogout:logout,onDirectory:customers,title:'اليوم',
+  setup:()=>storeSetupPage(api,company),load:(_,cursor)async{
   final scope={'company_id':company};
   final data=await api.mobile(MobileAction.today,scope);
   if(data is! Map||data['company_id']!=company)throw const FormatException();

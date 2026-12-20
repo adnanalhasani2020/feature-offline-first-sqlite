@@ -33,7 +33,8 @@ class ToolPage extends StatefulWidget {
   final Widget Function(ToolState state,dynamic value) content;
   final String? search;
   final VoidCallback? onLogout,onDirectory;
-  const ToolPage({super.key,required this.title,required this.load,required this.content,this.search,this.onLogout,this.onDirectory});
+  final Widget Function()? setup;
+  const ToolPage({super.key,required this.title,required this.load,required this.content,this.search,this.onLogout,this.onDirectory,this.setup});
   @override
   State<ToolPage> createState()=>ToolState();
 }
@@ -109,6 +110,9 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
       body:SafeArea(child:ListView(padding:const EdgeInsets.all(14),children:[
         if(widget.onDirectory!=null)FilledButton.icon(onPressed:widget.onDirectory,icon:const Icon(Icons.people_outline),
           label:const Text('عملائي ومتاجري')),
+        if(widget.setup!=null)OutlinedButton.icon(
+          onPressed:busy?null:()=>open(widget.setup!()),icon:const Icon(Icons.tune),
+          label:const Text('تجهيز المتجر')),
         if(widget.search!=null)TextField(enabled:!busy,maxLength:100,textInputAction:TextInputAction.search,
           decoration:InputDecoration(labelText:widget.search,prefixIcon:const Icon(Icons.search),counterText:''),
           onSubmitted:(text)=>reload(term:text.trim())),

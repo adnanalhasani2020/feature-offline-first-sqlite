@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:math';
 import 'odoo_bus.dart';
+import '../setup/store_setup.dart' show StoreSetup;
 import 'statement_service.dart';
 import 'financial_documents.dart';
 import 'voucher_service.dart';
@@ -1850,6 +1851,8 @@ enum MobileAction {
 }
 
 extension MobileTools on OdooDiscuss {
+  StoreSetup storeSetup(int company) => StoreSetup(company, _uid, merchantCompany, _rpc);
+
   Future<dynamic> mobile(MobileAction action, [Map<String,dynamic> params=const {}]) =>
       _rpc(action.path, params);
 }
