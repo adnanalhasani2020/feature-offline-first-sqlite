@@ -10,90 +10,12 @@ import 'merchant_chat.dart';
 import 'assistant_chat.dart';
 import 'account_tools.dart';
 import 'family_tools.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-class DiscussLogin extends StatefulWidget {
-  const DiscussLogin({super.key});
-  @override
-  State<DiscussLogin> createState() => _DiscussLoginState();
-}
-class _DiscussLoginState extends State<DiscussLogin> {
-  final server = TextEditingController(), db = TextEditingController(),
-      login = TextEditingController(), password = TextEditingController();
-  bool busy = false;
-  String? error;
-  OdooDiscuss? pending;
-  bool visible=false;
-  Future<void> registration()async{
-    try{
-      final url=validatedOrigin(server.text).resolve('/platform');
-      if(!await launchUrl(url,mode:LaunchMode.externalApplication))throw const FormatException();
-    }catch(_){
-      if(mounted)setState(()=>error='تحقق من عنوان الخادم، ثم افتح صفحة تسجيل الجوال.');
-    }
-  }
-  Future<void> connect() async {
-    if (busy) return;
-    setState(() {busy = true; error = null;});
-    OdooDiscuss? service;
-    try {
-      service = OdooDiscuss(server.text);
-      pending = service;
-      await service.login(db.text.trim(), login.text.trim(), password.text);
-      if (!mounted) {service.close(); return;}
-      password.clear();
-      pending = null;
-      final active = service;
-      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => Inbox(service: active)));
-    } catch (e) {
-      service?.close();
-      if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر تسجيل الدخول.');
-    } finally {
-      pending = null;
-      if (mounted) setState(() {busy = false; password.clear();});
-    }
-  }
-  @override
-  void dispose() {
-    pending?.close();
-    for (final c in [server, db, login, password]) {c.dispose();}
-    super.dispose();
-  }
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('متجري | المحادثات')),
-    body: SafeArea(child: ListView(padding: const EdgeInsets.all(24), children: [
-      const Icon(Icons.storefront_outlined,size:52,color:Color(0xff11645c)),
-      const Text('أهلًا بك في متجري',textAlign:TextAlign.center,
-        style:TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
-      const SizedBox(height:18),
-      TextField(controller:login,enabled:!busy,autofillHints:const [AutofillHints.username],
-        decoration:const InputDecoration(labelText:'الجوال أو رقم المنصة أو اسم الدخول',prefixIcon:Icon(Icons.person_outline))),
-      const SizedBox(height:12),
-      TextField(controller:password,enabled:!busy,obscureText:!visible,
-        autofillHints:const [AutofillHints.password],
-        decoration:InputDecoration(labelText:'كلمة المرور',prefixIcon:const Icon(Icons.lock_outline),
-          suffixIcon:IconButton(tooltip:visible?'إخفاء':'إظهار',onPressed:()=>setState(()=>visible=!visible),
-            icon:Icon(visible?Icons.visibility_off:Icons.visibility))),onSubmitted:(_)=>connect()),
-      ExpansionTile(title:const Text('إعدادات الاتصال'),initiallyExpanded:server.text.isEmpty,
-        children:[
-          TextField(controller:server,enabled:!busy,keyboardType:TextInputType.url,textDirection:TextDirection.ltr,
-            decoration:const InputDecoration(labelText:'عنوان الخادم HTTPS',hintText:'https://…')),
-          const SizedBox(height:12),
-          TextField(controller:db,enabled:!busy,textDirection:TextDirection.ltr,
-            decoration:const InputDecoration(labelText:'قاعدة البيانات')),
-        ]),
-      const SizedBox(height: 20),
-      if (error != null) Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-      FilledButton(onPressed: busy ? null : connect, child: Text(busy ? 'جارٍ الاتصال…' : 'دخول')),
-      TextButton(onPressed:busy?null:registration,child:const Text('إنشاء حساب بالجوال في المتصفح')),
-    ])),
-  );
-}
+export '../auth/login_page.dart' show DiscussLogin;
 
 class Inbox extends StatefulWidget {
   final DiscussService service;
-  const Inbox({super.key, required this.service});
+  final VoidCallback? onSignedOut;
+  const Inbox({super.key, required this.service, this.onSignedOut});
   @override
   State<Inbox> createState() => _InboxState();
 }
@@ -187,7 +109,12 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     if (leaving) return;
     setState(() => leaving = true);
     try {await widget.service.logout();} catch (_) {widget.service.close();}
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    if (widget.onSignedOut != null) {
+      widget.onSignedOut!();
+    } else {
+      Navigator.of(context).pop();
+    }
   }
   @override
   void dispose() {

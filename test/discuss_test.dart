@@ -716,7 +716,7 @@ void main() {
   testWidgets('Arabic login screen is visible', (tester) async {
     await tester.pumpWidget(const MerchantApp());
     await tester.pumpAndSettle();
-    expect(find.text('متجري | المحادثات'), findsOneWidget);
+    expect(find.text('إنشاء حساب'), findsOneWidget);
     expect(find.text('عنوان الخادم HTTPS'), findsOneWidget);
     expect(find.text('دخول'), findsOneWidget);
   });

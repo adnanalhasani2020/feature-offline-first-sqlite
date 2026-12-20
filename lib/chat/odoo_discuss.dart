@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:math';
 import 'odoo_bus.dart';
+import '../auth/session_store.dart';
 import '../setup/store_setup.dart' show StoreSetup;
 import 'statement_service.dart';
 import 'financial_documents.dart';
@@ -1168,6 +1169,68 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   final Uri origin;
   final HttpClient _http = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   String? _session;
+  DateTime? _expires;
+  LoginStore? _store;
+  Future<void> _pendingSave = Future.value();
+  bool _closed = false, _ending = false;
+  void Function()? onSessionEnded;
+  void Function()? onStorageFailure;
+
+  // Queue rotations behind earlier writes. A sign-out drains this queue
+  // before deleting the key and cannot be undone by a late HTTP response.
+  Future<void> _saveSession() {
+    final store = _store, sid = _session, uid = _uid, db = _database;
+    if (_closed || _ending || store == null || sid == null || uid == null || db == null) {
+      return Future.value();
+    }
+    final value = SavedSession(origin.origin, db, uid, sid, _expires);
+    return _pendingSave = _pendingSave.then((_) async {
+      try {
+        await store.write(value);
+      } catch (_) {
+        onStorageFailure?.call();
+      }
+    });
+  }
+
+  Future<void> rememberWith(LoginStore store) async {
+    _store = store;
+    await _saveSession();
+  }
+
+  Future<void> _forget() async {
+    _ending = true;
+    final store = _store;
+    _store = null;
+    await _pendingSave;
+    try {
+      await store?.clear();
+    } catch (_) {
+      onStorageFailure?.call();
+    }
+  }
+
+  Future<void> _expire() async {
+    if (_ending || _closed) return;
+    await _forget();
+    close();
+    onSessionEnded?.call();
+  }
+
+  Future<void> _receiveCookies(List<Cookie> cookies) async {
+    if (_closed || _ending) return;
+    for (final cookie in cookies) {
+      if (cookie.name != 'session_id') continue;
+      final age = cookie.maxAge;
+      _expires = age == null ? cookie.expires : DateTime.now().toUtc().add(Duration(seconds: age));
+      if (cookie.value.isEmpty || (_expires?.isBefore(DateTime.now()) ?? false)) {
+        await _expire();
+        throw const SessionEnded();
+      }
+      _session = cookie.value;
+      await _saveSession();
+    }
+  }
   int? _uid, _partner;
   int _requestId = 0;
   OdooBus? _bus;
@@ -1207,9 +1270,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       await response.drain<void>();
       throw const ChatFailure('رفض أودو طلب الملف أو انتهت الجلسة.');
     }
-    for (final cookie in response.cookies) {
-      if (cookie.name == 'session_id') _session = cookie.value.isEmpty ? null : cookie.value;
-    }
+    await _receiveCookies(response.cookies);
     if (response.contentLength > limit) {
       final subscription = response.listen((_) {});
       await subscription.cancel();
@@ -1329,14 +1390,41 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     if (response.statusCode != 200) {
       throw const ChatFailure('رفض الخادم الطلب أو أن مسار الخدمة غير متاح.');
     }
-    for (final cookie in response.cookies) {
-      if (cookie.name == 'session_id') _session = cookie.value.isEmpty ? null : cookie.value;
-    }
     final decoded = jsonDecode(raw);
+    if (decoded is Map && decoded['error'] is Map && decoded['error']['code'] == 100 &&
+        decoded['error']['data']?['name']?.toString().endsWith('.CheckIdentityException') != true) {
+      await _expire();
+      throw const SessionEnded();
+    }
     if (decoded is! Map || decoded['error'] != null || !decoded.containsKey('result')) {
       throw const ChatFailure('لم يقبل أودو العملية. تحقق من الجلسة والصلاحيات.');
     }
+    await _receiveCookies(response.cookies);
     return decoded['result'];
+  }
+
+  Future<void> restore(SavedSession saved, LoginStore store) async {
+    if (saved.server != origin.origin || _session != null || _closed) {
+      throw const SessionEnded();
+    }
+    _store = store;
+    _session = saved.cookie;
+    _expires = saved.expires;
+    try {
+      if (saved.expires?.isBefore(DateTime.now()) ?? false) throw const SessionEnded();
+      final data = await _rpc('/web/session/get_session_info', {});
+      if (data is! Map || data['uid'] != saved.uid || data['db'] != saved.database ||
+          data['is_public'] == true) throw const SessionEnded();
+      await _activate(saved.database, data);
+      if (_session != saved.cookie || _expires != saved.expires) await _saveSession();
+    } on SessionEnded {
+      await _expire();
+      rethrow;
+    } catch (_) {
+      // A disconnected phone must not lose a potentially valid session.
+      close();
+      rethrow;
+    }
   }
 
   Future<void> login(String database, String login, String password) async {
@@ -1345,7 +1433,12 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     _partner = null;
     final result = await _rpc('/web/session/authenticate',
         {'db': database, 'login': login, 'password': password});
-    if (result is! Map || result['uid'] is! int || _session == null) {
+    await _activate(database, result);
+  }
+
+  Future<void> _activate(String database, dynamic result) async {
+    if (result is! Map || result['uid'] is! int || result['uid'] <= 0 ||
+        result['db'] != database || result['is_public'] == true || _session == null) {
       throw const ChatFailure('تعذر الدخول. قد يلزم التحقق الإضافي من واجهة أودو.');
     }
     _uid = result['uid'] as int;
@@ -1807,8 +1900,9 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
   @override
   Future<void> logout() async {
+    await _forget();
     try {
-      if (_session != null) await _rpc('/web/session/destroy', {});
+      if (_session != null) await _rpc('/web/session/destroy', {}).timeout(const Duration(seconds: 5));
     } finally {
       close();
     }
@@ -1816,6 +1910,8 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
   @override
   void close() {
+    if (_closed) return;
+    _closed = true;
     _bus?.dispose();
     _bus = null;
     _session = null;
