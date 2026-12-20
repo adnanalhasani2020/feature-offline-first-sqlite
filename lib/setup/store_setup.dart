@@ -1,5 +1,7 @@
 import '../chat/odoo_discuss.dart' show ChatFailure;
 
+part 'setup_records.dart';
+
 const activities = {
   'grocery': 'بقالة ومواد غذائية',
   'retail': 'تجارة تجزئة',
@@ -133,7 +135,8 @@ class StoreSetup {
   Future<dynamic> _call(String model, String method, List<dynamic> args,
       [Values options = const {}]) => _rpc('/web/dataset/call_kw', {
     'model': model, 'method': method, 'args': args,
-    'kwargs': {...options, 'context': {'allowed_company_ids': [company]}},
+    'kwargs': {...options, 'context': {if (options['context'] is Map) ...(options['context'] as Map),
+      'allowed_company_ids': [company]}},
   });
 
   Future<bool> _group(String group) async {
@@ -222,6 +225,19 @@ class StoreSetup {
     if (rows.length != 1 || rows.single['id'] != id ||
         rows.single['code'] != code || rows.single['name'] != name) _invalid();
   }
+  Future<void> renameWarehouse(WarehouseInfo old,String name) async {
+    name=name.trim();
+    if(name.isEmpty||name.length>100) _invalid();
+    await _checkCompany();
+    if(!await _group('stock.group_stock_manager')) _invalid();
+    final rows=await _rows('stock.warehouse',[],extra:[['id','=',old.id]]);
+    if(rows.length!=1||rows.single['id']!=old.id||rows.single['name']!=old.name||rows.single['code']!=old.code) _invalid();
+    if(name==old.name)return;
+    if(await _call('stock.warehouse','write',[[old.id],{'name':name}])!=true) _invalid();
+    final updated=await _rows('stock.warehouse',[],extra:[['id','=',old.id]]);
+    if(updated.length!=1||updated.single['id']!=old.id||updated.single['name']!=name||updated.single['code']!=old.code) _invalid();
+  }
+
 }
 
 bool validWarehouseCode(String value) =>

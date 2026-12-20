@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import '../chat/catalog_admin_panel.dart';
-import '../chat/mobile_tools.dart' show ToolPage, approve;
+import '../chat/mobile_tools.dart' show ToolPage, approve, ask;
 import '../chat/odoo_discuss.dart' show OdooDiscuss, MobileTools, ChatFailure;
 import '../chat/stock_admin_panel.dart';
 import 'store_setup.dart';
+import 'setup_records_page.dart';
 
 Widget storeSetupPage(OdooDiscuss api, int company) {
   final setup = api.storeSetup(company);
@@ -55,15 +56,31 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
         else
           const Padding(padding: EdgeInsets.all(10),
             child: Text('تعديل المنشأة وإعدادات الدليل متاح لمسؤول إعدادات أودو.')),
-        heading('التجهيز للبيع'),
+        heading('الأصناف والمخزون'),
+        tile(Icons.category_outlined, 'مجموعات الأصناف', 'تصنيف الأصناف وربطها بالمجموعات',
+          () => preparationPage(setup,store,SetupKind.categories)),
+        tile(Icons.straighten_outlined, 'الوحدات والعبوات', 'الوحدات الأساسية ومعاملات التحويل',
+          () => preparationPage(setup,store,SetupKind.units)),
         tile(Icons.warehouse_outlined, 'المستودعات', 'مراجعة المستودعات وإضافة مستودع',
           () => warehousePage(setup, store)),
         tile(Icons.sell_outlined, 'الأصناف والأسعار', 'إضافة صنف وتحديد وحدته وسعره',
           () => CatalogAdminPanel(service: api, company: company)),
         tile(Icons.inventory_2_outlined, 'المخزون والجرد', 'اختيار المستودع ثم مراجعة الكميات والاستلام',
           () => StockAdminPanel(service: api, company: company)),
+        tile(Icons.local_shipping_outlined, 'الموردون', 'إضافة الموردين وبيانات التواصل',
+          () => preparationPage(setup,store,SetupKind.suppliers)),
+        heading('التجهيز المالي'),
         tile(Icons.account_balance_wallet_outlined, 'الصناديق والبنوك واليوميات',
-          'مراجعة عملات اليوميات وطرق القبض والصرف', () => journalPage(setup, store)),
+          'إنشاء يوميات القبض والصرف ومراجعتها', () => journalPage(setup, store)),
+        tile(Icons.currency_exchange, 'العملات وأسعار الصرف', 'مراجعة العملات وتنشيطها وتسجيل سعر بتاريخ',
+          () => preparationPage(setup,store,SetupKind.currencies)),
+        tile(Icons.calculate_outlined, 'الأرصدة الافتتاحية', 'مراجعة الأرصدة وإعداد مسودة القيد',
+          () => preparationPage(setup,store,SetupKind.opening)),
+        if(store.admin)...[
+          heading('إدارة المنشأة'),
+          tile(Icons.manage_accounts_outlined, 'الموظفون والصلاحيات', 'تفويض إدارة حسابات المتجر',
+            () => preparationPage(setup,store,SetupKind.staff)),
+        ],
         const Padding(padding: EdgeInsets.all(10),
           child: Text('تظهر البيانات المتاحة لحسابك في أودو. لكل عملية صلاحياتها.')),
       ]);
@@ -206,7 +223,15 @@ Widget warehousePage(StoreSetup setup, StoreProfile store) => ToolPage(
       if (rows.isEmpty) const Text('لا توجد مستودعات نشطة متاحة في هذه الصفحة.'),
       for (final row in rows)
         Card(child: ListTile(leading: const Icon(Icons.warehouse_outlined),
-          title: Text(row.name), subtitle: Text('الرمز · ${row.code}'))),
+          title: Text(row.name), subtitle: Text('الرمز · ${row.code}'),
+          trailing:data.manager==true?IconButton(tooltip:'تعديل اسم المستودع',icon:const Icon(Icons.edit_outlined),
+            onPressed:()async{
+              final name=await ask(state.context,'تعديل اسم المستودع',hint:row.name);
+              if(name==null||!state.mounted)return;
+              await state.run('تعديل اسم المستودع؟','${row.name} ← $name. قد يحدّث أودو أسماء المواقع والمسارات.',()async{
+                await setup.renameWarehouse(row,name);return 'تم تحديث اسم المستودع.';
+              });
+            }):null)),
       if (data.next != null)
         OutlinedButton(onPressed: () => state.reload(cursor: data.next as int),
           child: const Text('الصفحة التالية')),
@@ -251,30 +276,5 @@ class _WarehouseDialogState extends State<_WarehouseDialog> {
   );
 }
 
-Widget journalPage(StoreSetup setup, StoreProfile store) => ToolPage(
-  title: 'اليوميات وطرق الدفع',
-  load: (_, cursor) => setup.journals(store, cursor ?? 0),
-  content: (state, data) {
-    final rows = data.items as List<JournalInfo>;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Text(store.text('name'), style: Theme.of(state.context).textTheme.titleMedium),
-      const Text('اليوميات النشطة في أودو للعرض فقط. الأعداد أدناه تخص طرق الدفع المربوطة بكل يومية.'),
-      if (rows.isEmpty) const Padding(padding: EdgeInsets.only(top: 18),
-        child: Text('لا توجد يوميات متاحة في هذه الصفحة. راجع إعداد المحاسبة وصلاحياتك في أودو.')),
-      for (final row in rows)
-        Card(child: ListTile(
-          leading: Icon(row.type == 'cash' ? Icons.payments_outlined :
-            row.type == 'bank' ? Icons.account_balance : Icons.receipt_long_outlined),
-          title: Text(row.name),
-          subtitle: Text([
-            '${journalTypes[row.type]} · ${row.code} · ${row.currency}',
-            if (const ['cash','bank','credit'].contains(row.type))
-              'طرق القبض · ${row.incoming}    طرق الصرف · ${row.outgoing}',
-          ].join('\n')),
-        )),
-      if (data.next != null)
-        OutlinedButton(onPressed: () => state.reload(cursor: data.next as int),
-          child: const Text('الصفحة التالية')),
-    ]);
-  },
-);
+Widget journalPage(StoreSetup setup, StoreProfile store) =>
+    preparationPage(setup,store,SetupKind.journals);
