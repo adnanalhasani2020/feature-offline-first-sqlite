@@ -32,9 +32,9 @@ class ToolPage extends StatefulWidget {
   final Future<dynamic> Function(String query,int? cursor) load;
   final Widget Function(ToolState state,dynamic value) content;
   final String? search;
-  final VoidCallback? onLogout,onDirectory;
-  final Widget Function()? setup;
-  const ToolPage({super.key,required this.title,required this.load,required this.content,this.search,this.onLogout,this.onDirectory,this.setup});
+  final VoidCallback? onLogout;
+  final Widget Function(ToolState)? header;
+  const ToolPage({super.key,required this.title,required this.load,required this.content,this.search,this.onLogout,this.header});
   @override
   State<ToolPage> createState()=>ToolState();
 }
@@ -108,16 +108,12 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
       if(widget.onLogout!=null)IconButton(tooltip:'خروج',icon:const Icon(Icons.logout),onPressed:widget.onLogout),
       IconButton(tooltip:'تحديث',onPressed:busy?null:()=>reload(),icon:const Icon(Icons.refresh))]),
       body:SafeArea(child:ListView(padding:const EdgeInsets.all(14),children:[
-        if(widget.onDirectory!=null)FilledButton.icon(onPressed:widget.onDirectory,icon:const Icon(Icons.people_outline),
-          label:const Text('عملائي ومتاجري')),
-        if(widget.setup!=null)OutlinedButton.icon(
-          onPressed:busy?null:()=>open(widget.setup!()),icon:const Icon(Icons.tune),
-          label:const Text('تجهيز المتجر')),
+        if(widget.header!=null)widget.header!(this),
         if(widget.search!=null)TextField(enabled:!busy,maxLength:100,textInputAction:TextInputAction.search,
           decoration:InputDecoration(labelText:widget.search,prefixIcon:const Icon(Icons.search),counterText:''),
           onSubmitted:(text)=>reload(term:text.trim())),
         if(busy)const LinearProgressIndicator(),
-        if(updated!=null)Text('آخر تحديث محلي · ${TimeOfDay.fromDateTime(updated!).format(context)}',
+        if(updated!=null&&widget.header==null)Text('آخر تحديث محلي · ${TimeOfDay.fromDateTime(updated!).format(context)}',
           style:Theme.of(context).textTheme.bodySmall),
         if(busy&&uncertain)const Text('بانتظار نتيجة الخادم…'),
         if(notice!=null)Padding(padding:const EdgeInsets.all(12),child:Text(notice!)),

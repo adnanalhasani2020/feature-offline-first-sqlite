@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 import '../chat/odoo_discuss.dart' show ChatFailure, validatedOrigin;
@@ -26,14 +27,16 @@ enum SignupStep { phone, code, profile, done }
 class PhoneSignup {
   final Uri origin;
   final String database;
-  final _client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  HttpClient? _client;
+  bool _closed = false;
   String? _sid;
   Document? _page;
   SignupStep step = SignupStep.phone;
   String number = '', account = '';
   PhoneSignup(String server, this.database) : origin = validatedOrigin(server);
   void close() {
-    _client.close(force: true);
+    _closed = true;
+    _client?.close(force: true);
     _sid = null;
     _page = null;
   }
@@ -43,7 +46,9 @@ class PhoneSignup {
 
   Future<Document> _request(Uri uri, [Map<String,String>? form, int hops = 0]) async {
     if (uri.origin != origin.origin || uri.userInfo.isNotEmpty || hops > 2) _unavailable();
-    final request = await _client.openUrl(form == null ? 'GET' : 'POST', uri);
+    if (_closed) _unavailable();
+    final client = _client ??= (HttpClient()..connectionTimeout = const Duration(seconds: 12));
+    final request = await client.openUrl(form == null ? 'GET' : 'POST', uri);
     request.followRedirects = false;
     if (_sid != null) request.cookies.add(Cookie('session_id', _sid!));
     if (form != null) {

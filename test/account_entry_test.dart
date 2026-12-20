@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matjari_merchant/auth/login_page.dart';
+import 'package:matjari_merchant/chat/today.dart' show StoreHeader;
 import 'package:matjari_merchant/auth/phone_signup.dart';
 import 'package:matjari_merchant/auth/session_store.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
@@ -210,6 +211,21 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Store shortcuts reflow for a narrow screen and large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    var opened = false;
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child:
+      MediaQuery(data: const MediaQueryData(textScaler: TextScaler.linear(1.6)), child:
+        StoreHeader(name: 'متجر المواد الغذائية واحتياجات المنزل', customers: () {},
+          setup: () => opened = true, updated: DateTime.utc(2026)))))));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('تجهيز المتجر'));
+    expect(opened, isTrue);
+  });
 
   testWidgets('An unavailable secure store keeps manual sign-in accessible', (tester) async {
     await tester.pumpWidget(MaterialApp(home: DiscussLogin(store: _Memory()..unavailable = true)));
