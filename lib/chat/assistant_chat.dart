@@ -34,10 +34,11 @@ class AssistantTurn {
   final AssistantReply? reply;
   final AssistantPlan? plan;
   final MerchantAssistantTool? tool;
-  const AssistantTurn.question(String value) : question = value, reply = null, tool = null, plan = null;
-  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null, tool = null, plan = null;
-  AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value, plan = null;
-  AssistantTurn.plan(this.plan) : question=null,reply=null,tool=null;
+  final String? orderStatus;
+  const AssistantTurn.question(String value) : question = value, reply = null, tool = null, plan = null, orderStatus=null;
+  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null, tool = null, plan = null, orderStatus=null;
+  AssistantTurn.tool(MerchantAssistantTool value,{this.orderStatus}) : question = null, reply = null, tool = value, plan = null;
+  AssistantTurn.plan(this.plan) : question=null,reply=null,tool=null,orderStatus=null;
 }
 
 enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview, profitSummary, family, credit, stores, dailyBrief }
@@ -249,7 +250,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     composer.clear();
     setState(() {turns = []; currentPlan=null; busy = false; error = null;});
   }
-  Future<void> submit(String question, {AssistantChoice? choice, String? merchant,bool fromPlan=false}) async {
+  Future<void> submit(String question, {AssistantChoice? choice, String? merchant,bool fromPlan=false,String? orderStatus}) async {
     final value = question.trim();
     if (!active || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
     final service = widget.service;
@@ -265,7 +266,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       composer.clear();
       setState(() {
         error = null;
-        turns = [...turns, AssistantTurn.question(value), AssistantTurn.tool(tool)];
+        turns = [...turns, AssistantTurn.question(value), AssistantTurn.tool(tool,orderStatus:orderStatus)];
       });
       return;
     }
@@ -357,10 +358,14 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               leading: Icon(merchantToolSpec(tool).icon),
               title: Text(merchantToolTitle(tool)),
               subtitle: const Text('فتح البيانات الحالية'),
-              trailing:const Icon(Icons.refresh),onTap: busy||shoppingOpen?null:()=>submit(merchantToolSpec(tool).label)));
+              trailing:const Icon(Icons.refresh),onTap: busy||shoppingOpen?null:()=>submit(merchantToolSpec(tool).label,orderStatus:turn.orderStatus)));
             if(tool==MerchantAssistantTool.dailyBrief){
               return _TodayCard(key:ObjectKey(turn),api:widget.service as OdooDiscuss,
-                open:(target)=>submit(merchantToolSpec(target).label,fromPlan:currentPlan!=null));
+                open:(target,status){
+                  final activePlan=currentPlan;
+                  if(activePlan!=null&&activePlan.steps.contains(target))activePlan.opened.add(target);
+                  submit(merchantToolSpec(target).label,fromPlan:activePlan!=null,orderStatus:status);
+                });
             }
             if(merchantToolSpec(tool).group==AssistantToolGroup.household) {
               return _HouseholdCard(api:widget.service as OdooDiscuss,tool:tool);
@@ -382,7 +387,8 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               hints: tool==MerchantAssistantTool.shopping && turns.length>=2
                 ? shoppingHints(turns[turns.length-2].question??'') : const [],
               onShoppingOpen: (value) => setState(() => shoppingOpen = value));
-            return AssistantMerchantCard(key: ObjectKey(turn), service: widget.service, tool: tool);
+            return AssistantMerchantCard(key: ObjectKey(turn), service: widget.service, tool: tool,
+              orderStatus:turn.orderStatus);
           }
           final reply = turn.reply!;
           if(reply.kind=='suggestion')return Card(child:ListTile(
@@ -494,7 +500,8 @@ class _AssistantExpiryCardState extends State<AssistantExpiryCard> {
 class AssistantMerchantCard extends StatefulWidget {
   final AssistantService service;
   final MerchantAssistantTool tool;
-  const AssistantMerchantCard({super.key, required this.service, required this.tool});
+  final String? orderStatus;
+  const AssistantMerchantCard({super.key, required this.service, required this.tool, this.orderStatus});
   @override
   State<AssistantMerchantCard> createState() => _AssistantMerchantCardState();
 }
@@ -542,7 +549,7 @@ class _AssistantMerchantCardState extends State<AssistantMerchantCard> {
           MerchantAssistantTool.profitSummary => ProfitSummaryPanel(
             service: widget.service as ProfitSummaryService, company: company!),
           MerchantAssistantTool.orders => QuotePanel(service: widget.service as QuoteService,
-            account: 0, company: company!, merchantInbox: true,
+            account: 0, company: company!, merchantInbox: true, initialStatus:widget.orderStatus??'open',
             close: () => setState(() => company = null), draft: (_) {},
             openCustomer: (account, name) => Navigator.of(context).push(MaterialPageRoute(builder: (_) =>
               MerchantAccountThread(service: widget.service as MerchantChatService,

@@ -4,6 +4,16 @@ import 'package:matjari_merchant/chat/assistant_chat.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 import 'discuss_test.dart' show FakeFinancialAssistant;
 
+class _Inbox extends OdooDiscuss {
+  _Inbox():super('http://127.0.0.1:8070');
+  final statuses=<String>[];
+  @override Future<int?> merchantCompany()async=>7;
+  @override Future<Map> merchantOrderInbox(int company,String status,{int? before})async{
+    statuses.add(status);
+    return {'rows':<Map>[],'next_before_id':null};
+  }
+}
+
 void main() {
   final api=OdooDiscuss('http://127.0.0.1:8070');
   test('Arabic plans preserve order and compound labels',(){
@@ -53,5 +63,16 @@ void main() {
     expect(find.text('الخطوات 2/2'),findsOneWidget);
     expect(service.account,isNull);
     expect(service.question,isNull);
+  });
+  testWidgets('order links open the selected inbox filter',(tester)async{
+    final service=_Inbox();
+    for(final status in ['requested','accepted']){
+      await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+        child:AssistantMerchantCard(key:ValueKey(status),service:service,
+          tool:MerchantAssistantTool.orders,orderStatus:status)))));
+      await tester.pumpAndSettle();
+      expect(service.statuses.last,status);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

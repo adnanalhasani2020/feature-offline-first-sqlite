@@ -29,7 +29,7 @@ class MerchantBrief {
 
 class _TodayCard extends StatefulWidget {
   final OdooDiscuss api;
-  final ValueChanged<MerchantAssistantTool> open;
+  final void Function(MerchantAssistantTool,String?) open;
   const _TodayCard({super.key,required this.api,required this.open});
   @override State<_TodayCard> createState()=>_TodayCardState();
 }
@@ -79,15 +79,15 @@ class _TodayCardState extends State<_TodayCard> {
         if(error!=null)Text(error!,style:TextStyle(color:colors.error)),
         if(data!=null)...[
           const Text('المهام المفتوحة حاليًا في أودو'),
-          if(data.requested!=null)metric('طلبات جديدة',data.requested!,()=>widget.open(MerchantAssistantTool.orders)),
-          if(data.accepted!=null)metric('طلبات وافق عليها العملاء',data.accepted!,()=>widget.open(MerchantAssistantTool.orders)),
+          if(data.requested!=null)metric('طلبات جديدة',data.requested!,()=>widget.open(MerchantAssistantTool.orders,'requested')),
+          if(data.accepted!=null)metric('طلبات وافق عليها العملاء',data.accepted!,()=>widget.open(MerchantAssistantTool.orders,'accepted')),
           metric('طلبات فتح حساب واردة',data.incoming,()=>visit(accountRequests(widget.api,company:data.companyId))),
           if(data.vouchers!=null)...[
             metric('سندات تحتاج ردك',data.vouchers!.review,()=>visit(voucherQueue(widget.api,data.companyId,false))),
             metric('سندات تنتظر المحاسبة',data.vouchers!.accounting,()=>visit(voucherQueue(widget.api,data.companyId,true))),
           ]else const Text('عداد السندات غير متاح حاليًا.'),
           if(data.expiry!=null)metric('أرصدة تحتاج مراجعة الصلاحية خلال 30 يومًا',data.expiry!,
-            ()=>widget.open(MerchantAssistantTool.expiry)),
+            ()=>widget.open(MerchantAssistantTool.expiry,null)),
         ],
       ])));
   }
