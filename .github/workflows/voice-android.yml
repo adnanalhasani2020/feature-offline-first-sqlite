@@ -1,0 +1,29 @@
+name: Android local dictation
+on:
+  push:
+    branches: ['feature/matjari-mobile-review']
+    paths: ['packages/matjari_whisper/**', 'lib/chat/assistant_dictation.dart', '.github/workflows/voice-android.yml']
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Prepare Android host
+        run: |
+          flutter create --platforms=android --org com.matjari --project-name matjari_merchant --no-pub .
+          flutter pub get
+      - name: Compile arm64 and verify local speech library
+        run: |
+          flutter build apk --debug --target-platform android-arm64 --no-pub
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          unzip -p "$apk" lib/arm64-v8a/libmatjari_whisper.so > /tmp/voice.so
+          readelf -Ws /tmp/voice.so | grep matjari_transcribe
+          if unzip -Z1 "$apk" | grep -q ggml-tiny.bin; then exit 1; fi

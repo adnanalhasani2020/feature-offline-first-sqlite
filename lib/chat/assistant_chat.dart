@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'dart:io' show Platform;
+import 'assistant_dictation.dart';
 import 'odoo_discuss.dart';
 import 'assistant_intents.dart';
 import 'assistant_history.dart';
@@ -170,6 +172,25 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   AssistantPlan? currentPlan;
   AssistantAccountHint? accountHint;
   bool sameAccountOnly=false;
+  bool dictating=false;
+  Future<void> dictate()async{
+    if(!active||dictating||busy||shoppingOpen)return;
+    inputFocus.unfocus();
+    final token=generation;
+    dictating=true;
+    try{
+      final spoken=await Navigator.of(context).push<String>(MaterialPageRoute(
+        builder:(_)=>const AssistantDictation()));
+      if(!mounted||!active||generation!=token||spoken==null||busy||shoppingOpen)return;
+      final value=[composer.text.trimRight(),spoken].where((s)=>s.isNotEmpty).join(' ');
+      if(value.length>500){
+        setState(()=>error='النص مع المسودة يتجاوز 500 حرف. اختصر رسالتك وأعد الإملاء.');
+        return;
+      }
+      setState(()=>error=null);
+      edit(value);
+    }finally{dictating=false;}
+  }
   void rememberAccount(MerchantChatAccount row){
     accountHint=(id:row.id,name:row.name,company:row.companyId);
   }
@@ -249,7 +270,8 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     if (!mounted) return;
     setState(() => active = state == AppLifecycleState.resumed);
     // Retain the active cart and retry key in memory, hidden while inactive.
-    if (!active && !shoppingOpen) clear();
+    // Android microphone permission temporarily makes the app inactive.
+    if (!active && !shoppingOpen && !(dictating && state==AppLifecycleState.inactive)) clear();
   }
   void clear() {
     if (shoppingOpen) return;
@@ -497,6 +519,8 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
         Expanded(child: TextField(controller: composer, focusNode:inputFocus, enabled: !busy && !shoppingOpen, maxLength: 500,
           minLines: 1, maxLines: 3, textInputAction:TextInputAction.send, onSubmitted: submit,
           decoration: const InputDecoration(hintText: 'اكتب سؤالاً أو اختر أداة…', counterText: '', border: OutlineInputBorder()))),
+        if(Platform.isAndroid)IconButton(tooltip:'إملاء صوتي',onPressed:busy||shoppingOpen?null:dictate,
+          icon:const Icon(Icons.mic_none_rounded)),
         IconButton.filled(onPressed: busy || shoppingOpen ? null : () => submit(composer.text),
           tooltip: 'إرسال السؤال', icon: const Icon(Icons.send))
       ])),

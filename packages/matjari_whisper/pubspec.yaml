@@ -1,0 +1,16 @@
+name: matjari_whisper
+description: Local Arabic dictation with whisper.cpp
+publish_to: none
+version: 0.1.0
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.24.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.3
+flutter:
+  plugin:
+    platforms:
+      android:
+        ffiPlugin: true

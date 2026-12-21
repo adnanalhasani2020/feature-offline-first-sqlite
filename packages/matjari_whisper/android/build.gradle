@@ -1,0 +1,24 @@
+group = "com.matjari.whisper"
+version = "0.1.0"
+apply plugin: "com.android.library"
+
+android {
+    namespace = "com.matjari.whisper"
+    compileSdk = 36
+    ndkVersion = flutter.ndkVersion
+    defaultConfig {
+        minSdk = 23
+        externalNativeBuild {
+            cmake {
+                targets "matjari_whisper"
+                arguments "-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("../src/CMakeLists.txt")
+            version = System.getenv("MATJARI_CMAKE_VERSION") ?: "3.22.1"
+        }
+    }
+}

@@ -7,6 +7,9 @@ environment:
 dependencies:
   matjari_a2ui:
     path: packages/matjari_a2ui
+  matjari_whisper:
+    path: packages/matjari_whisper
+  crypto: ^3.0.6
   html: ^0.15.6
   url_launcher: ^6.3.0
   file_picker: ^8.3.7
