@@ -174,7 +174,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   AssistantPlan? currentPlan;
   AssistantAccountHint? accountHint;
   bool sameAccountOnly=false;
-  bool dictating=false;
+  bool dictating=false; bool useGemini=false;
   Future<void> dictate()async{
     if(!active||dictating||busy||shoppingOpen)return;
     inputFocus.unfocus();
@@ -262,7 +262,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       latest();
       AssistantLayout? layout;
       try {
-        layout = AssistantLayout.parse(await service.composeAssistant(value, previous), service);
+        layout = AssistantLayout.parse(useGemini ? await service.gemini(value) : await service.composeAssistant(value, previous), service);
       } catch (_) {
         // A missing or older local server still supports the offline commands.
       }
@@ -271,6 +271,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       setState(() {
         busy = false;
         if (answer == null) {
+          if(useGemini) error='تعذر رد Gemini. تحقق من المفتاح والاتصال.'; 
           turns = turns.sublist(0, turns.length - 1);
           composer.text = value;
           return;
@@ -283,6 +284,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
           if (answer.panel != null) AssistantTurn.tool(answer.panel!),
         ];
       });
+      if(answer==null && useGemini)return;
       if (answer != null) {
         latest();
         return;
@@ -396,6 +398,11 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     canPop: !shoppingOpen,
     child: Scaffold(
     appBar: AppBar(title: const Text('مساعد متجري'), actions: [
+      if(widget.service is OdooDiscuss) TextButton(onPressed:busy?null:()async{
+        if(useGemini){setState(()=>useGemini=false);return;}
+        final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Gemini'),content:const Text('إرسال كل رسالة جديدة إلى Google حتى تعطيل الخيار أو مغادرة الشاشة؟ قد تنطبق رسوم. لا ترسل بيانات حساسة.'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('تفعيل'))]));
+        if(mounted&&ok==true)setState(()=>useGemini=true);
+      },child:Text(useGemini?'Gemini ✓':'Gemini')),
       if(widget.service is OdooDiscuss&&(widget.service as OdooDiscuss).assistantHistory!=null)
         IconButton(tooltip:'المحادثات المحفوظة',icon:const Icon(Icons.bookmarks_outlined),
           onPressed:busy||shoppingOpen||!active?null:openHistory),

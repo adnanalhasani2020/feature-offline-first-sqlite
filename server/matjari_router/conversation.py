@@ -72,3 +72,34 @@ def compose(text, context, db, uid):
         return None
     finally:
         conn.close()
+
+
+def gemini(text, db, uid, shopping=False):
+    key=os.getenv('MATJARI_GEMINI_KEY')
+    if (not key or db!=os.getenv('MATJARI_ROUTER_DB') or uid!=2 or not isinstance(text,str)
+            or not text.strip() or len(text)>500 or not _reserve(uid,db,time.monotonic())):
+        return None
+    prompt=('Extract products into JSON {"items":[{"name":"سكر","qty":2}]}. No prices. Use Arabic names.' if shopping else
+            'Reply in Arabic in JSON {"text":"...","fields":[],"actions":[],"panel":null}. '
+            'Never claim to perform transactions or know live figures. Optional panel and actions use keys from '
+            +json.dumps(TOOLS,ensure_ascii=False)+'; fields use keys from '+json.dumps(FIELDS,ensure_ascii=False))
+    body={'systemInstruction':{'parts':[{'text':prompt}]},'contents':[{'parts':[{'text':text}]}],
+          'generationConfig':{'responseMimeType':'application/json','temperature':0,'maxOutputTokens':2048}}
+    conn=http.client.HTTPSConnection('generativelanguage.googleapis.com',timeout=19)
+    try:
+        conn.request('POST','/v1beta/models/gemini-2.5-flash:generateContent',json.dumps(body).encode(),
+                     {'Content-Type':'application/json','x-goog-api-key':key})
+        response=conn.getresponse()
+        if response.status!=200:
+            return None
+        data=json.loads(json.loads(response.read(65536))['candidates'][0]['content']['parts'][-1]['text'])
+        if not shopping:
+            return layout(data)
+        items=data['items']
+        if isinstance(items,list) and 0<len(items)<=20 and all(
+            isinstance(x['name'],str) and 0<len(x['name'].strip())<=100 and type(x['qty']) is int and 0<x['qty']<=9999 for x in items):
+            return [{'name':x['name'],'qty':x['qty']} for x in items]
+    except (OSError, ValueError, TypeError, KeyError, IndexError, http.client.HTTPException, RecursionError):
+        return None
+    finally:
+        conn.close()

@@ -43,3 +43,22 @@ class Conversation(unittest.TestCase):
             self.assertIsNone(chat.compose('x', [], 'demo', 2))
             response.read.side_effect = TimeoutError()
             self.assertIsNone(chat.compose('x', [], 'demo', 2))
+
+class Gemini(unittest.TestCase):
+    @patch.dict(os.environ, dict(MATJARI_GEMINI_KEY='fake', MATJARI_ROUTER_DB='demo'))
+    @patch.object(chat.http.client, 'HTTPSConnection')
+    def test_gemini(self, http):
+        self.assertIsNone(chat.gemini('x','demo',3))
+        http.assert_not_called()
+        response=http.return_value.getresponse.return_value
+        response.status=200
+        def reply(value):
+            response.read.return_value=json.dumps({'candidates':[{'content':{'parts':[{'text':json.dumps(value)}]}}]}).encode()
+        with patch.dict(provider._USAGE,{},clear=True):
+            reply({'text':'مرحبا','panel':'stock'})
+            self.assertEqual(chat.gemini('x','demo',2)['panel'],'stock')
+            reply({'items':[{'name':'سكر','qty':2,'price':1}]})
+            self.assertEqual(chat.gemini('x','demo',2,True),[{'name':'سكر','qty':2}])
+            reply({'items':[{'name':'سكر','qty':-1}]})
+            self.assertIsNone(chat.gemini('x','demo',2,True))
+            self.assertNotIn('fake',http.return_value.request.call_args.args[1])

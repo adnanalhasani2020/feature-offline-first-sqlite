@@ -1,3 +1,4 @@
+import 'mobile_invoice.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
@@ -131,6 +132,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     final ordered = [...visible.where((r) => r.favorite), ...visible.where((r) => !r.favorite)];
     return Scaffold(
       appBar: stores?null:AppBar(title: const Text('المحادثات'), actions: [
+        if(widget.service is OdooDiscuss)IconButton(tooltip:'فاتورة بيع',icon:const Icon(Icons.receipt_long),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>MobileInvoice(widget.service as OdooDiscuss)))),
         Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
         IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         if(widget.service is OdooDiscuss)IconButton(tooltip:'حسابي وهويتي',icon:const Icon(Icons.manage_accounts_outlined),
@@ -787,3 +789,4 @@ class _PinnedMessagesPageState extends State<PinnedMessagesPage> {
       ])),
     ])));
 }
+
