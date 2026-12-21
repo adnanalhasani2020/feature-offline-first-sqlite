@@ -209,7 +209,7 @@ class _InvoiceState extends State<MobileInvoice>{
       });
     }catch(e){status='تعذر تحليل الطلب';message(e.toString());}finally{if(mounted)setState(()=>busy=false);}
   }
-  bool scanning=false, torch=false;
+  bool dictating=false,scanning=false, torch=false;
   MobileScannerController? camera;
   DateTime lastRead=DateTime.fromMillisecondsSinceEpoch(0);
   String previous='',status='';
@@ -461,7 +461,7 @@ class _InvoiceState extends State<MobileInvoice>{
           final lower=min(200.0,h-upper-104);
           return SingleChildScrollView(padding:EdgeInsets.only(bottom:keyboard),child:SizedBox(height:h,child:Stack(children:[
             Column(children:[
-            SizedBox(height:upper,child:Column(children:[
+            SizedBox(height:upper,child:AbsorbPointer(absorbing:dictating,child:Column(children:[
               SizedBox(height:50,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),
                 child:Row(textDirection:TextDirection.ltr,children:[box('الفاتورة',invoice),box('بعد الخصم',money(net)),
                 box('خصم ممنوح','',editable:true),box('الإجمالي قبل الخصم',money(subtotal))]))),
@@ -480,21 +480,22 @@ class _InvoiceState extends State<MobileInvoice>{
                   SizedBox(width:60,child:IconButton(tooltip:'الباركود',padding:EdgeInsets.zero,
                     icon:scanning?const Icon(Icons.no_photography_rounded):glyph('barcode_round2',48),onPressed:scan))
                 ])))
-            ])),
+            ]))),
             AnimatedSize(duration:const Duration(milliseconds:200),child:Column(children:[
               if(mode==0||mode==1)SizedBox(height:49,child:Material(elevation:8,color:Colors.white,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(textDirection:TextDirection.ltr,children:[
                 if(mode==1&&status.isNotEmpty)Expanded(child:TweenAnimationBuilder<int>(key:ValueKey(status),
                   tween:IntTween(begin:0,end:status.length),duration:Duration(milliseconds:30*status.length),
                   builder:(_,i,__)=>Text(status.substring(0,i),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)))),
-                Expanded(child:TextField(controller:input,maxLength:500,onChanged:(v)=>setState(()=>search=v.trim()),
+                Expanded(child:TextField(readOnly:dictating,controller:input,maxLength:500,onChanged:(v)=>setState(()=>search=v.trim()),
                   textDirection:TextDirection.rtl,style:const TextStyle(fontSize:15,color:Color(0xff2d3436)),
-                  decoration:const InputDecoration(hintText:'اكتب اصنافك هنا واترك الباقي عليا',counterText:'',isDense:true,
+                  decoration:InputDecoration(hintText:dictating?'تحدث الآن…':'اكتب اصنافك هنا واترك الباقي عليا',counterText:'',isDense:true,
                     contentPadding:EdgeInsets.all(12),border:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(24)))))),
                 const SizedBox(width:8),
-                AnimatedSwitcher(duration:const Duration(milliseconds:180),child:search.isEmpty?IconButton(key:const ValueKey('mic'),padding:EdgeInsets.zero,icon:glyph('keyboard_voice_round',45),onPressed:()async{
-                  final v=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>const AssistantDictation()));
-                  if(mounted&&v!=null)setState((){input.text=v;search=v.trim();});
-                }):IconButton(key:const ValueKey('send'),padding:EdgeInsets.zero,icon:glyph('send_round1',40),onPressed:ai))
+                InlineDictation(controller:input,enabled:!busy&&!locked&&!scanning,
+                  idleIcon:glyph('keyboard_voice_round',45),
+                  onActive:(value){if(mounted)setState(()=>dictating=value);},
+                  onText:(text)=>setState(()=>search=text.trim())),
+                if(search.isNotEmpty&&!dictating)IconButton(padding:EdgeInsets.zero,icon:glyph('send_round1',40),onPressed:ai)
               ])))),
               if(mode==0||mode==2)Row(children:[
                 for(final f in ['الأحدث','الأكثر','روتين اليوم','روتين الموسم'])Expanded(flex:f.startsWith('روتين')?3:2,child:InkWell(
@@ -504,11 +505,11 @@ class _InvoiceState extends State<MobileInvoice>{
                   ])))))])
             ])),
             AnimatedContainer(duration:const Duration(milliseconds:550),curve:const Cubic(.2,.8,.2,1),height:scanning?lower:0),
-            Expanded(child:catalog(rows,categories)),
+            Expanded(child:AbsorbPointer(absorbing:dictating,child:catalog(rows,categories))),
           ]),
           AnimatedPositioned(left:8,right:8,top:scanning?upper+((mode==0||mode==1)?49.0:0.0)+((mode==0||mode==2)?38.0:0.0):50.0,
             height:scanning?lower:cartHeight,curve:const Cubic(.2,.8,.2,1),duration:const Duration(milliseconds:550),
-            child:ColoredBox(color:const Color(0xfffafafa),child:ListView.builder(padding:const EdgeInsets.all(8),key:basketKey,controller:listScroll,itemCount:cart.length,itemBuilder:(_,i)=>cartRow(cart[i],i))))
+            child:ColoredBox(color:const Color(0xfffafafa),child:AbsorbPointer(absorbing:dictating,child:ListView.builder(padding:const EdgeInsets.all(8),key:basketKey,controller:listScroll,itemCount:cart.length,itemBuilder:(_,i)=>cartRow(cart[i],i)))))
           ])));
         })))
       ])),
