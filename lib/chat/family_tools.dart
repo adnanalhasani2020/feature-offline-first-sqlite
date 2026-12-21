@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'account_tools.dart' show accountLabels;
 import 'mobile_tools.dart';
+import 'family_external.dart';
 import 'merchant_chat.dart';
 import 'odoo_discuss.dart';
 import '../auth/identity_page.dart';
@@ -66,11 +67,27 @@ Widget grantList(OdooDiscuss api,int family,Map member,bool owner)=>ToolPage(
     if(owner)option('تحديد المتجر والصلاحيات',()=>s.open(scopes(api,family,member))),
     s.rows(records(d).where((g)=>g['membership_id']==member['id']).toList(),(state,g)=>
       info(g['merchant'] as String,g['revoked']==true?'ملغى':
-        'السقف ${g["limit"]} · المتبقي ${g["remaining"]??"غير محدد"} ${g["currency"]}\n'
+        'السقف ${g["limit"]} · المستخدم ${g["used"]??"غير متاح"} ${g["currency"]}\n'
         '${g["starts_at"]} — ${g["ends_at"]} UTC\n'
         '${const {"all":"كل الأصناف","allow":"أصناف مسموحة فقط","deny":"باستثناء الأصناف المحجوبة"}[g["mode"]]??""}'
         '${g["require_purchase_approval"]==true?" · يلزم إذن الشراء":""}',
-        actions:[if(owner&&g['revoked']==false)option('إلغاء التفويض',()=>s.run('إلغاء التفويض',
+        actions:[
+          option('سجل الإنفاق',()=>s.open(familySpendHistory(api.mobile,g['id'] as int))),
+          option('أذونات الشراء',()=>s.open(familyPurchaseApprovals(api.mobile,g['id'] as int,owner))),
+          if(owner&&g['revoked']==false)...[
+            option('صلاحيات الشركاء',()=>s.open(familyPartnerSettings(api.mobile,g['id'] as int,g['merchant'] as String))),
+            if(g['require_purchase_approval'] is bool)
+              option(g['require_purchase_approval']==true?'إلغاء شرط الإذن':'اشتراط إذن الشراء',()=>s.run(
+                'تغيير سياسة إذن الشراء؟',g['require_purchase_approval']==true?'لن يُشترط إذن جديد لكل شراء وفق شروط التفويض الأخرى.':'يحتاج كل شراء إلى موافقة رب الأسرة.',()async{
+                  if(await api.mobile(MobileAction.familyApprovalPolicy,{'grant_id':g['id'],'required':g['require_purchase_approval']!=true})!=true)throw const FormatException();
+                  return 'حُدّث شرط إذن الشراء.';
+                })),
+          ],
+          if(!owner&&g['revoked']==false)...[
+            option('تصفح الشركاء',()=>s.open(familyPartners(api.mobile,g['id'] as int,g['merchant'] as String))),
+            option('طلبات الشركاء',()=>s.open(familyPartnerRequests(api.mobile,g['id'] as int))),
+          ],
+          if(owner&&g['revoked']==false)option('إلغاء التفويض',()=>s.run('إلغاء التفويض',
           '${member["name"]} · ${g["merchant"]}',()async{
             if(await api.mobile(MobileAction.revoke,{'grant_id':g['id']})!=true)throw const FormatException();
             return 'أُلغي التفويض.';
@@ -119,6 +136,8 @@ class _GrantEditorState extends State<GrantEditor>{
   bool busy=false,saving=false;
   int? more;
   String? notice;
+  @override
+  void initState(){super.initState();load();}
   String utc(DateTime d)=>d.toUtc().toIso8601String().substring(0,19).replaceFirst('T',' ');
   Future<void> load({int offset=0})async{
     if(busy)return;
