@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'account_tools.dart' show accountLabels;
 import 'mobile_tools.dart';
 import 'family_external.dart';
+import 'family_policy.dart';
 import 'merchant_chat.dart';
 import 'odoo_discuss.dart';
 import '../auth/identity_page.dart';
@@ -33,6 +34,7 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسرتي',load:(_,cursor)=
             option(accept?'قبول الدعوة':'رفض الدعوة',()=>change(MobileAction.respond,
               {'membership_id':m['id'],'accept':accept},accept?'قبول الدعوة':'رفض الدعوة',m['family'] as String)),
           if(m['state']=='active')option('صلاحياتي',()=>s.open(grantList(api,m['family_id'] as int,m,false))),
+          option('تقرير إنفاقي',()=>s.open(FamilyReportPicker(call:api.mobile,family:m['family_id'] as int,name:m['family'] as String,member:m['id'] as int))),
         ])),
       for(final f in owned)if(f['archived']==false)...[
         const Divider(),info(f['name'] as String,'',actions:[
@@ -46,6 +48,7 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسرتي',load:(_,cursor)=
             });
           }),
           option('ميزانية الأسرة',()=>s.open(scopes(api,f['id'] as int,null))),
+          option('تقرير الإنفاق',()=>s.open(FamilyReportPicker(call:api.mobile,family:f['id'] as int,name:f['name'] as String))),
         ]),
         s.rows(records(f['members']),(state,m)=>info(m['name'] as String,
           accountLabels[m['state']]??'غير متاح',actions:[
@@ -72,6 +75,8 @@ Widget grantList(OdooDiscuss api,int family,Map member,bool owner)=>ToolPage(
         '${const {"all":"كل الأصناف","allow":"أصناف مسموحة فقط","deny":"باستثناء الأصناف المحجوبة"}[g["mode"]]??""}'
         '${g["require_purchase_approval"]==true?" · يلزم إذن الشراء":""}',
         actions:[
+          option('حدود التفويض',()=>s.open(familyGrantPolicy(api.mobile,family,g['id'] as int,owner))),
+          option('طلبات رفع السقف',()=>s.open(familyLimitRequests(api.mobile,family,g['id'] as int,owner))),
           option('سجل الإنفاق',()=>s.open(familySpendHistory(api.mobile,g['id'] as int))),
           option('أذونات الشراء',()=>s.open(familyPurchaseApprovals(api.mobile,g['id'] as int,owner))),
           if(owner&&g['revoked']==false)...[
@@ -106,7 +111,9 @@ Widget budget(OdooDiscuss api,int family,Map store){
   return ToolPage(title:store['merchant'] as String,load:(_,cursor)=>api.mobile(MobileAction.budget,fields),
     content:(s,d)=>info('ميزانية الأسرة المشتركة',d['enabled']==true?
       'السقف ${d["limit"]} · المستخدم ${d["used"]} · المتبقي ${d["remaining"]} ${d["currency"]}':'لم تحدد ميزانية مشتركة.',
-      actions:[option('تحديد السقف',()async{
+      actions:[
+        if(d['enabled']==true)option('الحدود اليومية والأسبوعية والشهرية',()=>s.open(familyBudgetPeriods(api.mobile,family,store['id'] as int))),
+        option('تحديد السقف',()async{
         final input=await ask(s.context,'سقف الأسرة · ${store["currency"]}',number:true);
         if(input==null)return;
         final value=parseOdooQuantity(input,6,maximum:1e12);
