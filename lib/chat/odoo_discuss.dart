@@ -1403,7 +1403,8 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
   Future<dynamic> _rpc(String path, Map<String, dynamic> params) async {
     try {
-      return await _request(path, params).timeout(const Duration(seconds: 25));
+      final limit = path == '/matjari_router/v1/compose' ? 100 : 25;
+      return await _request(path, params).timeout(Duration(seconds: limit));
     } on TimeoutException {
       throw const ChatFailure('انتهت مهلة الاتصال. تحقق من الخادم؛ قد تكون العملية قد وصلت.');
     } on SocketException {
