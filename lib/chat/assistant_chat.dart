@@ -175,24 +175,6 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   AssistantAccountHint? accountHint;
   bool sameAccountOnly=false;
   bool dictating=false; bool useGemini=false;
-  Future<void> dictate()async{
-    if(!active||dictating||busy||shoppingOpen)return;
-    inputFocus.unfocus();
-    final token=generation;
-    dictating=true;
-    try{
-      final spoken=await Navigator.of(context).push<String>(MaterialPageRoute(
-        builder:(_)=>const AssistantDictation()));
-      if(!mounted||!active||generation!=token||spoken==null||busy||shoppingOpen)return;
-      final value=[composer.text.trimRight(),spoken].where((s)=>s.isNotEmpty).join(' ');
-      if(value.length>500){
-        setState(()=>error='النص مع المسودة يتجاوز 500 حرف. اختصر رسالتك وأعد الإملاء.');
-        return;
-      }
-      setState(()=>error=null);
-      edit(value);
-    }finally{dictating=false;}
-  }
   void rememberAccount(MerchantChatAccount row){
     accountHint=(id:row.id,name:row.name,company:row.companyId);
   }
@@ -246,7 +228,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   }
   Future<void> submit(String question, {AssistantChoice? choice, String? merchant,bool fromPlan=false,String? orderStatus}) async {
     final value = question.trim();
-    if (!active || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
+    if (!active || dictating || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
     final service = widget.service;
     final typed=choice==null&&!fromPlan;
     // Resolve greetings and explicit purchases before consulting either model.
@@ -428,19 +410,19 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     canPop: !shoppingOpen,
     child: Scaffold(
     appBar: AppBar(title: const Text('مساعد متجري'), actions: [
-      if(widget.service is OdooDiscuss) TextButton(onPressed:busy?null:()async{
+      if(widget.service is OdooDiscuss) TextButton(onPressed:busy||dictating?null:()async{
         if(useGemini){setState(()=>useGemini=false);return;}
         final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Gemini'),content:const Text('إرسال كل رسالة جديدة إلى Google حتى تعطيل الخيار أو مغادرة الشاشة؟ قد تنطبق رسوم. لا ترسل بيانات حساسة.'),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('تفعيل'))]));
         if(mounted&&ok==true)setState(()=>useGemini=true);
       },child:Text(useGemini?'Gemini ✓':'Gemini')),
       if(widget.service is OdooDiscuss&&(widget.service as OdooDiscuss).assistantHistory!=null)
         IconButton(tooltip:'المحادثات المحفوظة',icon:const Icon(Icons.bookmarks_outlined),
-          onPressed:busy||shoppingOpen||!active?null:openHistory),
-      IconButton(onPressed: shoppingOpen || !active ? null : clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
+          onPressed:dictating||busy||shoppingOpen||!active?null:openHistory),
+      IconButton(onPressed: shoppingOpen || dictating || !active ? null : clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
     ]),
     body: Offstage(offstage: !active, child: SafeArea(child: Column(children: [
 
-      Expanded(child: ListView.builder(controller:history, reverse: true, padding: const EdgeInsets.all(12),
+      Expanded(child: AbsorbPointer(absorbing:dictating,child: ListView.builder(controller:history, reverse: true, padding: const EdgeInsets.all(12),
         itemCount: turns.length + 1, itemBuilder: (context, index) {
           if(index==turns.length)return turns.isEmpty
               ? const Center(child: Padding(padding: EdgeInsets.symmetric(vertical: 48), child: Text('كيف أقدر أساعدك اليوم؟', style: TextStyle(fontSize: 22))))
@@ -514,8 +496,8 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
           return AssistantCard(reply: reply, onChoose: busy || index != 0 ? null : (choice) =>
             submit('اخترت ' + choice.merchant + ' — حساب ' + choice.id.toString(),
               choice: choice, merchant: reply.merchant));
-        })),
-      if(currentPlan!=null&&!busy&&!shoppingOpen&&turns.isNotEmpty&&turns.last.tool!=null)
+        }))),
+      if(currentPlan!=null&&!dictating&&!busy&&!shoppingOpen&&turns.isNotEmpty&&turns.last.tool!=null)
         _PlanBar(currentPlan!,turns.last.tool,()=>showPlan(currentPlan!),()=>setState(()=>currentPlan=null),
           (tool)=>openStep(currentPlan!,tool)),
       if (busy) const LinearProgressIndicator(),
@@ -524,12 +506,12 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       if (shoppingOpen) const Padding(padding: EdgeInsets.all(6),
         child: Text('أغلق أداة التسوق قبل بدء طلب أو محادثة أخرى.')),
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
-        Expanded(child: TextField(controller: composer, focusNode:inputFocus, enabled: !busy && !shoppingOpen, maxLength: 500,
+        Expanded(child: TextField(readOnly:dictating,controller: composer, focusNode:inputFocus, enabled: !busy && !shoppingOpen, maxLength: 500,
           minLines: 1, maxLines: 3, textInputAction:TextInputAction.send, onSubmitted: submit,
-          decoration: InputDecoration(hintText: 'اكتب رسالتك…', counterText: '', filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
-        if(Platform.isAndroid)IconButton(tooltip:'إملاء صوتي',onPressed:busy||shoppingOpen?null:dictate,
-          icon:const Icon(Icons.mic_none_rounded)),
-        IconButton.filled(onPressed: busy || shoppingOpen ? null : () => submit(composer.text),
+          decoration: InputDecoration(hintText: dictating?'تحدث الآن…':'اكتب رسالتك…', counterText: '', filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
+        if(Platform.isAndroid)InlineDictation(controller:composer,enabled:!busy&&!shoppingOpen,
+          onActive:(value){if(mounted)setState((){dictating=value;if(value)error=null;});}),
+        IconButton.filled(onPressed: dictating || busy || shoppingOpen ? null : () => submit(composer.text),
           tooltip: 'إرسال السؤال', icon: const Icon(Icons.send))
       ])),
     ])))));
