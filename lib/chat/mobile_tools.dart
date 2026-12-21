@@ -43,29 +43,38 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
   bool active=true,busy=false,uncertain=false;
   int epoch=0;
   String query='';
+  final searchController=TextEditingController();
+  final List<int?> previousPages=[];
+  int? currentCursor;
   String? notice;
   DateTime? updated;
   dynamic data;
   @override
   void initState(){super.initState(); WidgetsBinding.instance.addObserver(this);reload();}
   @override
-  void dispose(){WidgetsBinding.instance.removeObserver(this);epoch++;super.dispose();}
+  void dispose(){WidgetsBinding.instance.removeObserver(this);epoch++;searchController.dispose();super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     active=state==AppLifecycleState.resumed;
     if(!active){epoch++;setState((){busy=false;data=null;});}
     else{reload();}
   }
-  Future<void> reload({int? cursor,String? term,String? message}) async {
+  Future<void> reload({int? cursor,String? term,String? message,bool previous=false}) async {
     if(!mounted||!active||busy)return;
     final token=++epoch;
     if(term!=null)query=term;
+    final target=previous&&previousPages.isNotEmpty?previousPages.last:cursor;
+    if(!previous&&cursor==null){previousPages.clear();currentCursor=null;}
     setState((){busy=true;notice=message;data=null;});
     try{
-      final result=await widget.load(query,cursor);
+      final result=await widget.load(query,target);
       if(!mounted||token!=epoch)return;
       if(result==null)throw const FormatException();
-      setState((){data=result;uncertain=false;updated=DateTime.now();});
+      setState((){
+        if(previous&&previousPages.isNotEmpty){previousPages.removeLast();}
+        else if(target!=null&&target!=currentCursor){previousPages.add(currentCursor);}
+        currentCursor=target;data=result;uncertain=false;updated=DateTime.now();
+      });
     }catch(e){
       if(mounted&&token==epoch)setState(()=>notice=e is ChatFailure?e.message:'تعذّر تحديث البيانات. تحقق من الاتصال والصلاحيات وتفعيل الإضافة.');
     }finally{if(mounted&&token==epoch)setState(()=>busy=false);}
@@ -107,19 +116,28 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
     return Scaffold(appBar:AppBar(title:Text(widget.title),actions:[
       if(widget.onLogout!=null)IconButton(tooltip:'خروج',icon:const Icon(Icons.logout),onPressed:widget.onLogout),
       IconButton(tooltip:'تحديث',onPressed:busy?null:()=>reload(),icon:const Icon(Icons.refresh))]),
-      body:SafeArea(child:ListView(padding:const EdgeInsets.all(14),children:[
+      body:SafeArea(child:RefreshIndicator(onRefresh:()=>reload(),child:ListView(
+        physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(14),children:[
         if(widget.header!=null)widget.header!(this),
-        if(widget.search!=null)TextField(enabled:!busy,maxLength:100,textInputAction:TextInputAction.search,
-          decoration:InputDecoration(labelText:widget.search,prefixIcon:const Icon(Icons.search),counterText:''),
-          onSubmitted:(text)=>reload(term:text.trim())),
+        if(widget.search!=null)Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(
+          controller:searchController,enabled:!busy,maxLength:100,textInputAction:TextInputAction.search,
+          onChanged:(_)=>setState((){}),
+          decoration:InputDecoration(labelText:widget.search,counterText:'',
+            prefixIcon:IconButton(tooltip:'بحث',icon:const Icon(Icons.search),onPressed:busy?null:()=>reload(term:searchController.text.trim())),
+            suffixIcon:searchController.text.isEmpty?null:IconButton(tooltip:'مسح البحث',icon:const Icon(Icons.close),
+              onPressed:busy?null:(){searchController.clear();reload(term:'');})),
+          onSubmitted:(text)=>reload(term:text.trim()))),
         if(busy)const LinearProgressIndicator(),
         if(updated!=null&&widget.header==null)Text('آخر تحديث محلي · ${TimeOfDay.fromDateTime(updated!).format(context)}',
           style:Theme.of(context).textTheme.bodySmall),
         if(busy&&uncertain)const Text('بانتظار نتيجة الخادم…'),
         if(notice!=null)Padding(padding:const EdgeInsets.all(12),child:Text(notice!)),
         if(!busy&&data==null)OutlinedButton(onPressed:()=>reload(),child:const Text('تحديث الحالة')),
+        if(previousPages.isNotEmpty&&!busy&&data!=null)Align(alignment:AlignmentDirectional.centerStart,
+          child:OutlinedButton.icon(onPressed:uncertain?null:()=>reload(previous:true),
+            icon:const Icon(Icons.chevron_right),label:const Text('الصفحة السابقة'))),
         AbsorbPointer(absorbing:busy||uncertain,child:body??const SizedBox.shrink()),
-      ])));
+      ]))));
   }
 }
 
