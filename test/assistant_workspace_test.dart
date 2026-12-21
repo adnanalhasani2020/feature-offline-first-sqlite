@@ -17,6 +17,15 @@ class _Cart extends FakeShoppingAssistant implements RemoteOrderService {
     {String fulfillment='pickup',String paymentMethod='credit'})=>throw StateError('unexpected write');
 }
 
+class _External extends OdooDiscuss {
+  _External():super('http://127.0.0.1:8070');
+  final sent=<String>[];
+  @override Future<String?> suggestAssistantTool(String text) async {
+    sent.add(text);
+    return 'family';
+  }
+}
+
 void main(){
   test('Arabic shopping list is a suggestion and preserves catalog search text',(){
     final items=shoppingHints('أشتي اثنين كيلو سكر وثلاث حبات حليب');
@@ -62,5 +71,32 @@ void main(){
     expect(api.searches,['سكر','حليب']);
     expect(find.text('إضافة 3 كيلو من سكر'),findsNothing);
     expect(find.text('2 كيلو'),findsOneWidget);
+  });
+
+  testWidgets('narrow Arabic chat prompts before external use and waits for a tool tap',(tester)async{
+    tester.view.physicalSize=const Size(320,640);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final api=_External();
+    addTearDown(api.close);
+    await tester.pumpWidget(MaterialApp(home:Directionality(textDirection:TextDirection.rtl,child:AssistantChatPage(service:api))));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(),isNull);
+    await tester.enterText(find.byType(TextField),'ساعدني في إدارة شؤون البيت');
+    await tester.tap(find.byTooltip('إرسال السؤال'));await tester.pumpAndSettle();
+    expect(api.sent,isEmpty);
+    final suggest=find.text('اقتراح عبر نموذج خارجي');
+    await tester.ensureVisible(suggest);
+    await tester.tap(suggest);await tester.pumpAndSettle();
+    await tester.tap(find.text('إلغاء'));await tester.pumpAndSettle();
+    expect(api.sent,isEmpty);
+    await tester.tap(suggest);await tester.pumpAndSettle();
+    await tester.tap(find.text('إرسال هذه الرسالة'));await tester.pumpAndSettle();
+    expect(api.sent,['ساعدني في إدارة شؤون البيت']);
+    expect(find.text('فتح أسرتي'),findsNothing);
+    await tester.tap(find.text('أداة مقترحة · اضغط لفتحها'));await tester.pumpAndSettle();
+    expect(find.text('فتح أسرتي'),findsOneWidget);
+    expect(tester.takeException(),isNull);
   });
 }

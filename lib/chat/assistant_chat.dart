@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'assistant_intents.dart';
+import 'account_tools.dart' show creditAccounts, storeDirectory, accountRequests;
+import 'family_tools.dart' show familyPage;
 import 'stock_admin.dart';
 import 'stock_expiry_panel.dart';
 import 'catalog_admin.dart';
@@ -33,14 +35,15 @@ class AssistantTurn {
   AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value;
 }
 
-enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview, profitSummary }
+enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview, profitSummary, family, credit, stores }
 
-enum AssistantToolGroup { inventory, commerce, finance }
+enum AssistantToolGroup { inventory, commerce, finance, household }
 
 const assistantGroupLabels = {
   AssistantToolGroup.inventory: 'الأصناف والمخزون',
   AssistantToolGroup.commerce: 'البيع والتسوق',
   AssistantToolGroup.finance: 'المالية والتقارير',
+  AssistantToolGroup.household: 'الأسرة والحسابات',
 };
 
 class AssistantToolSpec {
@@ -93,6 +96,12 @@ const assistantTools = <AssistantToolSpec>[
   AssistantToolSpec(MerchantAssistantTool.profitSummary, 'الأرباح والخسائر', 'ملخص الأرباح والخسائر',
     Icons.trending_up, AssistantToolGroup.finance,
     aliases: ['كم ربحت','اشتي اعرف ارباحي','صافي الأرباح', 'تقرير الأرباح', 'عرض الأرباح والخسائر']),
+  AssistantToolSpec(MerchantAssistantTool.family,'أسرتي','تفويضات الأسرة ومصروفاتها',
+    Icons.groups_outlined,AssistantToolGroup.household,aliases:['الاسرة','تفويضات الاسرة','مصروفات الاسرة','ميزانية الاسرة','صلاحيات الشراء']),
+  AssistantToolSpec(MerchantAssistantTool.credit,'ائتماني','حدود الائتمان لدى المتاجر',
+    Icons.credit_score_outlined,AssistantToolGroup.household,aliases:['كم باقي لي من الائتمان','حد الائتمان','رصيدي الائتماني']),
+  AssistantToolSpec(MerchantAssistantTool.stores,'دليل المتاجر','المتاجر وطلبات فتح الحساب',
+    Icons.storefront_outlined,AssistantToolGroup.household,aliases:['ابحث عن متجر','فتح حساب عند تاجر','طلبات حساباتي']),
 ];
 
 String normalizeMerchantCommand(String value) => value.trim()
@@ -115,6 +124,7 @@ bool isAccountTool(MerchantAssistantTool tool) => merchantToolSpec(tool).account
 String merchantToolTitle(MerchantAssistantTool tool) => merchantToolSpec(tool).title;
 
 bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool) {
+  if(merchantToolSpec(tool).group==AssistantToolGroup.household)return service is OdooDiscuss;
   if (tool == MerchantAssistantTool.customerOverview) return service is CustomerOverviewService;
   if (isAccountTool(tool)) {
     return switch (tool) {
@@ -307,6 +317,9 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               title: Text(merchantToolTitle(tool)),
               subtitle: const Text('فتح البيانات الحالية'),
               trailing:const Icon(Icons.refresh),onTap: busy||shoppingOpen?null:()=>submit(merchantToolSpec(tool).label)));
+            if(merchantToolSpec(tool).group==AssistantToolGroup.household) {
+              return _HouseholdCard(api:widget.service as OdooDiscuss,tool:tool);
+            }
             if (tool == MerchantAssistantTool.customerOverview) return Card(
               key: ObjectKey(turn), child: Padding(padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

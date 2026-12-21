@@ -12,6 +12,7 @@ TOOLS = {
     'invoices': 'فواتير مشترياتي', 'payments': 'مدفوعاتي',
     'statement': 'كشف حساب تاجر', 'shopping': 'التسوق',
     'voucherReport': 'تقرير السندات', 'receivables': 'ديون العملاء',
+    'family': 'تفويضات الأسرة', 'credit': 'حدود الائتمان', 'stores': 'المتاجر وفتح الحساب',
     'customerOverview': 'أرصدتي لدى التجار', 'profitSummary': 'الأرباح والخسائر',
 }
 _LOCK = threading.Lock()
