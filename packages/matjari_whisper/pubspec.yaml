@@ -13,4 +13,5 @@ flutter:
   plugin:
     platforms:
       android:
-        ffiPlugin: true
+        package: com.matjari.whisper
+        pluginClass: InlineSpeech
