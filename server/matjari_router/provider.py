@@ -1,0 +1,78 @@
+"""One opt-in routing suggestion. The model has no actions or business data."""
+import http.client
+import json
+import os
+import threading
+import time
+from urllib.parse import urlsplit
+
+TOOLS = {
+    'expiry': 'صلاحية المنتجات', 'catalog': 'إدارة الأصناف والأسعار',
+    'stock': 'الجرد والمخزون', 'orders': 'طلبات العملاء',
+    'invoices': 'فواتير مشترياتي', 'payments': 'مدفوعاتي',
+    'statement': 'كشف حساب تاجر', 'shopping': 'التسوق',
+    'voucherReport': 'تقرير السندات', 'receivables': 'ديون العملاء',
+    'customerOverview': 'أرصدتي لدى التجار', 'profitSummary': 'الأرباح والخسائر',
+}
+_LOCK = threading.Lock()
+_USAGE = {}
+
+
+def _reserve(uid, db, now):
+    # Per worker only. The allowlist bounds the number of keys.
+    with _LOCK:
+        key = (db, uid)
+        recent = [stamp for stamp in _USAGE.get(key, ()) if now - stamp < 60]
+        if len(recent) >= 5:
+            return False
+        _USAGE[key] = recent + [now]
+        return True
+
+
+def suggest(text, db, uid):
+    if not isinstance(text, str) or not text.strip() or len(text) > 500:
+        return None
+    if not db or db != os.getenv('MATJARI_ROUTER_DB') or not isinstance(uid, int) or uid <= 0:
+        return None
+    allowed = os.getenv('MATJARI_ROUTER_USERS', '').split(',')
+    if str(uid) not in {value.strip() for value in allowed}:
+        return None
+    key = os.getenv('MATJARI_ROUTER_KEY')
+    model = os.getenv('MATJARI_ROUTER_MODEL')
+    if not key or not model:
+        return None
+    connection = None
+    try:
+        url = urlsplit(os.getenv('MATJARI_ROUTER_URL', ''))
+        if (url.scheme != 'https' or not url.hostname or url.username is not None or
+                url.password is not None or url.query or url.fragment or not url.path.startswith('/')):
+            return None
+        if not _reserve(uid, db, time.monotonic()):
+            return None
+        payload = {
+            'model': model, 'max_tokens': 16, 'temperature': 0,
+            'messages': [
+                {'role': 'system', 'content': 'Choose a single tool key for the Arabic request. '
+                 'Return only the exact key, or none if unclear. No explanations. '
+                 + json.dumps(TOOLS, ensure_ascii=False)},
+                {'role': 'user', 'content': text.strip()},
+            ],
+        }
+        connection = http.client.HTTPSConnection(url.hostname, url.port, timeout=8)
+        connection.request('POST', url.path, body=json.dumps(payload, ensure_ascii=False).encode(),
+                           headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
+        response = connection.getresponse()
+        if response.status != 200:
+            return None
+        body = response.read(16385)
+        if len(body) > 16384:
+            return None
+        value = json.loads(body)['choices'][0]['message']['content']
+        if isinstance(value, str) and value.strip() in TOOLS:
+            return value.strip()
+    except (OSError, ValueError, TypeError, KeyError, IndexError, http.client.HTTPException, RecursionError):
+        return None
+    finally:
+        if connection is not None:
+            connection.close()
+    return None
