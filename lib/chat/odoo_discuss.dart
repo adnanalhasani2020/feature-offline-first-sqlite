@@ -1992,7 +1992,12 @@ enum MobileAction {
   familyPartnerWithdraw('/intermerchant/v1/family/withdraw'), familyPartnerApproval('/intermerchant/v1/family/purchase-approval'),
   familyApprovalPolicy('/family/v1/commerce/grant/approval_required'), familyApprovals('/family/v1/commerce/purchase_approvals'),
   familyApprovalDecide('/family/v1/commerce/purchase_approvals/decide'),
-  familyApprovalWithdraw('/family/v1/commerce/purchase_approvals/withdraw'), familyHistory('/family/v1/commerce/history');
+  familyApprovalWithdraw('/family/v1/commerce/purchase_approvals/withdraw'), familyHistory('/family/v1/commerce/history'),
+  familyGrantPeriods('/family/v1/commerce/grant/periods'), familyBudgetPeriods('/family/v1/commerce/budget/periods'),
+  familyPurchaseLimits('/family/v1/commerce/grant/purchase_limits'), familySinglePurchase('/family/v1/commerce/grant/single_purchase'),
+  familyLimitRequests('/family/v1/commerce/limit_requests'), familyLimitSubmit('/family/v1/commerce/limit_requests/submit'),
+  familyLimitDecide('/family/v1/commerce/limit_requests/decide'), familyLimitWithdraw('/family/v1/commerce/limit_requests/withdraw'),
+  familyReport('/family/v1/commerce/report');
 
   final String path;
   const MobileAction(this.path);
