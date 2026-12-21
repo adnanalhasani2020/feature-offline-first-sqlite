@@ -33,17 +33,19 @@ part 'assistant_plan.dart';
 part 'assistant_follow_up.dart';
 part 'assistant_today.dart';
 part 'assistant_archive.dart';
+part 'assistant_layout.dart';
 
 class AssistantTurn {
+  final AssistantLayout? layout;
   final String? question;
   final AssistantReply? reply;
   final AssistantPlan? plan;
   final MerchantAssistantTool? tool;
   final String? orderStatus;
-  const AssistantTurn.question(String value) : question = value, reply = null, tool = null, plan = null, orderStatus=null;
-  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null, tool = null, plan = null, orderStatus=null;
-  AssistantTurn.tool(MerchantAssistantTool value,{this.orderStatus}) : question = null, reply = null, tool = value, plan = null;
-  AssistantTurn.plan(this.plan) : question=null,reply=null,tool=null,orderStatus=null;
+  const AssistantTurn.reply(AssistantReply value, {this.layout}) : reply = value, question = null, tool = null, plan = null, orderStatus=null;
+  const AssistantTurn.question(String value) : question=value, reply=null, tool=null, plan=null, orderStatus=null, layout=null;
+  AssistantTurn.tool(MerchantAssistantTool value,{this.orderStatus}) : question = null, reply = null, tool = value, plan = null, layout=null;
+  AssistantTurn.plan(this.plan) : question=null,reply=null,tool=null,orderStatus=null, layout=null;
 }
 
 enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview, profitSummary, family, credit, stores, dailyBrief }
@@ -219,45 +221,8 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     composer.value=TextEditingValue(text:value,selection:TextSelection.collapsed(offset:value.length));
     inputFocus.requestFocus();
   }
-  Future<void> browse() async {
-    if (!active || busy || shoppingOpen) return;
-    final item=await showModalBottomSheet<MerchantAssistantTool>(context:context,isScrollControlled:true,
-      showDragHandle:true,builder:(_)=>_ToolPicker(widget.service));
-    if(mounted&&item!=null)await submit(merchantToolSpec(item).label);
-  }
-  Future<void> suggest(String text) async {
-    final api=widget.service;
-    if(api is! OdooDiscuss||busy||shoppingOpen||!active)return;
-    final previous=generation;
-    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(scrollable:true,
-      title:const Text('اقتراح أداة عبر نموذج خارجي؟'),
-      content:Text('سيُرسل النص التالي فقط إلى مزود النموذج الذي يحدده خادم المتجر. قد تُحتسب تكلفة. احذف أي معلومات حساسة قبل الإرسال.\n\n$text'),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إرسال هذه الرسالة'))]));
-    if(!mounted||confirmed!=true||previous!=generation||!active||busy||shoppingOpen)return;
-    final token=++generation;
-    setState((){busy=true;error=null;});
-    try{
-      final raw=await api.suggestAssistantTool(text);
-      if(!mounted||!active||token!=generation)return;
-      final plan=suggestedPlan(raw,api);
-      if(plan!=null){
-        setState((){currentPlan=plan;turns=[...turns,AssistantTurn.plan(plan)];});
-        latest();
-        return;
-      }
-      final tool=assistantSuggestion(raw,api);
-      if(tool==null)throw const FormatException();
-      final spec=merchantToolSpec(tool);
-      setState(()=>turns=[...turns,AssistantTurn.reply(AssistantReply('suggestion',spec.label))]);
-      latest();
-    }catch(_){
-      if(mounted&&generation==token)setState(()=>error='تعذّر الحصول على اقتراح. يمكنك استخدام الأدوات المحلية.');
-    }finally{if(mounted&&generation==token)setState(()=>busy=false);}
-  }
   List<AssistantTurn> turns = [];
   bool busy = false, active = true, shoppingOpen = false;
-  AssistantToolGroup? toolGroup;
   int generation = 0;
   String? error;
   @override
@@ -284,6 +249,45 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     if (!active || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
     final service = widget.service;
     final typed=choice==null&&!fromPlan;
+    if (typed && service is OdooDiscuss && balanceMerchant(value) == null) {
+      final token = ++generation;
+      final previous = assistantContext(turns);
+      inputFocus.unfocus();
+      composer.clear();
+      setState(() {
+        busy = true;
+        error = null;
+        turns = [...turns, AssistantTurn.question(value)];
+      });
+      latest();
+      AssistantLayout? layout;
+      try {
+        layout = AssistantLayout.parse(await service.composeAssistant(value, previous), service);
+      } catch (_) {
+        // A missing or older local server still supports the offline commands.
+      }
+      if (!mounted || token != generation || !active) return;
+      final answer = layout;
+      setState(() {
+        busy = false;
+        if (answer == null) {
+          turns = turns.sublist(0, turns.length - 1);
+          composer.text = value;
+          return;
+        }
+        currentPlan = null;
+        accountHint = null;
+        sameAccountOnly = false;
+        turns = [...turns,
+          AssistantTurn.reply(AssistantReply('generated', answer.text), layout: answer),
+          if (answer.panel != null) AssistantTurn.tool(answer.panel!),
+        ];
+      });
+      if (answer != null) {
+        latest();
+        return;
+      }
+    }
     final follow=typed?_followUp(value,currentPlan,turns.lastOrNull?.tool):null;
     if(follow!=null&&follow.tool==null){
       inputFocus.unfocus();
@@ -380,9 +384,6 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     });
     latest();
   }
-  Future<void> openCatalog() async {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AssistantCatalogPage(service: widget.service)));
-  }
   @override
   void dispose() {
     generation++;
@@ -398,42 +399,14 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       if(widget.service is OdooDiscuss&&(widget.service as OdooDiscuss).assistantHistory!=null)
         IconButton(tooltip:'المحادثات المحفوظة',icon:const Icon(Icons.bookmarks_outlined),
           onPressed:busy||shoppingOpen||!active?null:openHistory),
-      IconButton(onPressed: busy || shoppingOpen || !active ? null : openCatalog, tooltip: 'البحث عن الأصناف', icon: const Icon(Icons.storefront)),
       IconButton(onPressed: shoppingOpen || !active ? null : clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
     ]),
     body: Offstage(offstage: !active, child: SafeArea(child: Column(children: [
 
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
-        PopupMenuButton<String>(
-          tooltip: 'تصنيف أدوات المحادثة',
-          enabled: active && !busy && !shoppingOpen,
-          initialValue: toolGroup?.name ?? 'all',
-          icon: Icon(Icons.tune, color: toolGroup == null ? null : Theme.of(context).colorScheme.primary),
-          onSelected: (value) => setState(() => toolGroup = value == 'all'
-            ? null : AssistantToolGroup.values.byName(value)),
-          itemBuilder: (_) => [
-            const PopupMenuItem(value: 'all', child: Text('كل الأدوات')),
-            for (final entry in assistantGroupLabels.entries)
-              if (assistantTools.any((spec) => spec.group == entry.key && merchantToolSupported(widget.service, spec.tool)))
-                PopupMenuItem(value: entry.key.name, child: Text(entry.value)),
-          ],
-        ),
-        Expanded(child: SingleChildScrollView(scrollDirection: Axis.horizontal,
-          child: Row(children: [
-            for (final spec in assistantTools)
-              if ((toolGroup == null || spec.group == toolGroup) && merchantToolSupported(widget.service, spec.tool))
-                Padding(padding: const EdgeInsetsDirectional.only(end: 6),
-                  child: ActionChip(label: Text(spec.label), avatar: Icon(spec.icon, size: 18),
-                    onPressed: busy || shoppingOpen || !active ? null : () => submit(spec.label))),
-          ]))),
-      ])),
-      if (toolGroup != null) Align(alignment: AlignmentDirectional.centerStart, child: Padding(
-        padding: const EdgeInsetsDirectional.only(start: 24, bottom: 4),
-        child: Text(assistantGroupLabels[toolGroup]!, style: Theme.of(context).textTheme.labelSmall))),
       Expanded(child: ListView.builder(controller:history, reverse: true, padding: const EdgeInsets.all(12),
         itemCount: turns.length + 1, itemBuilder: (context, index) {
           if(index==turns.length)return turns.isEmpty
-              ? _AssistantWelcome(service:widget.service,onExample:edit,browse:browse)
+              ? const Center(child: Padding(padding: EdgeInsets.symmetric(vertical: 48), child: Text('كيف أقدر أساعدك اليوم؟', style: TextStyle(fontSize: 22))))
               : const SizedBox.shrink();
           final turn = turns[turns.length - index - 1];
           if (turn.question != null) return _AssistantQuestion(turn.question!,
@@ -446,17 +419,31 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
             return _PlanCard(plan,busy||shoppingOpen?null:(tool)=>openStep(plan,tool));
           }
           final tool = turn.tool;
+          final layout = turn.layout;
+          if (layout != null) {
+            final current = index == (layout.panel == null ? 0 : 1);
+            return Column(key: ObjectKey(turn), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              if (layout.text.isNotEmpty || !current) Padding(padding: const EdgeInsets.symmetric(vertical: 10),
+                child: SelectableText(layout.text.isEmpty ? 'عرض سابق من أودو' : layout.text, style: Theme.of(context).textTheme.bodyLarge)),
+              if (current && layout.fields.isNotEmpty)
+                _TodayCard(api: widget.service as OdooDiscuss, fields: layout.fields,
+                  open: (target, status) => submit(merchantToolSpec(target).label, fromPlan: true, orderStatus: status)),
+              if (current && layout.actions.isNotEmpty) Wrap(spacing: 8, children: [
+                for (final action in layout.actions) ActionChip(label: Text(merchantToolSpec(action).label),
+                  onPressed: busy || shoppingOpen ? null : () => submit(merchantToolSpec(action).label, fromPlan: true)),
+              ]),
+            ]);
+          }
           if (tool != null) {
             if (index != 0) return Card(child: ListTile(
               leading: Icon(merchantToolSpec(tool).icon),
               title: Text(merchantToolTitle(tool)),
               subtitle: const Text('فتح البيانات الحالية'),
-              trailing:const Icon(Icons.refresh),onTap: busy||shoppingOpen?null:()=>submit(merchantToolSpec(tool).label,orderStatus:turn.orderStatus)));
+              trailing:const Icon(Icons.refresh),onTap: busy||shoppingOpen?null:()=>submit(merchantToolSpec(tool).label,fromPlan:true,orderStatus:turn.orderStatus)));
             if(tool==MerchantAssistantTool.dailyBrief){
               return _TodayCard(key:ObjectKey(turn),api:widget.service as OdooDiscuss,
                 open:(target,status){
-                  final activePlan=currentPlan;
-                  submit(merchantToolSpec(target).label,fromPlan:activePlan!=null,orderStatus:status);
+                  submit(merchantToolSpec(target).label,fromPlan:true,orderStatus:status);
                 });
             }
             if(merchantToolSpec(tool).group==AssistantToolGroup.household) {
@@ -478,29 +465,14 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               key: ObjectKey(turn), service: widget.service, tool: tool,
               accountHint:accountHint,sameAccountOnly:sameAccountOnly,onAccount:rememberAccount,
               hints: tool==MerchantAssistantTool.shopping && turns.length>=2
-                ? shoppingHints(turns[turns.length-2].question??'') : const [],
+                ? shoppingHints(turns.reversed.map((t)=>t.question).whereType<String>().firstOrNull??'') : const [],
               onShoppingOpen: (value) => setState(() => shoppingOpen = value));
             return AssistantMerchantCard(key: ObjectKey(turn), service: widget.service, tool: tool,
               orderStatus:turn.orderStatus);
           }
           final reply = turn.reply!;
-          if(reply.kind=='suggestion')return Card(child:ListTile(
-            leading:const Icon(Icons.auto_awesome_outlined),title:Text(reply.text),
-            subtitle:const Text('أداة مقترحة · اضغط لفتحها'),trailing:const Icon(Icons.chevron_left),
-            onTap:busy||shoppingOpen?null:()=>submit(reply.text)));
-          if(index==0 && (reply.kind=='help'||reply.kind=='notice')){
-            final question=turns.length>=2?turns[turns.length-2].question:null;
-            return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
-              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-                Text(reply.text),const SizedBox(height:8),
-                FilledButton.tonalIcon(onPressed:busy?null:browse,icon:const Icon(Icons.grid_view),label:const Text('اختيار أداة')),
-                if(question!=null&&widget.service is OdooDiscuss&&reply.kind=='help')
-                  TextButton.icon(onPressed:busy?null:()=>suggest(question),icon:const Icon(Icons.auto_awesome_outlined),
-                    label:const Text('اقتراح عبر نموذج خارجي')),
-              ])));
-          }
-          if(index==0&&reply.kind=='balance'&&accountHint!=null&&!busy&&active){
-            return Column(children:[AssistantCard(reply:reply),_BalanceActions(widget.service,submit)]);
+          if (reply.kind == 'help' || reply.kind == 'notice') {
+            return Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: SelectableText(reply.text));
           }
           return AssistantCard(reply: reply, onChoose: busy || index != 0 ? null : (choice) =>
             submit('اخترت ' + choice.merchant + ' — حساب ' + choice.id.toString(),
@@ -515,10 +487,9 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       if (shoppingOpen) const Padding(padding: EdgeInsets.all(6),
         child: Text('أغلق أداة التسوق قبل بدء طلب أو محادثة أخرى.')),
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
-        IconButton(tooltip:'قائمة الأدوات',onPressed:busy||shoppingOpen?null:browse,icon:const Icon(Icons.add_circle_outline)),
         Expanded(child: TextField(controller: composer, focusNode:inputFocus, enabled: !busy && !shoppingOpen, maxLength: 500,
           minLines: 1, maxLines: 3, textInputAction:TextInputAction.send, onSubmitted: submit,
-          decoration: const InputDecoration(hintText: 'اكتب سؤالاً أو اختر أداة…', counterText: '', border: OutlineInputBorder()))),
+          decoration: InputDecoration(hintText: 'اكتب رسالتك…', counterText: '', filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
         if(Platform.isAndroid)IconButton(tooltip:'إملاء صوتي',onPressed:busy||shoppingOpen?null:dictate,
           icon:const Icon(Icons.mic_none_rounded)),
         IconButton.filled(onPressed: busy || shoppingOpen ? null : () => submit(composer.text),

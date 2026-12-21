@@ -1575,7 +1575,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   Future<AssistantReply> askAssistant(String question) async {
     final name = balanceMerchant(question);
     if (name == null || name.length > 120) {
-      return const AssistantReply('help', 'اختر أداة أو اكتب مثل «كم علي عند بقالة النور؟» أو «أشتي ٢ كيلو سكر».');
+      return const AssistantReply('help', 'لم أتمكن من فهم الطلب محليًا. جرّب صياغة أوضح أو تأكد من تشغيل النموذج.');
     }
     final page = await assistantMerchants();
     final matches = page.rows.where((r) => simplifyArabic(r.name).contains(name)).toList();
@@ -1600,6 +1600,13 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       currency:result.currency,date:today,balance:result.current,accountId:account.id);
   }
 
+  Future<Object?> composeAssistant(String text, List<String> contextLines) async {
+    if (!(const {'127.0.0.1', 'localhost', '::1'}).contains(origin.host)) return null;
+    final response = await _rpc('/matjari_router/v1/compose', {
+      'text': text, 'context_lines': contextLines,
+    });
+    return response is Map ? response['layout'] : null;
+  }
   /// Only called after explicit consent for this message. No history or business records.
   Future<String?> suggestAssistantTool(String text) async {
     if(text.trim().isEmpty || text.length>500) return null;

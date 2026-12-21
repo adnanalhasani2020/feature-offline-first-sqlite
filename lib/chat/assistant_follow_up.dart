@@ -61,16 +61,3 @@ _FollowUp? _followUp(String input,AssistantPlan? plan,MerchantAssistantTool? cur
 typedef AssistantAccountHint=({int id,String name,int? company});
 bool _matchesAccount(AssistantAccountHint hint,MerchantChatAccount row)=>
   hint.id==row.id&&hint.name==row.name&&(hint.company==null||hint.company==row.companyId);
-
-class _BalanceActions extends StatelessWidget {
-  final AssistantService service;
-  final ValueChanged<String> open;
-  const _BalanceActions(this.service,this.open);
-  @override Widget build(BuildContext context)=>Wrap(spacing:6,children:[
-    for(final tool in const [MerchantAssistantTool.statement,MerchantAssistantTool.invoices,MerchantAssistantTool.payments])
-      if(merchantToolSupported(service,tool))ActionChip(
-        avatar:Icon(merchantToolSpec(tool).icon,size:17),
-        label:Text(merchantToolSpec(tool).label),
-        onPressed:()=>open('${merchantToolSpec(tool).label} لنفس التاجر')),
-  ]);
-}

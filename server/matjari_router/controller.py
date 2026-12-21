@@ -10,3 +10,8 @@ class ToolRouter(http.Controller):
         # No elevated access or business records go into the provider call.
         tool = suggest(text, request.env.cr.dbname, request.env.uid)
         return {'tool': tool}
+
+    @http.route('/matjari_router/v1/compose', type='jsonrpc', auth='user', methods=['POST'])
+    def compose_reply(self, text, context_lines=None):
+        from .conversation import compose
+        return {'layout': compose(text, context_lines or [], request.env.cr.dbname, request.env.uid)}
