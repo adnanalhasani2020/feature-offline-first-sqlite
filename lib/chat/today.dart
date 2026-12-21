@@ -6,6 +6,7 @@ import 'catalog_admin_panel.dart';
 import 'mobile_tools.dart';
 import 'odoo_discuss.dart';
 import 'stock_admin_panel.dart';
+import 'supplier_offers.dart';
 import 'voucher_panel.dart';
 import 'voucher_reporting.dart';
 import 'voucher_service.dart';
@@ -64,6 +65,7 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
     ],
     item(Icons.person_add_alt,'طلبات فتح حساب واردة',data['incoming'] as int,
       ()=>s.open(accountRequests(api,company:company))),
+    item(Icons.store_mall_directory_outlined,'طلبات التجار الشركاء',null,()=>s.open(supplierInbox(api,company))),
     section('السندات'),
     if(counts!=null)...[
       item(Icons.article_outlined,'سندات تحتاج ردك',counts.review,()=>s.open(voucherQueue(api,company,false))),
