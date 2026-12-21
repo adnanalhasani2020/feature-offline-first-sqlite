@@ -1983,7 +1983,9 @@ enum MobileAction {
   carriers('/merchant/v1/remote/delivery/methods'), carrier('/merchant/v1/remote/delivery/set'),
   tracking('/merchant/v1/remote/tracking'), acknowledge('/merchant/v1/remote/receipt/acknowledge'),
   returns('/merchant/v1/remote/returns'), partners('/intermerchant/v1/partners'),
-  partnerStock('/intermerchant/v1/catalog'), inquiry('/intermerchant/v1/request');
+  partnerStock('/intermerchant/v1/catalog'), inquiry('/intermerchant/v1/request'),
+  supplierInbox('/intermerchant/v1/supplier/inbox'), supplierPrepare('/intermerchant/v1/supplier/prepare'),
+  supplierAction('/intermerchant/v1/supplier/action');
 
   final String path;
   const MobileAction(this.path);
