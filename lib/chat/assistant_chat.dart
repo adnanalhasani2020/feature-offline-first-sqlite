@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'assistant_intents.dart';
+import 'today.dart' show loadMerchantToday, voucherQueue;
 import 'account_tools.dart' show creditAccounts, storeDirectory, accountRequests;
 import 'family_tools.dart' show familyPage;
 import 'stock_admin.dart';
@@ -25,17 +26,21 @@ import 'profit_summary_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 part 'assistant_workspace.dart';
+part 'assistant_plan.dart';
+part 'assistant_today.dart';
 
 class AssistantTurn {
   final String? question;
   final AssistantReply? reply;
+  final AssistantPlan? plan;
   final MerchantAssistantTool? tool;
-  const AssistantTurn.question(String value) : question = value, reply = null, tool = null;
-  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null, tool = null;
-  AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value;
+  const AssistantTurn.question(String value) : question = value, reply = null, tool = null, plan = null;
+  const AssistantTurn.reply(AssistantReply value) : reply = value, question = null, tool = null, plan = null;
+  AssistantTurn.tool(MerchantAssistantTool value) : question = null, reply = null, tool = value, plan = null;
+  AssistantTurn.plan(this.plan) : question=null,reply=null,tool=null;
 }
 
-enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview, profitSummary, family, credit, stores }
+enum MerchantAssistantTool { expiry, catalog, stock, orders, invoices, payments, statement, shopping, voucherReport, receivables, customerOverview, profitSummary, family, credit, stores, dailyBrief }
 
 enum AssistantToolGroup { inventory, commerce, finance, household }
 
@@ -102,6 +107,8 @@ const assistantTools = <AssistantToolSpec>[
     Icons.credit_score_outlined,AssistantToolGroup.household,aliases:['كم باقي لي من الائتمان','حد الائتمان','رصيدي الائتماني']),
   AssistantToolSpec(MerchantAssistantTool.stores,'دليل المتاجر','المتاجر وطلبات فتح الحساب',
     Icons.storefront_outlined,AssistantToolGroup.household,aliases:['ابحث عن متجر','فتح حساب عند تاجر','طلبات حساباتي']),
+  AssistantToolSpec(MerchantAssistantTool.dailyBrief,'ملخص المتجر','متابعة المتجر الآن',
+    Icons.today_outlined,AssistantToolGroup.commerce,aliases:['ملخص اليوم','ايش عندي اليوم','لخص لي يومي','لخص لي المتجر']),
 ];
 
 String normalizeMerchantCommand(String value) => value.trim()
@@ -124,7 +131,7 @@ bool isAccountTool(MerchantAssistantTool tool) => merchantToolSpec(tool).account
 String merchantToolTitle(MerchantAssistantTool tool) => merchantToolSpec(tool).title;
 
 bool merchantToolSupported(AssistantService service, MerchantAssistantTool tool) {
-  if(merchantToolSpec(tool).group==AssistantToolGroup.household)return service is OdooDiscuss;
+  if(tool==MerchantAssistantTool.dailyBrief||merchantToolSpec(tool).group==AssistantToolGroup.household)return service is OdooDiscuss;
   if (tool == MerchantAssistantTool.customerOverview) return service is CustomerOverviewService;
   if (isAccountTool(tool)) {
     return switch (tool) {
@@ -156,6 +163,23 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   final composer = TextEditingController();
   final inputFocus = FocusNode();
   final history = ScrollController();
+  AssistantPlan? currentPlan;
+  void showPlan(AssistantPlan plan,{String? question}) {
+    if(!active||busy||shoppingOpen)return;
+    generation++;
+    if(question!=null)composer.clear();
+    setState((){
+      error=null;currentPlan=plan;
+      turns=[...turns,if(question!=null)AssistantTurn.question(question),AssistantTurn.plan(plan)];
+    });
+    latest();
+  }
+  void openStep(AssistantPlan plan,MerchantAssistantTool tool){
+    if(!active||busy||shoppingOpen||!plan.steps.contains(tool)||!merchantToolSupported(widget.service,tool))return;
+    currentPlan=plan;
+    plan.opened.add(tool);
+    submit(merchantToolSpec(tool).label,fromPlan:true);
+  }
   void latest() {
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(mounted&&history.hasClients)history.jumpTo(0);
@@ -185,8 +209,15 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     final token=++generation;
     setState((){busy=true;error=null;});
     try{
-      final tool=assistantSuggestion(await api.suggestAssistantTool(text),api);
+      final raw=await api.suggestAssistantTool(text);
       if(!mounted||!active||token!=generation)return;
+      final plan=suggestedPlan(raw,api);
+      if(plan!=null){
+        setState((){currentPlan=plan;turns=[...turns,AssistantTurn.plan(plan)];});
+        latest();
+        return;
+      }
+      final tool=assistantSuggestion(raw,api);
       if(tool==null)throw const FormatException();
       final spec=merchantToolSpec(tool);
       setState(()=>turns=[...turns,AssistantTurn.reply(AssistantReply('suggestion',spec.label))]);
@@ -216,13 +247,16 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     if (shoppingOpen) return;
     generation++;
     composer.clear();
-    setState(() {turns = []; busy = false; error = null;});
+    setState(() {turns = []; currentPlan=null; busy = false; error = null;});
   }
-  Future<void> submit(String question, {AssistantChoice? choice, String? merchant}) async {
+  Future<void> submit(String question, {AssistantChoice? choice, String? merchant,bool fromPlan=false}) async {
     final value = question.trim();
     if (!active || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
     final service = widget.service;
-    final tool = choice == null ? merchantAssistantTool(value) ??
+    if(!fromPlan&&choice==null)currentPlan=null;
+    final plan=choice==null&&!fromPlan?localAssistantPlan(value,service):null;
+    if(plan!=null){inputFocus.unfocus();showPlan(plan,question:value);return;}
+    final tool = choice == null ? _matchTask(value) ??
         (shoppingHints(value).isNotEmpty ? MerchantAssistantTool.shopping : null) : null;
     inputFocus.unfocus();
     latest();
@@ -310,6 +344,13 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
           final turn = turns[turns.length - index - 1];
           if (turn.question != null) return _AssistantQuestion(turn.question!,
               busy||shoppingOpen?null:()=>edit(turn.question!));
+          final plan=turn.plan;
+          if(plan!=null){
+            if(index!=0)return Card(child:ListTile(leading:const Icon(Icons.checklist_rounded),
+              title:Text('خطوات طلبك · ${plan.opened.length}/${plan.steps.length}'),
+              trailing:const Icon(Icons.chevron_left),onTap:busy||shoppingOpen?null:()=>showPlan(plan)));
+            return _PlanCard(plan,busy||shoppingOpen?null:(tool)=>openStep(plan,tool));
+          }
           final tool = turn.tool;
           if (tool != null) {
             if (index != 0) return Card(child: ListTile(
@@ -317,6 +358,10 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               title: Text(merchantToolTitle(tool)),
               subtitle: const Text('فتح البيانات الحالية'),
               trailing:const Icon(Icons.refresh),onTap: busy||shoppingOpen?null:()=>submit(merchantToolSpec(tool).label)));
+            if(tool==MerchantAssistantTool.dailyBrief){
+              return _TodayCard(key:ObjectKey(turn),api:widget.service as OdooDiscuss,
+                open:(target)=>submit(merchantToolSpec(target).label,fromPlan:currentPlan!=null));
+            }
             if(merchantToolSpec(tool).group==AssistantToolGroup.household) {
               return _HouseholdCard(api:widget.service as OdooDiscuss,tool:tool);
             }
@@ -359,6 +404,9 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
             submit('اخترت ' + choice.merchant + ' — حساب ' + choice.id.toString(),
               choice: choice, merchant: reply.merchant));
         })),
+      if(currentPlan!=null&&!busy&&!shoppingOpen&&turns.isNotEmpty&&turns.last.tool!=null)
+        _PlanBar(currentPlan!,()=>showPlan(currentPlan!),()=>setState(()=>currentPlan=null),
+          (tool)=>openStep(currentPlan!,tool)),
       if (busy) const LinearProgressIndicator(),
       if (error != null) Padding(padding: const EdgeInsets.all(8), child: Text(error!,
         style: TextStyle(color: Theme.of(context).colorScheme.error))),

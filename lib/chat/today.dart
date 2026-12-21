@@ -11,14 +11,7 @@ import 'voucher_panel.dart';
 import 'voucher_reporting.dart';
 import 'voucher_service.dart';
 
-Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
-    {VoidCallback? customers,VoidCallback? logout})=>ToolPage(onLogout:logout,title:'اليوم',
-  header:(state)=>StoreHeader(
-    name:state.data is Map && state.data['company'] is String ? state.data['company'] as String : 'متجري',
-    updated:state.data == null ? null : state.updated,
-    customers:customers,setup:state.busy?null:()=>state.open(storeSetupPage(api,company)),
-    identity:state.busy?null:()=>state.open(IdentityPage.forApi(api))),
-  load:(_,cursor)async{
+Future<Map> loadMerchantToday(OdooDiscuss api,int company) async {
   final scope={'company_id':company};
   final data=await api.mobile(MobileAction.today,scope);
   if(data is! Map||data['company_id']!=company)throw const FormatException();
@@ -27,7 +20,17 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
     counts=parseVoucherCounts(await api.mobile(MobileAction.voucherTotals,scope));
   }catch(_){ /* An optional service must not hide order and stock queues. */ }
   return {...data,'vouchers':counts};
-},content:(s,data){
+}
+
+Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
+    {VoidCallback? customers,VoidCallback? logout})=>ToolPage(onLogout:logout,title:'اليوم',
+  header:(state)=>StoreHeader(
+    name:state.data is Map && state.data['company'] is String ? state.data['company'] as String : 'متجري',
+    updated:state.data == null ? null : state.updated,
+    customers:customers,setup:state.busy?null:()=>state.open(storeSetupPage(api,company)),
+    identity:state.busy?null:()=>state.open(IdentityPage.forApi(api))),
+  load:(_,cursor)=>loadMerchantToday(api,company),
+  content:(s,data){
   final orders=data['orders'];
   final counts=data['vouchers'] as VoucherCounts?;
   Widget item(IconData icon,String name,int? number,VoidCallback open) {

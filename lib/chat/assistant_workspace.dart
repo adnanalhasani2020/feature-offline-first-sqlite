@@ -18,6 +18,10 @@ class _AssistantWelcome extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme=Theme.of(context);
     final examples=<({IconData icon,String title,String example})>[
+      if(service is OdooDiscuss)
+        (icon:Icons.checklist_rounded,title:'راجع مهام المتجر',example:'ملخص المتجر ثم طلبات العملاء ثم مديونيات العملاء'),
+      if(merchantToolSupported(service,MerchantAssistantTool.invoices)&&merchantToolSupported(service,MerchantAssistantTool.payments))
+        (icon:Icons.receipt_long_outlined,title:'راجع مشترياتك',example:'فواتيري ومدفوعاتي'),
       if(merchantToolSupported(service,MerchantAssistantTool.shopping))
         (icon:Icons.shopping_basket_outlined,title:'جهّز قائمة مشتريات',example:'أشتي ٢ كيلو سكر وثلاث حبات حليب'),
       (icon:Icons.account_balance_wallet_outlined,title:'اعرف رصيدك',example:'كم علي عند بقالة النور؟'),

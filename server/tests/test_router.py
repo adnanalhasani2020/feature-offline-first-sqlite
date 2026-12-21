@@ -46,6 +46,11 @@ class ProviderTests(TestCase):
         for answer in ['https://example.org', 'submitRemoteOrder', {'action':'pay'}, 'stock and more']:
             self.assertIsNone(self.answer(answer))
 
+    def test_multi_step_suggestions_are_all_or_nothing(self):
+        self.assertEqual(self.answer('dailyBrief, stock,expiry'), 'dailyBrief,stock,expiry')
+        for answer in ['stock,stock', 'stock,delete', 'stock,', 'shopping,credit,orders,stock,expiry']:
+            self.assertIsNone(self.answer(answer))
+
     def test_bound_cost_and_no_retry(self):
         self.response.status = 429
         for _ in range(6):

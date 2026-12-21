@@ -1,4 +1,4 @@
-"""One opt-in routing suggestion. The model has no actions or business data."""
+"""Opt-in routing for one to four tools. The model has no actions or business data."""
 import http.client
 import json
 import os
@@ -7,6 +7,7 @@ import time
 from urllib.parse import urlsplit
 
 TOOLS = {
+    'dailyBrief': 'ملخص المهام المفتوحة للمتجر',
     'expiry': 'صلاحية المنتجات', 'catalog': 'إدارة الأصناف والأسعار',
     'stock': 'الجرد والمخزون', 'orders': 'طلبات العملاء',
     'invoices': 'فواتير مشترياتي', 'payments': 'مدفوعاتي',
@@ -51,10 +52,10 @@ def suggest(text, db, uid):
         if not _reserve(uid, db, time.monotonic()):
             return None
         payload = {
-            'model': model, 'max_tokens': 16, 'temperature': 0,
+            'model': model, 'max_tokens': 32, 'temperature': 0,
             'messages': [
-                {'role': 'system', 'content': 'Choose a single tool key for the Arabic request. '
-                 'Return only the exact key, or none if unclear. No explanations. '
+                {'role': 'system', 'content': 'Choose 1 to 4 distinct tool keys in order for the Arabic request. '
+                 'Return exact keys separated by commas or none if unclear. No explanations. '
                  + json.dumps(TOOLS, ensure_ascii=False)},
                 {'role': 'user', 'content': text.strip()},
             ],
@@ -69,8 +70,10 @@ def suggest(text, db, uid):
         if len(body) > 16384:
             return None
         value = json.loads(body)['choices'][0]['message']['content']
-        if isinstance(value, str) and value.strip() in TOOLS:
-            return value.strip()
+        if isinstance(value, str) and len(value) <= 120:
+            keys = [item.strip() for item in value.split(',')]
+            if 1 <= len(keys) <= 4 and len(set(keys)) == len(keys) and all(item in TOOLS for item in keys):
+                return ','.join(keys)
     except (OSError, ValueError, TypeError, KeyError, IndexError, http.client.HTTPException, RecursionError):
         return None
     finally:
