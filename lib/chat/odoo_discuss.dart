@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:math';
 import 'odoo_bus.dart';
 import 'assistant_intents.dart';
+import 'assistant_history.dart';
 import '../auth/session_store.dart';
 import '../auth/phone_identity.dart';
 import '../setup/store_setup.dart' show StoreSetup;
@@ -827,6 +828,13 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
   final _voucherJournal = const VoucherJournal(SecureVoucherJournalStore());
   String? _database;
+  AssistantHistory? get assistantHistory {
+    final db=_database,uid=_uid,partner=_partner;
+    if(db==null||uid==null||partner==null||_session==null||_ending||_closed)return null;
+    final key=AssistantHistory.scope(origin.origin,db,uid,partner);
+    return AssistantHistory.device(key,()=>!_closed&&!_ending&&_session!=null&&
+      _database==db&&_uid==uid&&_partner==partner&&(_expires?.isAfter(DateTime.now())??true));
+  }
 
   String _journalScope(int account,int? company) {
     final uid=_uid, db=_database;

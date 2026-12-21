@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 import 'assistant_intents.dart';
+import 'assistant_history.dart';
 import 'today.dart' show loadMerchantToday, voucherQueue;
 import 'account_tools.dart' show creditAccounts, storeDirectory, accountRequests;
 import 'family_tools.dart' show familyPage;
@@ -29,6 +30,7 @@ part 'assistant_workspace.dart';
 part 'assistant_plan.dart';
 part 'assistant_follow_up.dart';
 part 'assistant_today.dart';
+part 'assistant_archive.dart';
 
 class AssistantTurn {
   final String? question;
@@ -325,6 +327,37 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       if (mounted && generation == token) setState(() => busy = false);
     }
   }
+  Future<void> openHistory()async{
+    final service=widget.service;
+    if(busy||shoppingOpen||!active||service is! OdooDiscuss)return;
+    final store=service.assistantHistory;
+    if(store==null||!store.active())return;
+    final token=generation;
+    inputFocus.unfocus();
+    final result=await Navigator.push<_ArchiveResult>(context,MaterialPageRoute(
+      builder:(_)=>_ArchivePage(store,_snapshot(turns),
+        [for(final tool in currentPlan?.steps??const <MerchantAssistantTool>[])tool.name],
+        composer.text.isNotEmpty)));
+    if(!mounted||!active||result==null||generation!=token||!store.active()||
+        widget.service!=service||shoppingOpen||busy)return;
+    final draft=result.draft;
+    if(draft!=null){edit(draft);return;}
+    final chat=result.resume;
+    if(chat==null)return;
+    final steps=[for(final key in chat.steps)assistantSuggestion(key,service)].whereType<MerchantAssistantTool>().toList();
+    final plan=steps.length>=2&&steps.length==chat.steps.length?AssistantPlan._(steps):null;
+    clear();
+    setState((){
+      currentPlan=plan;
+      turns=[
+        for(final line in chat.lines)
+          if(line.question)AssistantTurn.question(line.text)
+          else AssistantTurn.reply(AssistantReply('saved',line.text)),
+        if(plan!=null)AssistantTurn.plan(plan),
+      ];
+    });
+    latest();
+  }
   Future<void> openCatalog() async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => AssistantCatalogPage(service: widget.service)));
   }
@@ -340,6 +373,9 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     canPop: !shoppingOpen,
     child: Scaffold(
     appBar: AppBar(title: const Text('مساعد متجري'), actions: [
+      if(widget.service is OdooDiscuss&&(widget.service as OdooDiscuss).assistantHistory!=null)
+        IconButton(tooltip:'المحادثات المحفوظة',icon:const Icon(Icons.bookmarks_outlined),
+          onPressed:busy||shoppingOpen||!active?null:openHistory),
       IconButton(onPressed: busy || shoppingOpen || !active ? null : openCatalog, tooltip: 'البحث عن الأصناف', icon: const Icon(Icons.storefront)),
       IconButton(onPressed: shoppingOpen || !active ? null : clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
     ]),
