@@ -58,7 +58,7 @@ def compose(text, context, db, uid):
                    messages=[{'role': 'system', 'content': prompt},
                              {'role': 'user', 'content': json.dumps(
                                  dict(previous=context, question=text), ensure_ascii=False)}])
-    conn = http.client.HTTPConnection('127.0.0.1', 18081, timeout=20)
+    conn = http.client.HTTPConnection('127.0.0.1', 18081, timeout=90)
     try:
         conn.request('POST', '/v1/chat/completions', json.dumps(payload).encode(),
                      {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
