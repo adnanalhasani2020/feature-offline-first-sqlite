@@ -43,7 +43,7 @@ List<ShoppingHint> shoppingHints(String input) {
     'كيسين':'كيس','لترين':'لتر','كرتونين':'كرتون'};
   const singles={'كيلو','علبة','علبه','حبة','حبه','لتر','كيس','كرتون'};
   final text=input.trim().replaceFirst(RegExp(r'[؟?!.]+$'),'');
-  final start=RegExp(r'^(?:[اأ]شتي|[اأ]ريد|ابغى|[اأ]بغي|هات|جيب لي|اطلب لي|[اأ]طلب)\s+');
+  final start=RegExp(r'^(?:[اأ]شتي|[اأ]ريد(?:\s+تفعلي)?|ابغى|[اأ]بغي|هات|[اأ]عطني|[اأ]عطيني|جيب لي|اطلب لي|[اأ]طلب)\s+');
   if(!start.hasMatch(text)||text.length>500)return const [];
   final starters={...numbers.keys,...pairs.keys,...singles}.map(RegExp.escape).join('|').replaceAll('ا','[اأإ]');
   final begins=r'(?=[0-9٠-٩۰-۹]|(?:'+starters+r')\s)';
