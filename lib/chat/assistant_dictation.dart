@@ -134,7 +134,9 @@ class _AssistantDictationState extends State<AssistantDictation> with WidgetsBin
     setState(()=>phase=_Phase.decoding);
     final bytes=audio.takeBytes();
     try{
-      await subscription?.cancel();
+      // Detach immediately, even when the recorder only closes its stream on stop.
+      unawaited(subscription?.cancel());
+      subscription=null;
       await mic.stop();
       if(!mounted||token!=epoch)return;
       if(!active||discard||bytes.length<12800)throw const FormatException();
