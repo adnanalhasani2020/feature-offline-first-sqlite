@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'assistant_intents.dart';
@@ -64,7 +65,7 @@ class AssistantHistory {
     if(chats.map((c)=>c.id).toSet().length!=chats.length)throw const FormatException();
     return chats;
   }
-  Future<List<SavedChat>> load()async{
+  Future<List<SavedChat>> _readLatest()async{
     check();
     final value=await read();
     check();
@@ -72,10 +73,18 @@ class AssistantHistory {
   }
 
   // Serialize changes across reopened pages and always edit the latest version.
-  static Future<void> _pending=Future.value();
-  Future<List<SavedChat>> change(void Function(List<SavedChat>) edit){
-    final task=_pending.then((_)async{
-      final chats=await load();
+  static final _pending=<String,Future<void>>{};
+  Future<List<SavedChat>> load()=>_queue(null);
+  Future<List<SavedChat>> change(void Function(List<SavedChat>) edit)=>_queue(edit);
+
+  Future<List<SavedChat>> _queue(void Function(List<SavedChat>)? edit)async{
+    final previous=_pending[key];
+    final done=Completer<void>();
+    _pending[key]=done.future;
+    try{
+      if(previous!=null)await previous;
+      final chats=await _readLatest();
+      if(edit==null)return chats;
       edit(chats);
       final raw=jsonEncode([for(final chat in chats)chat.encode()]);
       if(chats.length>limit||utf8.encode(raw).length>_maxBytes||chats.any((c)=>c.lines.length>160)){
@@ -86,9 +95,10 @@ class AssistantHistory {
       await write(chats.isEmpty?null:raw);
       check();
       return validated;
-    });
-    _pending=task.then<void>((_) {},onError:(Object _) {});
-    return task;
+    }finally{
+      if(identical(_pending[key],done.future))_pending.remove(key);
+      done.complete();
+    }
   }
 }
 class HistoryFull implements Exception {

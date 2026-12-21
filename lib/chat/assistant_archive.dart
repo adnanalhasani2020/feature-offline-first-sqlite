@@ -123,7 +123,8 @@ class _ArchivePageState extends State<_ArchivePage> with WidgetsBindingObserver 
   ]);
 
   @override Widget build(BuildContext context){
-    if(hidden||!widget.store.active())return const Scaffold(body:SizedBox.shrink());
+    if(hidden)return const Scaffold(body:SizedBox.shrink());
+    if(!widget.store.active())return Scaffold(appBar:AppBar(),body:const Center(child:Text('سجّل الدخول مجددًا لفتح المحفوظات.')));
     final query=simplifyArabic(search.text);
     final hits=chats?.where((chat)=>chat.matches(query)).toList()??[];
     final item=detail;
