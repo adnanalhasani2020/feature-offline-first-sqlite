@@ -2,7 +2,7 @@ name: Android local dictation
 on:
   push:
     branches: ['feature/matjari-mobile-review']
-    paths: ['packages/matjari_whisper/**', 'lib/chat/assistant_dictation.dart', '.github/workflows/voice-android.yml']
+    paths: ['pubspec.yaml', 'packages/matjari_whisper/**', 'lib/chat/assistant_dictation.dart', '.github/workflows/voice-android.yml']
 permissions:
   contents: read
 jobs:
@@ -20,6 +20,13 @@ jobs:
         run: |
           flutter create --platforms=android --org com.matjari --project-name matjari_merchant --no-pub .
           flutter pub get
+      - name: Check the pinned native engine on Android ARM64
+        run: |
+          cmake -S packages/matjari_whisper/src -B "$RUNNER_TEMP/voice" -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/voice" --target matjari_whisper --parallel 3
+          readelf -Ws "$RUNNER_TEMP/voice/libmatjari_whisper.so" | grep matjari_transcribe
       - name: Compile arm64 and verify local speech library
         run: |
           flutter build apk --debug --target-platform android-arm64 --no-pub
