@@ -1,8 +1,9 @@
 name: Android local dictation
 on:
+  workflow_dispatch:
   push:
     branches: ['feature/matjari-mobile-review']
-    paths: ['pubspec.yaml', 'packages/matjari_whisper/**', 'lib/chat/assistant_dictation.dart', '.github/workflows/voice-android.yml']
+    paths: ['lib/chat/dictation_trial.dart', 'pubspec.yaml', 'packages/matjari_whisper/**', 'lib/chat/assistant_dictation.dart', '.github/workflows/voice-android.yml']
 permissions:
   contents: read
 jobs:
@@ -18,7 +19,20 @@ jobs:
           channel: stable
       - name: Prepare Android host
         run: |
-          flutter create --platforms=android --org com.matjari --project-name matjari_merchant --no-pub .
+          flutter create --platforms=android --org com.matjari.trial --project-name matjari_merchant --no-pub .
+          manifest=android/app/src/main/AndroidManifest.xml
+          sed -i 's/android:label="matjari_merchant"/android:label="متجري تجربة" android:networkSecurityConfig="@xml\/trial_network"/' "$manifest"
+          grep -q 'trial_network' "$manifest"
+          mkdir -p android/app/src/main/res/xml
+          cat > android/app/src/main/res/xml/trial_network.xml <<'EOF'
+          <network-security-config>
+            <base-config cleartextTrafficPermitted="false"/>
+            <domain-config cleartextTrafficPermitted="true">
+              <domain>127.0.0.1</domain>
+              <domain>localhost</domain>
+            </domain-config>
+          </network-security-config>
+          EOF
           flutter pub get
       - name: Check the pinned native engine on Android ARM64
         run: |
@@ -29,8 +43,22 @@ jobs:
           readelf -Ws "$RUNNER_TEMP/voice/libmatjari_whisper.so" | grep matjari_transcribe
       - name: Compile arm64 and verify local speech library
         run: |
-          flutter build apk --debug --target-platform android-arm64 --no-pub
-          apk=build/app/outputs/flutter-apk/app-debug.apk
+          flutter build apk --release --dart-define=MATJARI_TRIAL=true --target-platform android-arm64 --no-pub
+          apk=build/app/outputs/flutter-apk/app-release.apk
           unzip -p "$apk" lib/arm64-v8a/libmatjari_whisper.so > /tmp/voice.so
           readelf -Ws /tmp/voice.so | grep matjari_transcribe
           if unzip -Z1 "$apk" | grep -q ggml-tiny.bin; then exit 1; fi
+          tools=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$tools" verify "$apk"
+          "$(dirname "$tools")/aapt" dump badging "$apk" > "$RUNNER_TEMP/apk-info"
+          grep -F "package: name='com.matjari.trial.matjari_merchant'" "$RUNNER_TEMP/apk-info"
+          grep -F "android.permission.RECORD_AUDIO" "$RUNNER_TEMP/apk-info"
+          cp "$apk" Matjari-Trial-arm64.apk
+          sha256sum Matjari-Trial-arm64.apk
+      - name: Keep the test installer for seven days
+        uses: actions/upload-artifact@v7
+        with:
+          path: Matjari-Trial-arm64.apk
+          archive: false
+          retention-days: 7
+          if-no-files-found: error

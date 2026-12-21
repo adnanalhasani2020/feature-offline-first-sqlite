@@ -1,3 +1,4 @@
+import 'chat/dictation_trial.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
@@ -37,6 +38,6 @@ class MerchantApp extends StatelessWidget {
           borderSide: BorderSide(color: Color(0xffcbded9))),
         border:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(14)))),
       appBarTheme:const AppBarTheme(backgroundColor:Color(0xff103e42),foregroundColor:Colors.white)),
-    home: const DiscussLogin(),
+    home: const bool.fromEnvironment('MATJARI_TRIAL') ? const DictationTrial() : const DiscussLogin(),
   );
 }
