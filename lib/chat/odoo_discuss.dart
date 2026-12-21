@@ -1985,7 +1985,14 @@ enum MobileAction {
   returns('/merchant/v1/remote/returns'), partners('/intermerchant/v1/partners'),
   partnerStock('/intermerchant/v1/catalog'), inquiry('/intermerchant/v1/request'),
   supplierInbox('/intermerchant/v1/supplier/inbox'), supplierPrepare('/intermerchant/v1/supplier/prepare'),
-  supplierAction('/intermerchant/v1/supplier/action');
+  supplierAction('/intermerchant/v1/supplier/action'),
+  familyPartnerBrowsing('/intermerchant/v1/family/browsing'), familyPartnerSetting('/intermerchant/v1/family/request-setting'),
+  familyPartners('/intermerchant/v1/family/partners'), familyPartnerCatalog('/intermerchant/v1/family/catalog'),
+  familyPartnerRequest('/intermerchant/v1/family/request'), familyPartnerRequests('/intermerchant/v1/family/requests'),
+  familyPartnerWithdraw('/intermerchant/v1/family/withdraw'), familyPartnerApproval('/intermerchant/v1/family/purchase-approval'),
+  familyApprovalPolicy('/family/v1/commerce/grant/approval_required'), familyApprovals('/family/v1/commerce/purchase_approvals'),
+  familyApprovalDecide('/family/v1/commerce/purchase_approvals/decide'),
+  familyApprovalWithdraw('/family/v1/commerce/purchase_approvals/withdraw'), familyHistory('/family/v1/commerce/history');
 
   final String path;
   const MobileAction(this.path);
