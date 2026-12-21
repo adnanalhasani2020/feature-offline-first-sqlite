@@ -5,6 +5,8 @@ import 'package:matjari_a2ui/business_catalog.dart';
 import 'odoo_discuss.dart';
 import 'assistant_intents.dart';
 
+part 'shopping_review.dart';
+
 /// Accept Arabic or Latin digits, never round an entered quantity.
 num? parseOdooQuantity(String input, int? precision, {num maximum=100000,bool allowZero=false}) {
   var text = input.trim().replaceAll('٫', '.').replaceAll(',', '.');
@@ -49,6 +51,35 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
   RemoteCatalogPage? page;
   String term = '';
   ShoppingHint? hint;
+  bool firstPage=false,cartFirst=false;
+  Future<void> matchList()async{
+    if(locked||reviewing||!canOrder||cart.length>=50||widget.hints.isEmpty||widget.hints.length>12)return;
+    final token=++generation;
+    final account=widget.account;
+    final service=widget.service;
+    FocusScope.of(context).unfocus();
+    final picks=await Navigator.push<List<_CartPick>>(context,MaterialPageRoute(
+      builder:(_)=>_ShoppingReview(service,account,widget.hints,cart.keys.toSet(),term,firstPage?page:null)));
+    if(!mounted||generation!=token||locked||reviewing||account!=widget.account||
+        service!=widget.service||picks==null||picks.isEmpty)return;
+    final ids=cart.keys.toSet();
+    for(final pick in picks){
+      if(!ids.add(pick.product.id)||ids.length>50||
+          parseOdooQuantity(pick.quantity.toString(),precision)==null||
+          (pick.unit!=null&&!canChooseUnit))return;
+    }
+    setState((){
+      for(final pick in picks){
+        final id=pick.product.id;
+        cart[id]=pick.product;
+        quantities[id]=pick.quantity;
+        if(pick.unit!=null)selectedUnits[id]=pick.unit!;
+      }
+      cartFirst=true;
+      receipt=null;
+      error=null;
+    });
+  }
   void findHint(ShoppingHint item) {
     if(locked||reviewing)return;
     hint=item;
@@ -245,6 +276,8 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
       final result = await widget.service.remoteCatalog(widget.account, term, after: after);
       if (mounted && token == generation) setState(() {
         page = result;
+        firstPage=after==0;
+        cartFirst=false;
         precision = result.quantityPrecision;
         if (quantities.values.any((q) => parseOdooQuantity(formatOdooQuantity(q), precision) == null)) {
           error = 'تغيرت دقة أودو. عدّل الكميات غير المطابقة قبل المراجعة.';
@@ -301,11 +334,16 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
     if (error != null) Text(error!),
     Expanded(child: ListView(children: [
       if(widget.hints.isNotEmpty&&!reviewing&&receipt==null)...[
-        const Text('اختر من قائمتك للبحث. راجع الوحدة والكمية قبل الإضافة. التوفر تقديري.'),
+        if(canOrder&&widget.hints.length<=12)
+          FilledButton.tonalIcon(onPressed:locked||cart.length>=50?null:matchList,
+            icon:const Icon(Icons.playlist_add_check_rounded),label:const Text('طابق القائمة مع الكتالوج'))
+        else const Text('اختر من قائمتك للبحث. التوفر تقديري.'),
         suggestions(),
       ],
       if (receipt != null) Text('تم تسجيل طلب عرض السعر: $receipt'),
-      if (canOrder && !reviewing && page != null)
+      if(cartFirst&&cart.isNotEmpty&&!reviewing)
+        TextButton(onPressed:locked?null:()=>setState(()=>cartFirst=false),child:const Text('عرض نتائج البحث')),
+      if (canOrder && !reviewing && page != null&&(!cartFirst||cart.isEmpty))
         for (final product in page!.products)
           Card(child: Padding(padding: const EdgeInsets.all(8),
             child: Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -392,7 +430,7 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
               key: ValueKey('catalog:${product.id}'),
               lines: [product.name, product.unit],
             )]))),
-      if (page?.next != null && !locked && !reviewing)
+      if (page?.next != null && !locked && !reviewing&&(!cartFirst||cart.isEmpty))
         TextButton(onPressed: () => search(after: page!.next!), child: const Text('الصفحة التالية')),
     ])),
   ]);

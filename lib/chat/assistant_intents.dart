@@ -26,6 +26,8 @@ class ShoppingHint {
       'حبة'||'حبه'||'حبات'=>'piece',
       'علب'||'علبة'||'علبه'=>'box',
       'لتر'||'لترات'=>'litre',
+      'كرتون'||'كراتين'=>'carton',
+      'كيس'||'اكياس'=>'bag',
       final other=>other,
     };
     return unit.isNotEmpty && normalize(unit)==normalize(actual);
@@ -37,19 +39,26 @@ List<ShoppingHint> shoppingHints(String input) {
     'اربع':4,'اربعة':4,'خمس':5,'خمسة':5,'ست':6,'ستة':6,'سبع':7,'سبعة':7,
     'ثمان':8,'ثمانية':8,'تسع':9,'تسعة':9,'عشر':10,'عشرة':10};
   const units={'كجم','كيلو','كغ','كيلوجرام','كيلوغرام','حبة','حبه','حبات','علبة','علبه','علب','لتر','لترات','كيس','اكياس','كرتون','كراتين'};
+  const pairs={'كيلوين':'كيلو','كيلوان':'كيلو','علبتين':'علبة','حبتين':'حبة',
+    'كيسين':'كيس','لترين':'لتر','كرتونين':'كرتون'};
+  const singles={'كيلو','علبة','علبه','حبة','حبه','لتر','كيس','كرتون'};
   final text=input.trim().replaceFirst(RegExp(r'[؟?!.]+$'),'');
   final start=RegExp(r'^(?:[اأ]شتي|[اأ]ريد|ابغى|[اأ]بغي|هات|جيب لي|اطلب لي|[اأ]طلب)\s+');
   if(!start.hasMatch(text)||text.length>500)return const [];
-  final parts=text.replaceFirst(start,'').split(RegExp(r'\s*[,،\n]+\s*|\s+و\s*(?=[0-9٠-٩۰-۹]|واحد|اثن|إثن|ثلاث|أربع|اربع|خمس|ست|سبع|ثمان|تسع|عشر)'));
+  final starters={...numbers.keys,...pairs.keys,...singles}.map(RegExp.escape).join('|').replaceAll('ا','[اأإ]');
+  final begins=r'(?=[0-9٠-٩۰-۹]|(?:'+starters+r')\s)';
+  final parts=text.replaceFirst(start,'').split(RegExp(
+    r'\s*[,،\n]+\s*(?:و\s*'+begins+r')?|\s+و\s*'+begins));
   if(parts.length>12)return const [];
   final result=<ShoppingHint>[];
   for(final part in parts){
     final words=part.trim().split(RegExp(r'\s+'));
     final first=simplifyArabic(words.first);
-    final quantity=numbers[first]??(RegExp(r'^\d{1,5}$').hasMatch(first)?int.tryParse(first):null);
+    final implied=pairs[first]??(singles.contains(first)?first:null);
+    final quantity=implied!=null?(pairs.containsKey(first)?2:1):numbers[first]??(RegExp(r'^\d{1,5}$').hasMatch(first)?int.tryParse(first):null);
     if(quantity==null||quantity<1||words.length<2)return const [];
     words.removeAt(0);
-    final unit=units.contains(simplifyArabic(words.first))?words.removeAt(0):'';
+    final unit=implied??(units.contains(simplifyArabic(words.first))?words.removeAt(0):'');
     final name=words.join(' ');
     if(name.isEmpty||name.length>100)return const [];
     result.add(ShoppingHint(name,unit,quantity));
