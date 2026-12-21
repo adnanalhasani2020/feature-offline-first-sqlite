@@ -2,6 +2,8 @@
 import http.client
 import json
 import os
+from pathlib import Path
+import subprocess
 import threading
 import time
 from urllib.parse import urlsplit
@@ -31,6 +33,30 @@ def _reserve(uid, db, now):
         return True
 
 
+def _keys(items):
+    if (isinstance(items, list) and 1 <= len(items) <= 4
+            and all(isinstance(item, str) and item in TOOLS for item in items)
+            and len(set(items)) == len(items)):
+        return ','.join(items)
+    return None
+
+
+def _agent(python, url, key, model, text):
+    # Run the pinned SDK outside Odoo. Only the approved text and provider settings cross this boundary.
+    script = Path(__file__).resolve().parent.parent / 'agents' / 'route.py'
+    if not os.path.isabs(python) or not script.is_file() or not url.endswith('/chat/completions'):
+        return None
+    data = {'url': url, 'key': key, 'model': model, 'tools': TOOLS, 'text': text}
+    result = subprocess.run(
+        [python, '-I', str(script)], input=json.dumps(data).encode(),
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=18,
+        env={'LANG': 'C.UTF-8', 'PATH': os.defpath}, check=False,
+    )
+    if result.returncode or len(result.stdout) > 512:
+        return None
+    return _keys(json.loads(result.stdout))
+
+
 def suggest(text, db, uid):
     if not isinstance(text, str) or not text.strip() or len(text) > 500:
         return None
@@ -51,6 +77,10 @@ def suggest(text, db, uid):
             return None
         if not _reserve(uid, db, time.monotonic()):
             return None
+        python = os.getenv('MATJARI_ROUTER_AGENT_PYTHON')
+        if python is not None:
+            # A failed agent never triggers another provider call.
+            return _agent(python, url.geturl(), key, model, text.strip())
         payload = {
             'model': model, 'max_tokens': 32, 'temperature': 0,
             'messages': [
@@ -72,9 +102,8 @@ def suggest(text, db, uid):
         value = json.loads(body)['choices'][0]['message']['content']
         if isinstance(value, str) and len(value) <= 120:
             keys = [item.strip() for item in value.split(',')]
-            if 1 <= len(keys) <= 4 and len(set(keys)) == len(keys) and all(item in TOOLS for item in keys):
-                return ','.join(keys)
-    except (OSError, ValueError, TypeError, KeyError, IndexError, http.client.HTTPException, RecursionError):
+            return _keys(keys)
+    except (subprocess.TimeoutExpired, OSError, ValueError, TypeError, KeyError, IndexError, http.client.HTTPException, RecursionError):
         return None
     finally:
         if connection is not None:

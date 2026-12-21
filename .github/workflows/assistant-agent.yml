@@ -1,0 +1,22 @@
+name: Assistant agent validation
+on:
+  push:
+    branches: ['feature/matjari-mobile-review']
+    paths: ['server/**', '.github/workflows/assistant-agent.yml']
+  pull_request:
+    paths: ['server/**', '.github/workflows/assistant-agent.yml']
+permissions:
+  contents: read
+jobs:
+  agent:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m unittest discover -s server/tests
+      - run: sh server/agents/install.sh "$RUNNER_TEMP/agent"

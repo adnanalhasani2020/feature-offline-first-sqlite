@@ -61,3 +61,28 @@ class ProviderTests(TestCase):
         self.client.return_value.getresponse.side_effect = TimeoutError()
         self.assertIsNone(self.answer('stock'))
         self.client.return_value.close.assert_called_once()
+
+    @mock.patch.dict(os.environ, {'MATJARI_ROUTER_AGENT_PYTHON': '/opt/agent/bin/python'})
+    @mock.patch.object(provider.subprocess, 'run')
+    def test_isolation_and_output_checks(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stdout = b'["stock","expiry"]'
+        self.assertEqual(self.answer('stock'), 'stock,expiry')
+        args, kwargs = run.call_args
+        self.assertNotIn('fake-key', repr(args))
+        self.assertNotIn('MATJARI_ROUTER_DB', kwargs['env'])
+        data = json.loads(kwargs['input'])
+        self.assertEqual(set(data), {'model', 'key', 'url', 'tools', 'text'})
+        self.assertEqual(data['text'], 'كم ربحت؟')
+        for value in [b'["pay"]', b'["stock","stock"]', b'{}', b'["stock",{}]']:
+            run.return_value.stdout = value
+            self.assertIsNone(self.answer('stock'))
+        self.client.assert_not_called()
+
+    @mock.patch.dict(os.environ, {'MATJARI_ROUTER_AGENT_PYTHON': '/opt/agent/bin/python'})
+    @mock.patch.object(provider.subprocess, 'run')
+    def test_failed_agent_never_replays_direct_request(self, run):
+        run.side_effect = provider.subprocess.TimeoutExpired('python', 18)
+        self.assertIsNone(self.answer('stock'))
+        run.assert_called_once()
+        self.client.assert_not_called()
