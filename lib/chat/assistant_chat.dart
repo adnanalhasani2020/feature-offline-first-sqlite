@@ -27,6 +27,7 @@ import 'package:matjari_a2ui/matjari_a2ui.dart';
 
 part 'assistant_workspace.dart';
 part 'assistant_plan.dart';
+part 'assistant_follow_up.dart';
 part 'assistant_today.dart';
 
 class AssistantTurn {
@@ -165,6 +166,11 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   final inputFocus = FocusNode();
   final history = ScrollController();
   AssistantPlan? currentPlan;
+  AssistantAccountHint? accountHint;
+  bool sameAccountOnly=false;
+  void rememberAccount(MerchantChatAccount row){
+    accountHint=(id:row.id,name:row.name,company:row.companyId);
+  }
   void showPlan(AssistantPlan plan,{String? question}) {
     if(!active||busy||shoppingOpen)return;
     generation++;
@@ -178,7 +184,6 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   void openStep(AssistantPlan plan,MerchantAssistantTool tool){
     if(!active||busy||shoppingOpen||!plan.steps.contains(tool)||!merchantToolSupported(widget.service,tool))return;
     currentPlan=plan;
-    plan.opened.add(tool);
     submit(merchantToolSpec(tool).label,fromPlan:true);
   }
   void latest() {
@@ -248,20 +253,47 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     if (shoppingOpen) return;
     generation++;
     composer.clear();
-    setState(() {turns = []; currentPlan=null; busy = false; error = null;});
+    setState(() {turns = []; currentPlan=null; accountHint=null; sameAccountOnly=false; busy = false; error = null;});
   }
   Future<void> submit(String question, {AssistantChoice? choice, String? merchant,bool fromPlan=false,String? orderStatus}) async {
     final value = question.trim();
     if (!active || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
     final service = widget.service;
-    if(!fromPlan&&choice==null)currentPlan=null;
-    final plan=choice==null&&!fromPlan?localAssistantPlan(value,service):null;
-    if(plan!=null){inputFocus.unfocus();showPlan(plan,question:value);return;}
-    final tool = choice == null ? _matchTask(value) ??
+    final typed=choice==null&&!fromPlan;
+    final follow=typed?_followUp(value,currentPlan,turns.lastOrNull?.tool):null;
+    if(follow!=null&&follow.tool==null){
+      inputFocus.unfocus();
+      if(follow.notice!=null){
+        setState(()=>error=follow.notice);
+      }else{
+        showPlan(currentPlan!,question:value);
+      }
+      return;
+    }
+    final plan=typed?localAssistantPlan(value,service):null;
+    if(plan!=null){
+      accountHint=null;
+      inputFocus.unfocus();
+      showPlan(plan,question:value);
+      return;
+    }
+    final tool = choice == null ? follow?.tool??_matchTask(value) ??
         (shoppingHints(value).isNotEmpty ? MerchantAssistantTool.shopping : null) : null;
+    if(follow?.sameAccount==true&&accountHint==null){
+      setState(()=>error='اختر حساب التاجر أولًا من أداة الفواتير أو كشف الحساب.');
+      return;
+    }
+    if(follow!=null&&tool!=null&&!merchantToolSupported(service,tool)){
+      setState(()=>error='هذه الأداة غير متاحة في حسابك.');
+      return;
+    }
+    if(!fromPlan&&(tool==null||currentPlan?.steps.contains(tool)!=true))currentPlan=null;
+    if(tool==null||!isAccountTool(tool))accountHint=null;
+    sameAccountOnly=follow?.sameAccount==true;
     inputFocus.unfocus();
     latest();
     if (tool != null && merchantToolSupported(service, tool)) {
+      if(currentPlan?.steps.contains(tool)==true)currentPlan!.opened.add(tool);
       generation++;
       composer.clear();
       setState(() {
@@ -281,6 +313,9 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
         ? await widget.service.askAssistant(value)
         : await widget.service.selectAssistantAccount(merchant!, choice.id);
       if (mounted && generation == token && active) {
+        if(result.kind=='balance'&&result.accountId!=null&&result.merchant!=null){
+          accountHint=(id:result.accountId!,name:result.merchant!,company:null);
+        }
         setState(() => turns = [...turns, AssistantTurn.reply(result)]);
       }
     } catch (e) {
@@ -363,7 +398,6 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               return _TodayCard(key:ObjectKey(turn),api:widget.service as OdooDiscuss,
                 open:(target,status){
                   final activePlan=currentPlan;
-                  if(activePlan!=null&&activePlan.steps.contains(target))activePlan.opened.add(target);
                   submit(merchantToolSpec(target).label,fromPlan:activePlan!=null,orderStatus:status);
                 });
             }
@@ -384,6 +418,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               expiry: widget.service as StockExpiryService);
             if (isAccountTool(tool)) return AssistantAccountToolCard(
               key: ObjectKey(turn), service: widget.service, tool: tool,
+              accountHint:accountHint,sameAccountOnly:sameAccountOnly,onAccount:rememberAccount,
               hints: tool==MerchantAssistantTool.shopping && turns.length>=2
                 ? shoppingHints(turns[turns.length-2].question??'') : const [],
               onShoppingOpen: (value) => setState(() => shoppingOpen = value));
@@ -406,12 +441,15 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
                     label:const Text('اقتراح عبر نموذج خارجي')),
               ])));
           }
+          if(index==0&&reply.kind=='balance'&&accountHint!=null&&!busy&&active){
+            return Column(children:[AssistantCard(reply:reply),_BalanceActions(widget.service,submit)]);
+          }
           return AssistantCard(reply: reply, onChoose: busy || index != 0 ? null : (choice) =>
             submit('اخترت ' + choice.merchant + ' — حساب ' + choice.id.toString(),
               choice: choice, merchant: reply.merchant));
         })),
       if(currentPlan!=null&&!busy&&!shoppingOpen&&turns.isNotEmpty&&turns.last.tool!=null)
-        _PlanBar(currentPlan!,()=>showPlan(currentPlan!),()=>setState(()=>currentPlan=null),
+        _PlanBar(currentPlan!,turns.last.tool,()=>showPlan(currentPlan!),()=>setState(()=>currentPlan=null),
           (tool)=>openStep(currentPlan!,tool)),
       if (busy) const LinearProgressIndicator(),
       if (error != null) Padding(padding: const EdgeInsets.all(8), child: Text(error!,
@@ -569,7 +607,10 @@ class AssistantAccountToolCard extends StatefulWidget {
   final MerchantAssistantTool tool;
   final ValueChanged<bool> onShoppingOpen;
   final List<ShoppingHint> hints;
-  const AssistantAccountToolCard({super.key, required this.service, required this.tool,
+  final AssistantAccountHint? accountHint;
+  final bool sameAccountOnly;
+  final ValueChanged<MerchantChatAccount>? onAccount;
+  const AssistantAccountToolCard({super.key,this.accountHint,this.sameAccountOnly=false,this.onAccount, required this.service, required this.tool,
     required this.onShoppingOpen,this.hints=const []});
   @override
   State<AssistantAccountToolCard> createState() => _AssistantAccountToolCardState();
@@ -601,6 +642,9 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> wit
     }
   }
   void openTool() {
+    final account=accounts.where((row)=>row.id==selected).firstOrNull;
+    if(account==null||busy)return;
+    widget.onAccount?.call(account);
     if (widget.tool == MerchantAssistantTool.shopping) widget.onShoppingOpen(true);
     setState(() => opened = true);
     updateKeepAlive();
@@ -613,6 +657,8 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> wit
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final hint=widget.accountHint;
+    final previous=hint==null?null:accounts.where((row)=>_matchesAccount(hint,row)).firstOrNull;
     final account = accounts.where((row) => row.id == selected).firstOrNull;
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -625,10 +671,16 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> wit
         if (busy) const LinearProgressIndicator(),
         if (error != null) ...[Text(error!), TextButton(onPressed: () => load(), child: const Text('إعادة المحاولة'))],
         if (!busy && error == null && accounts.isEmpty && next == null) const Text('لا توجد حسابات معتمدة.'),
-        if (accounts.isNotEmpty) DropdownButtonFormField<int>(
+        if(!busy&&!opened&&previous!=null&&selected==null)
+          ActionChip(avatar:const Icon(Icons.history,size:18),
+            label:Text('نفس الحساب · ${previous.name} — ${previous.id}',overflow:TextOverflow.ellipsis),
+            onPressed:()=>setState(()=>selected=previous.id)),
+        if(widget.sameAccountOnly&&!busy&&error==null&&previous==null)
+          Text(next!=null?'حمّل المزيد للبحث عن الحساب السابق.':'لم يعد الحساب السابق متاحًا. افتح الأداة من جديد لاختيار تاجر.'),
+        if (accounts.isNotEmpty&&(!widget.sameAccountOnly||previous!=null)) DropdownButtonFormField<int>(
           value: selected, isExpanded: true,
           decoration: const InputDecoration(labelText: 'حساب التاجر'),
-          items: [for (final row in accounts) DropdownMenuItem(value: row.id,
+          items: [for (final row in accounts) if(!widget.sameAccountOnly||row==previous) DropdownMenuItem(value: row.id,
             child: Text('${row.name} — ${row.id}', overflow: TextOverflow.ellipsis))],
           onChanged: busy || opened ? null : (value) => setState(() => selected = value)),
         if (next != null && !opened) TextButton(onPressed: busy ? null : () => load(append: true),

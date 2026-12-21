@@ -7,6 +7,11 @@ class AssistantPlan {
   final bool external;
   AssistantPlan._(Iterable<MerchantAssistantTool> items,{this.external=false})
       : steps=List.unmodifiable(items);
+  MerchantAssistantTool? after(MerchantAssistantTool? current){
+    final position=current==null?-1:steps.indexOf(current);
+    if(position>=0&&position+1<steps.length)return steps[position+1];
+    return next;
+  }
   MerchantAssistantTool? get next=>steps.where((item)=>!opened.contains(item)).firstOrNull;
 }
 
@@ -68,6 +73,9 @@ class _PlanCard extends StatelessWidget {
         Text(plan.external?'خطوات مقترحة من النموذج':'خطوات طلبك',style:theme.textTheme.titleLarge),
         const SizedBox(height:6),
         Text('فتحت ${plan.opened.length} من ${plan.steps.length} أدوات. كل عملية تحتاج تأكيدها داخل الأداة.'),
+        const SizedBox(height:6),
+        Text(plan.next==null?'فتحت كل الأدوات. يمكنك الرجوع لأي خطوة.':'اكتب «التالي» أو اختر خطوة من القائمة.',
+          style:theme.textTheme.bodySmall),
         const SizedBox(height:10),
         LinearProgressIndicator(value:plan.opened.length/plan.steps.length,minHeight:5,
           borderRadius:BorderRadius.circular(6)),
@@ -84,11 +92,12 @@ class _PlanCard extends StatelessWidget {
 
 class _PlanBar extends StatelessWidget {
   final AssistantPlan plan;
+  final MerchantAssistantTool? current;
   final VoidCallback show,close;
   final ValueChanged<MerchantAssistantTool> open;
-  const _PlanBar(this.plan,this.show,this.close,this.open);
+  const _PlanBar(this.plan,this.current,this.show,this.close,this.open);
   @override Widget build(BuildContext context){
-    final next=plan.next;
+    final next=plan.after(current);
     return Material(color:Theme.of(context).colorScheme.surfaceContainerLow,child:Row(children:[
       TextButton(onPressed:show,child:Text('الخطوات ${plan.opened.length}/${plan.steps.length}')),
       if(next!=null)Expanded(child:TextButton(onPressed:()=>open(next),child:Text(
