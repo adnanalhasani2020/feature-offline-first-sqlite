@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
 import 'odoo_discuss.dart';
+import 'assistant_intents.dart';
 
 /// Accept Arabic or Latin digits, never round an entered quantity.
 num? parseOdooQuantity(String input, int? precision, {num maximum=100000,bool allowZero=false}) {
@@ -36,8 +37,9 @@ class RemoteCatalogPanel extends StatefulWidget {
   final int account;
   final VoidCallback close;
   final bool autoLoad, keepUnconfirmedOpen;
+  final List<ShoppingHint> hints;
   const RemoteCatalogPanel({super.key, required this.service,
-    required this.account, required this.close, this.autoLoad = false, this.keepUnconfirmedOpen = false});
+    required this.account, required this.close, this.autoLoad = false, this.keepUnconfirmedOpen = false, this.hints=const []});
   @override
   State<RemoteCatalogPanel> createState() => _RemoteCatalogPanelState();
 }
@@ -46,6 +48,26 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
   final query = TextEditingController();
   RemoteCatalogPage? page;
   String term = '';
+  ShoppingHint? hint;
+  void findHint(ShoppingHint item) {
+    if(locked||reviewing)return;
+    hint=item;
+    query.text=item.name;
+    search();
+  }
+  Widget suggestions()=>SingleChildScrollView(scrollDirection:Axis.horizontal,
+    child:Row(children:[for(final item in widget.hints)
+      Padding(padding:const EdgeInsetsDirectional.only(end:6),child:ChoiceChip(
+        selected:hint==item&&term==item.name,label:Text(item.label),
+        onSelected:locked?null:(_)=>findHint(item)))]));
+  Widget? suggestedQuantity(AssistantProduct product){
+    final item=hint;
+    if(item==null||term!=item.name||!item.matchesUnit(product.unit)||
+       cart.containsKey(product.id)||product.availability=='out_of_stock')return null;
+    return OutlinedButton.icon(onPressed:locked||cart.length>=50?null:()=>setQuantity(product,item.quantity),
+      icon:const Icon(Icons.add_shopping_cart_outlined),label:Text('إضافة ${item.quantity} ${product.unit} من ${product.name}'));
+  }
+
   bool busy = false;
   String? error;
   int generation = 0;
@@ -65,6 +87,10 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
   @override
   void initState() {
     super.initState();
+    if (widget.hints.isNotEmpty) {
+      hint=widget.hints.first;
+      query.text=hint!.name;
+    }
     if (widget.autoLoad) search();
   }
 
@@ -267,13 +293,17 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
       IconButton(onPressed: locked || reviewing ? null : () => search(), tooltip: 'بحث في أصناف التاجر',
         icon: const Icon(Icons.search)),
     ])),
-    const Padding(padding: EdgeInsets.all(8), child: Text(
+    if(widget.hints.isEmpty)const Padding(padding: EdgeInsets.all(8), child: Text(
       'الأصناف المنشورة للبيع. السعر النهائي في عرض أودو؛ المخزون المعروض تقريبي ولا يحجز الصنف.')),
     if(page?.availabilityAsOf!=null&&!reviewing)
       Text('آخر تحديث للمخزون (UTC): ${page!.availabilityAsOf}'),
     if (busy) const LinearProgressIndicator(),
     if (error != null) Text(error!),
     Expanded(child: ListView(children: [
+      if(widget.hints.isNotEmpty&&!reviewing&&receipt==null)...[
+        const Text('اختر من قائمتك للبحث. راجع الوحدة والكمية قبل الإضافة. التوفر تقديري.'),
+        suggestions(),
+      ],
       if (receipt != null) Text('تم تسجيل طلب عرض السعر: $receipt'),
       if (canOrder && !reviewing && page != null)
         for (final product in page!.products)
@@ -285,7 +315,9 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
               lines: [product.name, product.unit],
               refreshLabel: 'إضافة ${product.name}',
               onRefresh: locked ? null : () => change(product, 1),
-            )]))),
+            ),
+              if(suggestedQuantity(product) case final button?) button,
+            ]))),
       if (canOrder && cart.isNotEmpty) ...[
         const Text('الأصناف المختارة'),
         if (reviewing)
@@ -305,16 +337,16 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
               Text('${formatOdooQuantity(quantities[product.id]!)} ${saleUnitName(product)}'),
               if(canChooseUnit&&product.saleUnits.length>1)TextButton(
                 onPressed:locked||reviewing?null:()=>chooseUnit(product),child:const Text('تغيير وحدة البيع')),
-            ]),
-            onTap: locked || reviewing ? null : () => editQuantity(product),
-            trailing: Wrap(children: [
+            Wrap(children: [
               IconButton(tooltip: 'تعديل كمية ${product.name}', icon: const Icon(Icons.edit_outlined),
                 onPressed: locked || reviewing ? null : () => editQuantity(product)),
               IconButton(tooltip: 'إنقاص ${product.name}', icon: const Icon(Icons.remove),
                 onPressed: locked || reviewing ? null : () => change(product, -1)),
               IconButton(tooltip: 'زيادة ${product.name}', icon: const Icon(Icons.add),
                 onPressed: locked || reviewing ? null : () => change(product, 1)),
-            ])),
+            ]),
+            ]),
+            onTap: locked || reviewing ? null : () => editQuantity(product)),
         if (!reviewing)
           FilledButton(onPressed: locked || quantities.values.any((q) => parseOdooQuantity(formatOdooQuantity(q), precision) == null)
               ? null : review,

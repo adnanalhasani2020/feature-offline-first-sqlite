@@ -1,0 +1,66 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:matjari_merchant/chat/assistant_chat.dart';
+import 'package:matjari_merchant/chat/assistant_intents.dart';
+import 'package:matjari_merchant/chat/odoo_discuss.dart';
+import 'package:matjari_merchant/chat/remote_catalog_panel.dart';
+import 'discuss_test.dart' show FakeShoppingAssistant;
+
+class _Cart extends FakeShoppingAssistant implements RemoteOrderService {
+  final searches=<String>[];
+  @override Future<RemoteCatalogPage> remoteCatalog(int account,String query,{int after=0})async{
+    searches.add(query);
+    return const RemoteCatalogPage([AssistantProduct(8,'سكر','كيلو','available')],null);
+  }
+  @override Future<RemoteOrderOptions> remoteOrderOptions(int account)=>throw StateError('unexpected review');
+  @override Future<String> submitRemoteOrder(int account,String key,Map<int,num> quantities,
+    {String fulfillment='pickup',String paymentMethod='credit'})=>throw StateError('unexpected write');
+}
+
+void main(){
+  test('Arabic shopping list is a suggestion and preserves catalog search text',(){
+    final items=shoppingHints('أشتي اثنين كيلو سكر وثلاث حبات حليب');
+    expect(items.map((e)=>e.name),['سكر','حليب']);
+    expect(items.map((e)=>e.quantity),[2,3]);
+    expect(items.first.matchesUnit('كجم'),isTrue);
+    expect(items.first.matchesUnit('حبة'),isFalse);
+    expect(shoppingHints('أريد ٢ كيلو أرز، ٣ علب تونة').first.name,'أرز');
+    expect(shoppingHints('أريد ٠ كيلو سكر'),isEmpty);
+    expect(shoppingHints('اشتي 1.5 كيلو سكر'),isEmpty);
+    expect(shoppingHints('احذف ٢ كيلو سكر'),isEmpty);
+    expect(balanceMerchant('كم علي عند بقالة النور؟'),'بقالة النور');
+  });
+  test('a model can suggest only supported registered tools',(){
+    final service=_Cart();
+    expect(assistantSuggestion('shopping',service),MerchantAssistantTool.shopping);
+    expect(assistantSuggestion('profitSummary',service),isNull);
+    expect(assistantSuggestion('submitRemoteOrder',service),isNull);
+    expect(assistantSuggestion('/web/dataset/call_kw',service),isNull);
+  });
+  testWidgets('example is editable and needs a merchant before looking up stock',(tester)async{
+    final api=_Cart();
+    await tester.pumpWidget(MaterialApp(home:AssistantChatPage(service:api)));
+    final example=find.text('جهّز قائمة مشتريات');
+    await tester.ensureVisible(example);
+    await tester.tap(example);await tester.pumpAndSettle();
+    expect(api.searches,isEmpty);
+    await tester.tap(find.byTooltip('إرسال السؤال'));await tester.pumpAndSettle();
+    expect(find.text('2 كيلو سكر'),findsOneWidget);
+    expect(find.text('3 حبات حليب'),findsOneWidget);
+    expect(api.searches,isEmpty);expect(api.question,isNull);
+  });
+  testWidgets('selecting a hint searches, but only a user tap puts quantity in the cart',(tester)async{
+    final api=_Cart();
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:RemoteCatalogPanel(service:api,account:12,
+      autoLoad:true,hints:shoppingHints('أشتي ٢ كيلو سكر وثلاث حبات حليب'),close:(){}))));
+    await tester.pumpAndSettle();
+    expect(api.searches,['سكر']);
+    expect(find.text('الأصناف المختارة'),findsNothing);
+    await tester.tap(find.text('إضافة 2 كيلو من سكر'));await tester.pumpAndSettle();
+    expect(find.text('2 كيلو'),findsOneWidget);
+    await tester.tap(find.text('3 حبات حليب'));await tester.pumpAndSettle();
+    expect(api.searches,['سكر','حليب']);
+    expect(find.text('إضافة 3 كيلو من سكر'),findsNothing);
+    expect(find.text('2 كيلو'),findsOneWidget);
+  });
+}

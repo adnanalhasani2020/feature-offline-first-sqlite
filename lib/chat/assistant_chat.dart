@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
+import 'assistant_intents.dart';
 import 'stock_admin.dart';
 import 'stock_expiry_panel.dart';
 import 'catalog_admin.dart';
@@ -20,6 +21,8 @@ import 'customer_overview_panel.dart';
 import 'profit_summary.dart';
 import 'profit_summary_panel.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
+
+part 'assistant_workspace.dart';
 
 class AssistantTurn {
   final String? question;
@@ -68,28 +71,28 @@ const assistantTools = <AssistantToolSpec>[
     aliases: ['إدارة المبيعات', 'طلبات البقالة', 'عروض أسعار العملاء']),
   AssistantToolSpec(MerchantAssistantTool.shopping, 'التسوق', 'التسوق من تاجر معتمد',
     Icons.shopping_cart_outlined, AssistantToolGroup.commerce, accountScoped: true,
-    aliases: ['شراء أصناف', 'طلب بضاعة', 'الشراء من تاجر']),
+    aliases: ['اشتي اشتري','تسوق','شراء أصناف', 'طلب بضاعة', 'الشراء من تاجر']),
   AssistantToolSpec(MerchantAssistantTool.invoices, 'فواتيري', 'فواتير مشترياتي',
     Icons.receipt_long_outlined, AssistantToolGroup.finance, accountScoped: true,
-    aliases: ['عرض الفواتير', 'فواتير مشترياتي']),
+    aliases: ['اشتي فواتيري','وين فواتيري','عرض الفواتير', 'فواتير مشترياتي']),
   AssistantToolSpec(MerchantAssistantTool.payments, 'مدفوعاتي', 'مدفوعاتي',
     Icons.payments_outlined, AssistantToolGroup.finance, accountScoped: true,
     aliases: ['عرض المدفوعات']),
   AssistantToolSpec(MerchantAssistantTool.statement, 'كشف الحساب', 'كشف الحساب',
     Icons.account_balance_outlined, AssistantToolGroup.finance, accountScoped: true,
-    aliases: ['عرض كشف الحساب']),
+    aliases: ['عرض كشف الحساب','اشتي كشف حساب','هات كشف حساب','اعرض كشف حسابي']),
   AssistantToolSpec(MerchantAssistantTool.voucherReport, 'تقرير السندات', 'تقرير نشاط السندات',
     Icons.analytics_outlined, AssistantToolGroup.finance, accountScoped: true,
     aliases: ['تحليل السندات', 'نشاط السندات']),
   AssistantToolSpec(MerchantAssistantTool.receivables, 'مديونيات العملاء', 'مديونيات العملاء',
     Icons.account_balance_wallet_outlined, AssistantToolGroup.finance,
-    aliases: ['تقرير ديون العملاء', 'الديون المتأخرة']),
+    aliases: ['من عليه فلوس','من عليه ديون','تقرير ديون العملاء', 'الديون المتأخرة']),
   AssistantToolSpec(MerchantAssistantTool.customerOverview, 'أرصدتي عند التجار', 'أرصدتي لدى التجار',
     Icons.account_balance_wallet_outlined, AssistantToolGroup.finance,
     aliases: ['كل حساباتي', 'كم علي عند كل التجار', 'إجمالي ديوني عند التجار']),
   AssistantToolSpec(MerchantAssistantTool.profitSummary, 'الأرباح والخسائر', 'ملخص الأرباح والخسائر',
     Icons.trending_up, AssistantToolGroup.finance,
-    aliases: ['صافي الأرباح', 'تقرير الأرباح', 'عرض الأرباح والخسائر']),
+    aliases: ['كم ربحت','اشتي اعرف ارباحي','صافي الأرباح', 'تقرير الأرباح', 'عرض الأرباح والخسائر']),
 ];
 
 String normalizeMerchantCommand(String value) => value.trim()
@@ -100,9 +103,9 @@ AssistantToolSpec merchantToolSpec(MerchantAssistantTool tool) =>
 
 // Explicit commands only open tools; they never write to Odoo.
 MerchantAssistantTool? merchantAssistantTool(String value) {
-  final command = normalizeMerchantCommand(value);
+  final command = simplifyArabic(normalizeMerchantCommand(value));
   for (final spec in assistantTools) {
-    if (spec.label == command || spec.aliases.contains(command)) return spec.tool;
+    if ([spec.label,...spec.aliases].any((alias)=>simplifyArabic(alias)==command)) return spec.tool;
   }
   return null;
 }
@@ -141,6 +144,47 @@ class AssistantChatPage extends StatefulWidget {
 }
 class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindingObserver {
   final composer = TextEditingController();
+  final inputFocus = FocusNode();
+  final history = ScrollController();
+  void latest() {
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(mounted&&history.hasClients)history.jumpTo(0);
+    });
+  }
+  void edit(String value){
+    if (!active || busy || shoppingOpen) return;
+    composer.value=TextEditingValue(text:value,selection:TextSelection.collapsed(offset:value.length));
+    inputFocus.requestFocus();
+  }
+  Future<void> browse() async {
+    if (!active || busy || shoppingOpen) return;
+    final item=await showModalBottomSheet<MerchantAssistantTool>(context:context,isScrollControlled:true,
+      showDragHandle:true,builder:(_)=>_ToolPicker(widget.service));
+    if(mounted&&item!=null)await submit(merchantToolSpec(item).label);
+  }
+  Future<void> suggest(String text) async {
+    final api=widget.service;
+    if(api is! OdooDiscuss||busy||shoppingOpen||!active)return;
+    final previous=generation;
+    final confirmed=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(scrollable:true,
+      title:const Text('اقتراح أداة عبر نموذج خارجي؟'),
+      content:Text('سيُرسل النص التالي فقط إلى مزود النموذج الذي يحدده خادم المتجر. قد تُحتسب تكلفة. احذف أي معلومات حساسة قبل الإرسال.\n\n$text'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('إلغاء')),
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('إرسال هذه الرسالة'))]));
+    if(!mounted||confirmed!=true||previous!=generation||!active||busy||shoppingOpen)return;
+    final token=++generation;
+    setState((){busy=true;error=null;});
+    try{
+      final tool=assistantSuggestion(await api.suggestAssistantTool(text),api);
+      if(!mounted||!active||token!=generation)return;
+      if(tool==null)throw const FormatException();
+      final spec=merchantToolSpec(tool);
+      setState(()=>turns=[...turns,AssistantTurn.reply(AssistantReply('suggestion',spec.label))]);
+      latest();
+    }catch(_){
+      if(mounted&&generation==token)setState(()=>error='تعذّر الحصول على اقتراح. يمكنك استخدام الأدوات المحلية.');
+    }finally{if(mounted&&generation==token)setState(()=>busy=false);}
+  }
   List<AssistantTurn> turns = [];
   bool busy = false, active = true, shoppingOpen = false;
   AssistantToolGroup? toolGroup;
@@ -168,7 +212,10 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     final value = question.trim();
     if (!active || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
     final service = widget.service;
-    final tool = choice == null ? merchantAssistantTool(value) : null;
+    final tool = choice == null ? merchantAssistantTool(value) ??
+        (shoppingHints(value).isNotEmpty ? MerchantAssistantTool.shopping : null) : null;
+    inputFocus.unfocus();
+    latest();
     if (tool != null && merchantToolSupported(service, tool)) {
       generation++;
       composer.clear();
@@ -205,7 +252,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
   void dispose() {
     generation++;
     WidgetsBinding.instance.removeObserver(this);
-    composer.dispose();
+    inputFocus.dispose(); history.dispose(); composer.dispose();
     super.dispose();
   }
   @override
@@ -217,7 +264,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       IconButton(onPressed: shoppingOpen || !active ? null : clear, tooltip: 'مسح المحادثة', icon: const Icon(Icons.delete_outline))
     ]),
     body: Offstage(offstage: !active, child: SafeArea(child: Column(children: [
-      const Padding(padding: EdgeInsets.all(12), child: Text('مساعد محلي: الاستعلامات للقراءة، وإدارة المتجر من الأدوات المصرح بها بعد التأكيد. لا تُرسل البيانات إلى نموذج خارجي.')),
+
       Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
         PopupMenuButton<String>(
           tooltip: 'تصنيف أدوات المحادثة',
@@ -245,20 +292,21 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       if (toolGroup != null) Align(alignment: AlignmentDirectional.centerStart, child: Padding(
         padding: const EdgeInsetsDirectional.only(start: 24, bottom: 4),
         child: Text(assistantGroupLabels[toolGroup]!, style: Theme.of(context).textTheme.labelSmall))),
-      Expanded(child: ListView.builder(reverse: true, padding: const EdgeInsets.all(12),
+      Expanded(child: ListView.builder(controller:history, reverse: true, padding: const EdgeInsets.all(12),
         itemCount: turns.length + 1, itemBuilder: (context, index) {
-          if (index == turns.length) return const Card(child: Padding(padding: EdgeInsets.all(12),
-            child: Text('مرحباً! اسألني عن رصيدك عند تاجر محدد. مثال: كم علي عند بقالة النور؟')));
+          if(index==turns.length)return turns.isEmpty
+              ? _AssistantWelcome(service:widget.service,onExample:edit,browse:browse)
+              : const SizedBox.shrink();
           final turn = turns[turns.length - index - 1];
-          if (turn.question != null) return Align(alignment: AlignmentDirectional.centerEnd,
-            child: Card(color: Theme.of(context).colorScheme.primaryContainer,
-              child: Padding(padding: const EdgeInsets.all(12), child: Text(turn.question!))));
+          if (turn.question != null) return _AssistantQuestion(turn.question!,
+              busy||shoppingOpen?null:()=>edit(turn.question!));
           final tool = turn.tool;
           if (tool != null) {
             if (index != 0) return Card(child: ListTile(
               leading: Icon(merchantToolSpec(tool).icon),
               title: Text(merchantToolTitle(tool)),
-              subtitle: const Text('أرسل الطلب مجدداً لفتح أداة حديثة.')));
+              subtitle: const Text('فتح البيانات الحالية'),
+              trailing:const Icon(Icons.refresh),onTap: busy||shoppingOpen?null:()=>submit(merchantToolSpec(tool).label)));
             if (tool == MerchantAssistantTool.customerOverview) return Card(
               key: ObjectKey(turn), child: Padding(padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -273,10 +321,27 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               expiry: widget.service as StockExpiryService);
             if (isAccountTool(tool)) return AssistantAccountToolCard(
               key: ObjectKey(turn), service: widget.service, tool: tool,
+              hints: tool==MerchantAssistantTool.shopping && turns.length>=2
+                ? shoppingHints(turns[turns.length-2].question??'') : const [],
               onShoppingOpen: (value) => setState(() => shoppingOpen = value));
             return AssistantMerchantCard(key: ObjectKey(turn), service: widget.service, tool: tool);
           }
           final reply = turn.reply!;
+          if(reply.kind=='suggestion')return Card(child:ListTile(
+            leading:const Icon(Icons.auto_awesome_outlined),title:Text(reply.text),
+            subtitle:const Text('أداة مقترحة · اضغط لفتحها'),trailing:const Icon(Icons.chevron_left),
+            onTap:busy||shoppingOpen?null:()=>submit(reply.text)));
+          if(index==0 && (reply.kind=='help'||reply.kind=='notice')){
+            final question=turns.length>=2?turns[turns.length-2].question:null;
+            return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
+              crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Text(reply.text),const SizedBox(height:8),
+                FilledButton.tonalIcon(onPressed:busy?null:browse,icon:const Icon(Icons.grid_view),label:const Text('اختيار أداة')),
+                if(question!=null&&widget.service is OdooDiscuss&&reply.kind=='help')
+                  TextButton.icon(onPressed:busy?null:()=>suggest(question),icon:const Icon(Icons.auto_awesome_outlined),
+                    label:const Text('اقتراح عبر نموذج خارجي')),
+              ])));
+          }
           return AssistantCard(reply: reply, onChoose: busy || index != 0 ? null : (choice) =>
             submit('اخترت ' + choice.merchant + ' — حساب ' + choice.id.toString(),
               choice: choice, merchant: reply.merchant));
@@ -287,8 +352,9 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
       if (shoppingOpen) const Padding(padding: EdgeInsets.all(6),
         child: Text('أغلق أداة التسوق قبل بدء طلب أو محادثة أخرى.')),
       Padding(padding: const EdgeInsets.all(8), child: Row(children: [
-        Expanded(child: TextField(controller: composer, enabled: !busy && !shoppingOpen, maxLength: 500,
-          minLines: 1, maxLines: 3, onSubmitted: submit,
+        IconButton(tooltip:'قائمة الأدوات',onPressed:busy||shoppingOpen?null:browse,icon:const Icon(Icons.add_circle_outline)),
+        Expanded(child: TextField(controller: composer, focusNode:inputFocus, enabled: !busy && !shoppingOpen, maxLength: 500,
+          minLines: 1, maxLines: 3, textInputAction:TextInputAction.send, onSubmitted: submit,
           decoration: const InputDecoration(hintText: 'اكتب سؤالاً أو اختر أداة…', counterText: '', border: OutlineInputBorder()))),
         IconButton.filled(onPressed: busy || shoppingOpen ? null : () => submit(composer.text),
           tooltip: 'إرسال السؤال', icon: const Icon(Icons.send))
@@ -434,12 +500,14 @@ class AssistantAccountToolCard extends StatefulWidget {
   final AssistantService service;
   final MerchantAssistantTool tool;
   final ValueChanged<bool> onShoppingOpen;
+  final List<ShoppingHint> hints;
   const AssistantAccountToolCard({super.key, required this.service, required this.tool,
-    required this.onShoppingOpen});
+    required this.onShoppingOpen,this.hints=const []});
   @override
   State<AssistantAccountToolCard> createState() => _AssistantAccountToolCardState();
 }
-class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> {
+class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> with AutomaticKeepAliveClientMixin {
+  @override bool get wantKeepAlive=>opened && widget.tool==MerchantAssistantTool.shopping;
   List<MerchantChatAccount> accounts = [];
   int? selected, next;
   bool busy = false, opened = false;
@@ -467,17 +535,24 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> {
   void openTool() {
     if (widget.tool == MerchantAssistantTool.shopping) widget.onShoppingOpen(true);
     setState(() => opened = true);
+    updateKeepAlive();
   }
   void closeTool() {
     setState(() => opened = false);
+    updateKeepAlive();
     if (widget.tool == MerchantAssistantTool.shopping) widget.onShoppingOpen(false);
   }
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final account = accounts.where((row) => row.id == selected).firstOrNull;
     return Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(merchantToolTitle(widget.tool), style: Theme.of(context).textTheme.titleMedium),
+        if(widget.hints.isNotEmpty&&!opened)...[
+          const Text('قائمة مقترحة · اختر التاجر ثم طابق كل صنف مع كتالوجه.'),
+          Wrap(spacing:6,children:[for(final item in widget.hints)Chip(label:Text(item.label))]),
+        ],
         const Text('اختر حساب التاجر المعتمد. لا تُعرض بيانات حساب آخر.'),
         if (busy) const LinearProgressIndicator(),
         if (error != null) ...[Text(error!), TextButton(onPressed: () => load(), child: const Text('إعادة المحاولة'))],
@@ -501,7 +576,7 @@ class _AssistantAccountToolCardState extends State<AssistantAccountToolCard> {
           MerchantAssistantTool.shopping => RemoteCatalogPanel(
             key: ValueKey('shopping:${account.id}'),
             service: widget.service as RemoteCatalogService, account: account.id,
-            autoLoad: true, keepUnconfirmedOpen: true, close: closeTool),
+            autoLoad: true, keepUnconfirmedOpen: true, hints:widget.hints, close: closeTool),
           MerchantAssistantTool.statement => StatementPanel(service: widget.service as StatementService,
             account: account.id, close: closeTool),
           MerchantAssistantTool.voucherReport => VoucherReportPanel(

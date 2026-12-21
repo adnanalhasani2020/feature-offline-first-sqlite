@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:math';
 import 'odoo_bus.dart';
+import 'assistant_intents.dart';
 import '../auth/session_store.dart';
 import '../auth/phone_identity.dart';
 import '../setup/store_setup.dart' show StoreSetup;
@@ -1558,24 +1559,44 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   Future<AssistantCatalog> searchAssistantCatalog(int accountId, String query) async {
     final text = query.trim();
     if (accountId <= 0 || text.isEmpty || text.length > 100) throw const ChatFailure('اختر حساباً واكتب اسم الصنف.');
-    return parseAssistantCatalog(await _rpc('/matjari/v1/assistant/catalog', {
-      'account_id': accountId, 'query': text, 'limit': 20,
-    }));
+    final result = await remoteCatalog(accountId, text);
+    return AssistantCatalog(result.products, result.next != null);
   }
 
   @override
   Future<AssistantReply> askAssistant(String question) async {
-    final text = question.trim();
-    if (text.isEmpty || text.length > 500) throw const ChatFailure('اكتب سؤالاً صالحاً.');
-    return parseAssistantReply(await _rpc('/matjari/v1/assistant/chat', {'question': text}));
+    final name = balanceMerchant(question);
+    if (name == null || name.length > 120) {
+      return const AssistantReply('help', 'اختر أداة أو اكتب مثل «كم علي عند بقالة النور؟» أو «أشتي ٢ كيلو سكر».');
+    }
+    final page = await assistantMerchants();
+    final matches = page.rows.where((r) => simplifyArabic(r.name).contains(name)).toList();
+    if (matches.isEmpty) {
+      return const AssistantReply('notice', 'لم أجد الاسم في الحسابات المحمّلة. افتح كشف الحساب لاختيار التاجر من القائمة الكاملة.');
+    }
+    return AssistantReply('choose_account', 'اختر الحساب لقراءة الرصيد الحالي من أودو.',
+      merchant: name, choices: [for(final row in matches) AssistantChoice(row.id,row.name,'نشط')]);
   }
 
   @override
   Future<AssistantReply> selectAssistantAccount(String merchant, int accountId) async {
-    if (merchant.trim().isEmpty || accountId <= 0) throw const ChatFailure('اختر حساباً صالحاً.');
-    return parseAssistantReply(await _rpc('/matjari/v1/assistant/chat', {
-      'merchant': merchant, 'account_id': accountId,
-    }));
+    final match = simplifyArabic(merchant);
+    if (match.isEmpty || accountId <= 0) throw const ChatFailure('اختر حسابًا صالحًا.');
+    final page = await assistantMerchants();
+    final account = page.rows.where((r) => r.id == accountId && simplifyArabic(r.name).contains(match)).firstOrNull;
+    if(account == null) throw const ChatFailure('تغيّرت قائمة الحسابات. أعد اختيار التاجر.');
+    final today = statementDate(DateTime.now().toUtc());
+    final result = await statement(accountId,today,today);
+    if(result.company != account.companyId) throw const ChatFailure('تعذر التحقق من حساب المتجر.');
+    return AssistantReply('balance','صافي الرصيد الحالي من أودو',merchant:account.name,
+      currency:result.currency,date:today,balance:result.current,accountId:account.id);
+  }
+
+  /// Only called after explicit consent for this message. No history or business records.
+  Future<String?> suggestAssistantTool(String text) async {
+    if(text.trim().isEmpty || text.length>500) return null;
+    final result=await _rpc('/matjari_router/v1/suggest',{'text':text.trim()});
+    return result is Map && result['tool'] is String ? result['tool'] as String : null;
   }
 
   @override
