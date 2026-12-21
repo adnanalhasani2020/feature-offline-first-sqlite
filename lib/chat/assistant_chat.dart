@@ -249,6 +249,36 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
     if (!active || busy || shoppingOpen || value.isEmpty || value.length > 500) return;
     final service = widget.service;
     final typed=choice==null&&!fromPlan;
+    // Resolve greetings and explicit purchases before consulting either model.
+    if (typed) {
+      final command=simplifyArabic(value);
+      final greeting=const {
+        'الو':'أهلًا بك! كيف أقدر أساعدك؟',
+        'اهلا':'أهلًا وسهلًا! كيف أقدر أساعدك؟',
+        'مرحبا':'مرحبًا! كيف أقدر أساعدك؟',
+        'السلام عليكم':'وعليكم السلام ورحمة الله، كيف أقدر أساعدك؟',
+        'كيف حالك':'بخير، شكرًا لسؤالك! كيف أقدر أساعدك؟',
+      }[command];
+      final shopping=shoppingHints(value).isNotEmpty;
+      if(greeting!=null || shopping){
+        generation++;
+        inputFocus.unfocus();
+        composer.clear();
+        setState((){
+          error=null;
+          currentPlan=null;
+          accountHint=null;
+          sameAccountOnly=false;
+          turns=[...turns,AssistantTurn.question(value),
+            if(greeting!=null) AssistantTurn.reply(AssistantReply('notice',greeting))
+            else if(merchantToolSupported(service,MerchantAssistantTool.shopping))
+              AssistantTurn.tool(MerchantAssistantTool.shopping)
+            else AssistantTurn.reply(const AssistantReply('notice','التسوق غير متاح لهذا الحساب.'))];
+        });
+        latest();
+        return;
+      }
+    }
     if (typed && service is OdooDiscuss && balanceMerchant(value) == null) {
       final token = ++generation;
       final previous = assistantContext(turns);
@@ -472,7 +502,7 @@ class _AssistantChatPageState extends State<AssistantChatPage> with WidgetsBindi
               key: ObjectKey(turn), service: widget.service, tool: tool,
               accountHint:accountHint,sameAccountOnly:sameAccountOnly,onAccount:rememberAccount,
               hints: tool==MerchantAssistantTool.shopping && turns.length>=2
-                ? shoppingHints(turns.reversed.map((t)=>t.question).whereType<String>().firstOrNull??'') : const [],
+                ? shoppingHints(turns.reversed.skip(index+1).map((t)=>t.question).whereType<String>().firstOrNull??'') : const [],
               onShoppingOpen: (value) => setState(() => shoppingOpen = value));
             return AssistantMerchantCard(key: ObjectKey(turn), service: widget.service, tool: tool,
               orderStatus:turn.orderStatus);
