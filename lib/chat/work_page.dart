@@ -1,3 +1,4 @@
+import 'work_components.dart';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 
@@ -5,7 +6,8 @@ class WorkPage extends StatefulWidget {
   final OdooDiscuss api;
   final int company;
   final String name;
-  const WorkPage(this.api, this.company, this.name, {super.key});
+  final bool embedded;
+  const WorkPage(this.api, this.company, this.name, {super.key, this.embedded = false});
   @override
   State<WorkPage> createState() => _WorkPageState();
 }
@@ -97,37 +99,56 @@ class _WorkPageState extends State<WorkPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.name), actions: [
-      IconButton(onPressed: busy ? null : () => load(), icon: const Icon(Icons.refresh)),
+    appBar: widget.embedded ? null : AppBar(title: Text(widget.name), actions: [
+      IconButton(onPressed: busy ? null : () => load(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
     ]),
-    body: ListView(padding: const EdgeInsets.all(16), children: [
-      if (manager || team) SegmentedButton<bool>(
-        segments: const [
-          ButtonSegment(value: false, label: Text('مهامي')),
-          ButtonSegment(value: true, label: Text('مهام الفريق')),
-        ], selected: {team}, onSelectionChanged: busy ? null : (selection) {
-          setState(() { team = selection.single; data = {}; rows = []; });
-          load();
-        },
-      ),
+    body: RefreshIndicator(onRefresh: () => load(), child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(14), children: [
+      if (manager || team) Padding(padding: const EdgeInsets.only(bottom: 12),
+        child: SegmentedButton<bool>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: false, label: Text('مهامي')),
+            ButtonSegment(value: true, label: Text('مهام الفريق')),
+          ], selected: {team}, onSelectionChanged: busy ? null : (selection) {
+            setState(() { team = selection.single; data = {}; rows = []; });
+            load();
+          },
+        )),
+      if (data['rows'] != null)
+        WorkSummary(team ? 'مهام الفريق المفتوحة' : 'مهامي المفتوحة',
+          '${rows.length}${data["more"] == true ? "+" : ""}', Icons.assignment_outlined),
       if (busy) const LinearProgressIndicator(),
-      if (error != null) Text(error!),
-      if (data['unavailable'] != null) Text(data['unavailable']),
-      if (data['notice'] != null) Text(data['notice']),
+      if (error != null) WorkNotice(error!, retry: () => load()),
+      if (data['unavailable'] != null) WorkNotice(data['unavailable']),
+      if (data['notice'] != null) WorkNotice(data['notice']),
       if (team && data['employees'] != null)
         if (data['employees'].isEmpty || data['projects'].isEmpty)
-          const Text('لإسناد مهمة، يلزم مشروع وموظف مرتبط بحساب في هذا المتجر.')
+          const WorkNotice('لإسناد مهمة، يلزم مشروع وموظف مرتبط بحساب في هذا المتجر.')
         else
           FilledButton.icon(onPressed: busy ? null : assign,
             icon: const Icon(Icons.add_task), label: const Text('إسناد مهمة')),
-      if (!busy && rows.isEmpty && data['rows'] != null) const Text('لا توجد مهام مفتوحة'),
-      for (final row in rows) Card(child: ListTile(
-        title: Text(row['title']), subtitle: Text('${row["project"]}\n${row["people"]}'),
-        trailing: row['finish'] == true ? IconButton(tooltip: 'إتمام المهمة',
-          onPressed: busy ? null : () => finish(row), icon: const Icon(Icons.check_circle_outline)) : null,
-      )),
+      if (!busy && rows.isEmpty && data['rows'] != null) const WorkNotice('لا توجد مهام مفتوحة'),
+      for (final row in rows) Card(
+        key: ValueKey(row['id']), margin: const EdgeInsets.only(top: 10),
+        child: Padding(padding: const EdgeInsets.all(16), child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start, children: [
+            WorkBadge(row['project']),
+            const SizedBox(height: 10),
+            Text(row['title'], style: const TextStyle(fontSize: 17,
+              color: workInk, fontWeight: FontWeight.bold)),
+            WorkLine(Icons.people_outline, row['people'] == '' ? 'لم يُعيّن موظف' : row['people']),
+            if (row['finish'] == true) ...[
+              const Divider(height: 24),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                onPressed: busy ? null : () => finish(row),
+                icon: const Icon(Icons.check_circle_outline), label: const Text('تأكيد الإنجاز'))),
+            ],
+          ],
+        ))),
       if (data['more'] == true) TextButton(onPressed: busy ? null : () => load(more: true),
         child: const Text('عرض المزيد')),
-    ]),
+    ])),
   );
 }

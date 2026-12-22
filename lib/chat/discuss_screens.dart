@@ -824,62 +824,95 @@ class _WorkHomeState extends State<WorkHome> {
           child: const Text('تعذر تأكيد صلاحيات العمل، العودة لحسابي'),
         )));
       }
+      Future<void> switchAccount() async {
+        final id = await showModalBottomSheet<int>(
+          context: context, showDragHandle: true, useSafeArea: true,
+          builder: (ctx) {
+            Widget option(int id, String title, String role, IconData icon) {
+              final selected = id == (active?.id ?? 0);
+              return ListTile(
+                leading: CircleAvatar(child: Icon(icon)),
+                title: Text(title), subtitle: Text(role),
+                selected: selected, selectedTileColor: const Color(0xffe7f7f1),
+                trailing: selected ? const Icon(Icons.check_circle) : null,
+                onTap: () => Navigator.pop(ctx, id),
+              );
+            }
+            return SafeArea(child: ListView(shrinkWrap: true, children: [
+              const ListTile(title: Text('اختيار الحساب', style: TextStyle(
+                fontSize: 20, fontWeight: FontWeight.bold))),
+              option(0, 'حسابي الشخصي', 'التسوق والدعوات', Icons.person_outline),
+              for (final row in rows)
+                option(row.id, row.name, row.manager ? 'إدارة' : 'موظف', Icons.storefront),
+            ]));
+          },
+        );
+        if (!mounted || id == null || id == (active?.id ?? 0)) return;
+        setState(() {
+          api.workspace = id == 0 ? null : rows.firstWhere((e) => e.id == id);
+          choices = api.workspaces();
+        });
+      }
+
+      final employee = active != null && !active.manager;
       return Column(children: [
         Material(color: const Color(0xff103e42), child: SafeArea(
           bottom: false,
           child: Row(children: [
-            Expanded(child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: DropdownButtonHideUnderline(child: DropdownButton<int>(
-                value: active?.id ?? 0,
-                dropdownColor: const Color(0xff103e42),
-                iconEnabledColor: Colors.white,
-                style: const TextStyle(color: Colors.white, fontSize: 16),
-                isExpanded: true,
-                items: [
-                  const DropdownMenuItem(value: 0, child: Text('حسابي الشخصي')),
-                  for (final row in rows)
-                    DropdownMenuItem(value: row.id, child: Text(
-                      '${row.name} • ${row.manager ? "إدارة" : "موظف"}',
-                      overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (id) {
-                  if (id == null) return;
-                  setState(() {
-                    api.workspace = id == 0 ? null : rows.firstWhere((e) => e.id == id);
-                    choices = api.workspaces();
-                  });
-                },
-              )),
-            )),
-            if (active != null)
-              IconButton(color: Colors.white, tooltip: 'مهام المشاريع',
-                icon: const Icon(Icons.assignment_outlined),
-                onPressed: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => WorkPage(api, active.id, active.name)))),
-            if (active == null || active.manager)
-              IconButton(color: Colors.white, tooltip: active == null ? 'دعواتي ومهامي' : 'فريق العمل',
-                icon: const Icon(Icons.groups_outlined),
-                onPressed: () => Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => TeamPage(api, active?.id, active?.name)))),
+            Expanded(child: InkWell(onTap: switchAccount, child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(active == null ? 'تبديل الحساب' : employee ? 'موظف' : 'إدارة',
+                    style: const TextStyle(color: Color(0xffa9e4d3), fontSize: 12)),
+                  Text(active?.name ?? 'حسابي الشخصي', maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                ])),
+                const Icon(Icons.expand_more, color: Colors.white),
+              ]),
+            ))),
             if (active?.invoice == true)
               IconButton(color: Colors.white, tooltip: 'فاتورة بيع',
                 icon: const Icon(Icons.receipt_long),
                 onPressed: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => MobileInvoice(api)))),
-            IconButton(color: Colors.white, tooltip: 'تحديث جهات العمل',
-              icon: const Icon(Icons.refresh),
-              onPressed: () => setState(() { choices = api.workspaces(); })),
+            if (active == null)
+              IconButton(color: Colors.white, tooltip: 'دعواتي ومهامي',
+                icon: const Icon(Icons.groups_outlined),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => TeamPage(api, null, null)))),
+            if (active != null && active.manager)
+              IconButton(color: Colors.white, tooltip: 'مهام المشاريع',
+                icon: const Icon(Icons.assignment_outlined),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => WorkPage(api, active.id, active.name)))),
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert, color: Colors.white),
+              tooltip: 'خيارات الحساب',
+              onSelected: (value) {
+                if (value == 'team' && active != null && active.manager) {
+                  Navigator.push(context, MaterialPageRoute(
+                    builder: (_) => TeamPage(api, active.id, active.name)));
+                } else if (value == 'refresh') {
+                  setState(() { choices = api.workspaces(); });
+                } else if (value == 'logout') {
+                  widget.logout();
+                }
+              },
+              itemBuilder: (_) => [
+                if (active?.manager == true)
+                  const PopupMenuItem(value: 'team', child: Text('الدعوات الخارجية')),
+                const PopupMenuItem(value: 'refresh', child: Text('تحديث جهات العمل')),
+                const PopupMenuItem(value: 'logout', child: Text('تسجيل الخروج')),
+              ],
+            ),
           ]),
         )),
-        if (snapshot.hasError) const Text('تعذر تحميل جهات العمل، اضغط تحديث'),
-        Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: active != null && !active.manager
-          ? Scaffold(appBar: AppBar(title: const Text('مساحة الموظف'), actions: [
-              IconButton(onPressed: widget.logout, icon: const Icon(Icons.logout)),
-            ]), body: Center(child: Text(active.invoice
-              ? 'افتح المهام أو الفواتير من الشريط العلوي'
-              : 'افتح مهامك من الشريط العلوي')))
-          : MerchantChatDirectory(key: ValueKey(active?.id), service: api, onLogout: widget.logout))),
+        if (snapshot.hasError) const Text('تعذر تحميل جهات العمل، حدّثها من خيارات الحساب'),
+        Expanded(child: MediaQuery.removePadding(context: context, removeTop: true,
+          child: active != null && !active.manager
+            ? WorkPage(api, active.id, active.name, embedded: true, key: ValueKey(active.id))
+            : MerchantChatDirectory(key: ValueKey(active?.id), service: api, onLogout: widget.logout))),
       ]);
     },
   );

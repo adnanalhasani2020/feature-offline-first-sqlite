@@ -1,3 +1,4 @@
+import 'work_components.dart';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
 
@@ -11,6 +12,7 @@ class TeamPage extends StatefulWidget {
 }
 
 class _TeamPageState extends State<TeamPage> {
+  String filter = 'all';
   bool busy = false;
   List<Map> rows = [];
   bool get manager => widget.company != null;
@@ -69,21 +71,29 @@ class _TeamPageState extends State<TeamPage> {
   Widget card(Map row) {
     final status = row['state'];
     final end = DateTime.parse('${row["deadline"]}Z').toLocal();
-    return Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(
+    final local = MaterialLocalizations.of(context);
+    final pending = status == 'pending';
+    final active = status == 'active';
+    return Card(key: ValueKey(row['id']), margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(padding: const EdgeInsets.all(16), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(row['name'], style: Theme.of(context).textTheme.titleMedium),
-        Text(labels[status] ?? 'غير متاحة'),
-        const Divider(),
+        WorkBadge(labels[status] ?? 'غير متاحة',
+          ink: pending ? const Color(0xff804604) : workInk,
+          background: pending ? const Color(0xffffedcc) :
+            active ? workMint : const Color(0xffedf1f2)),
+        const SizedBox(height: 10),
+        Text(row['name'], style: const TextStyle(fontWeight: FontWeight.bold, color: workInk, fontSize: 17)),
+        const SizedBox(height: 6),
         Text(row['task']),
-        Text(row['can_finish'] == true ? 'عرض وتأكيد الإنجاز' : 'عرض فقط'),
-        Text('المهلة حتى ${end.toString().substring(0,16)}'),
-        Wrap(children: [
-          if (manager && (status == 'active' || status == 'pending'))
-            action(row,'revoke','سحب التكليف'),
-          if (!manager && status == 'pending') ...[
+        WorkLine(Icons.lock_outline, row['can_finish'] == true ? 'عرض وتأكيد الإنجاز' : 'عرض فقط'),
+        WorkLine(Icons.schedule, 'المهلة حتى ${local.formatMediumDate(end)} • ${local.formatTimeOfDay(TimeOfDay.fromDateTime(end))}'),
+        if (pending || active) const Divider(height: 24),
+        Wrap(spacing: 10, children: [
+          if (manager && (active || pending)) action(row,'revoke','سحب التكليف'),
+          if (!manager && pending) ...[
             action(row,'accept','قبول'), action(row,'decline','رفض'),
           ],
-          if (!manager && status == 'active') ...[
+          if (!manager && active) ...[
             if (row['can_finish'] == true) action(row,'finish','تم الإنجاز'),
             action(row,'leave','انسحاب'),
           ],
@@ -93,19 +103,37 @@ class _TeamPageState extends State<TeamPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.name ?? 'دعواتي ومهامي'), actions: [
-      IconButton(onPressed: busy ? null : () => run(), icon: const Icon(Icons.refresh)),
-    ]),
-    body: ListView(padding: const EdgeInsets.all(14), children: [
-      if (manager) FilledButton.icon(onPressed: busy ? null : invite,
-        icon: const Icon(Icons.person_add_alt), label: const Text('دعوة شخص من خارج الفريق')),
-      if (busy) const LinearProgressIndicator(),
-      if (error != null) Text(error!),
-      if (!busy && error == null && rows.isEmpty) const Center(child: Text('لا توجد تكليفات')),
-      ...rows.map(card),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    final current = rows.where((r) => r['state'] == 'active' || r['state'] == 'pending').length;
+    final shown = rows.where((r) => filter == 'all' || r['state'] == filter ||
+      (filter == 'history' && !const ['pending','active'].contains(r['state']))).toList();
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.name ?? 'دعواتي ومهامي'), actions: [
+        IconButton(onPressed: busy ? null : () => run(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
+      ]),
+      body: RefreshIndicator(onRefresh: () => run(), child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(14), children: [
+        if (error == null && (!busy || rows.isNotEmpty))
+          WorkSummary(manager ? 'التكليفات الخارجية المفتوحة' : 'دعوات ومهام مفتوحة',
+            '$current', Icons.groups_outlined),
+        if (manager) FilledButton.icon(onPressed: busy ? null : invite,
+          icon: const Icon(Icons.person_add_alt), label: const Text('دعوة شخص من خارج الفريق')),
+        if (busy) const LinearProgressIndicator(),
+        if (error != null) WorkNotice(error!, retry: () => run()),
+        if (rows.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Wrap(spacing: 6, children: [
+            for (final entry in const {'all':'الكل','pending':'معلّقة','active':'سارية','history':'السجل'}.entries)
+              ChoiceChip(label: Text(entry.value), selected: filter == entry.key,
+                selectedColor: workMint, showCheckmark: false,
+                onSelected: (_) => setState(() => filter = entry.key)),
+          ])),
+        if (!busy && error == null && shown.isEmpty)
+          WorkNotice(rows.isEmpty ? 'لا توجد تكليفات' : 'لا توجد تكليفات في هذا القسم'),
+        ...shown.map(card),
+      ])),
+    );
+  }
 }
 
 class _InviteDialog extends StatefulWidget {
