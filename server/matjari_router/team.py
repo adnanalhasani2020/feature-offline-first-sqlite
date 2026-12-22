@@ -72,6 +72,8 @@ class Team(http.Controller):
             member = identity.user_id
             if not member or not member.active or member.id == env.uid or member._is_public():
                 raise UserError('تعذر إرسال الدعوة لهذا الرقم')
+            if not member.share and company in member.company_ids.ids:
+                raise UserError('هذا المستخدم ضمن فريق المتجر. استخدم مهام المشاريع')
             previous = model.search(domain + [('member_id', '=', member.id),
                 ('state', 'in', ['pending', 'active']), ('closed_at', '=', False)])
             if any(r.deadline > now for r in previous):

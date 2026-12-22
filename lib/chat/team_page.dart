@@ -99,7 +99,7 @@ class _TeamPageState extends State<TeamPage> {
     ]),
     body: ListView(padding: const EdgeInsets.all(14), children: [
       if (manager) FilledButton.icon(onPressed: busy ? null : invite,
-        icon: const Icon(Icons.person_add_alt), label: const Text('دعوة لمهمة')),
+        icon: const Icon(Icons.person_add_alt), label: const Text('دعوة شخص من خارج الفريق')),
       if (busy) const LinearProgressIndicator(),
       if (error != null) Text(error!),
       if (!busy && error == null && rows.isEmpty) const Center(child: Text('لا توجد تكليفات')),
@@ -125,7 +125,7 @@ class _InviteDialogState extends State<_InviteDialog> {
     scrollable: true,
     content: Form(key: form, child: Column(mainAxisSize: MainAxisSize.min, children: [
       TextFormField(initialValue: '+967', textDirection: TextDirection.ltr,
-        keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم الموظف الموثّق'),
+        keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم المدعو الموثّق'),
         onChanged: (s) => number = s.trim(),
         validator: (s) => RegExp(r'^\+[1-9][0-9]{7,14}$').hasMatch(number) ? null : 'أدخل الرقم الدولي'),
       TextFormField(maxLength: 160, decoration: const InputDecoration(labelText: 'المهمة'),

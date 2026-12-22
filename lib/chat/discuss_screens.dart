@@ -1,3 +1,4 @@
+import 'work_page.dart';
 import 'team_page.dart';
 import 'mobile_invoice.dart';
 import 'dart:async';
@@ -851,6 +852,11 @@ class _WorkHomeState extends State<WorkHome> {
                 },
               )),
             )),
+            if (active != null)
+              IconButton(color: Colors.white, tooltip: 'مهام المشاريع',
+                icon: const Icon(Icons.assignment_outlined),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => WorkPage(api, active.id, active.name)))),
             if (active == null || active.manager)
               IconButton(color: Colors.white, tooltip: active == null ? 'دعواتي ومهامي' : 'فريق العمل',
                 icon: const Icon(Icons.groups_outlined),
@@ -871,8 +877,8 @@ class _WorkHomeState extends State<WorkHome> {
           ? Scaffold(appBar: AppBar(title: const Text('مساحة الموظف'), actions: [
               IconButton(onPressed: widget.logout, icon: const Icon(Icons.logout)),
             ]), body: Center(child: Text(active.invoice
-              ? 'اضغط رمز الفاتورة بالأعلى لبدء البيع'
-              : 'لا توجد صلاحية لإنشاء الفواتير')))
+              ? 'افتح المهام أو الفواتير من الشريط العلوي'
+              : 'افتح مهامك من الشريط العلوي')))
           : MerchantChatDirectory(key: ValueKey(active?.id), service: api, onLogout: widget.logout))),
       ]);
     },

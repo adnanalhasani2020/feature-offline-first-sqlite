@@ -1401,6 +1401,9 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     return bytes;
   }
 
+  Future<Map> projectWork(Map<String, dynamic> values) async =>
+      await _rpc('/matjari_router/v1/work', values) as Map;
+
   Future<List<Map>> team(Map<String, dynamic> values) async {
     final result = await _rpc('/matjari_router/v1/team', values);
     return (result['rows'] as List).cast<Map>();
