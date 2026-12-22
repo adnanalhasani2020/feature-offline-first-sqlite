@@ -25,7 +25,7 @@ class _InvoiceState extends State<MobileInvoice>{
   String money(num n){
     final parts=n.toStringAsFixed(2).split('.');
     parts[0]=parts.first.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'),(m)=>'${m[1]},');
-    return parts.join('.');
+    return parts.last=='00'?parts.first:parts.join('.');
   }
   void message(String s){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));}
   @override void initState(){super.initState();load();}
@@ -267,7 +267,7 @@ class _InvoiceState extends State<MobileInvoice>{
   final basketKey=GlobalKey();
   final listScroll=ScrollController();
   final shown=<Map>{};
-  int mode=0, pulse=0;
+  int mode=1, pulse=0;
   Map? tapped;
   Offset? startPoint;
   String flight='';
@@ -479,25 +479,31 @@ class _InvoiceState extends State<MobileInvoice>{
           return false;
         },
         child:Directionality(textDirection:TextDirection.rtl,child:Card(
-          elevation:2,surfaceTintColor:Colors.transparent,clipBehavior:Clip.antiAlias,
-          shape:RoundedRectangleBorder(borderRadius:BorderRadius.vertical(top:Radius.circular(70/density))),
-          margin:EdgeInsets.only(bottom:14/density,left:2,right:2,top:2),color:Colors.white,
+          elevation:1,shadowColor:const Color(0x55000000),surfaceTintColor:Colors.transparent,clipBehavior:Clip.antiAlias,
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(25)),
+          margin:const EdgeInsets.fromLTRB(4,0,4,14),color:Colors.white,
           child:Container(foregroundDecoration:marked?const BoxDecoration(color:Color(0x55f44336)):null,
             child:Column(mainAxisSize:MainAxisSize.min,children:[
-              Padding(padding:const EdgeInsets.symmetric(horizontal:8,vertical:6),child:Row(children:[
+              SizedBox(height:68,child:Padding(padding:const EdgeInsets.only(right:6,left:10),child:Row(children:[
                 Semantics(button:true,label:'الكمية والهدية',child:InkWell(onTap:()=>togglePanel(l,false),
                   child:ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:50,height:40,child:photo(p))))),
                 const SizedBox(width:9),
-                Expanded(child:InkWell(onTap:()=>togglePanel(l,true),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Wrap(spacing:9,children:[
-                    Text(titleOf(p),style:const TextStyle(color:Colors.black,fontSize:16,fontWeight:FontWeight.bold)),
-                    Text('الكمية: ${l["qty"]} ${l["label"]}',style:const TextStyle(fontSize:14,fontWeight:FontWeight.bold))
-                  ]),
-                  Text('السعر: ${money(l["price"])} | الإجمالي: ${l["gift"]?"هدية مجانية":money(l["qty"]*l["price"])}',
-                    style:const TextStyle(fontSize:14,color:Color(0xff757575),fontWeight:FontWeight.bold))
+                Expanded(child:InkWell(onTap:()=>togglePanel(l,true),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  SizedBox(height:30,child:Align(alignment:Alignment.centerRight,child:Tooltip(
+                    message:titleOf(p),
+                    child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,
+                      child:Row(mainAxisSize:MainAxisSize.min,children:[
+                        Text(titleOf(p),maxLines:1,style:const TextStyle(color:Colors.black,fontSize:16,fontWeight:FontWeight.bold)),
+                        const SizedBox(width:9),
+                        Text('الكمية: ${l["qty"]} ${l["label"]}',maxLines:1,
+                          style:const TextStyle(color:Color(0xff45474a),fontSize:14,fontWeight:FontWeight.bold))
+                      ]))))),
+                  SizedBox(height:27,child:Align(alignment:Alignment.centerRight,
+                    child:FittedBox(fit:BoxFit.scaleDown,child:Text('السعر: ${money(l["price"])} | الإجمالي: ${l["gift"]?"هدية مجانية":money(l["qty"]*l["price"])}',
+                      maxLines:1,style:const TextStyle(fontSize:14,color:Color(0xff757575),fontWeight:FontWeight.bold)))))
                 ]))),
-                IconButton(tooltip:'تعديل الصنف',padding:EdgeInsets.zero,icon:glyph('edit_note_round',40),onPressed:()=>edit(p,old:l))
-              ])),
+                IconButton(tooltip:'تعديل الصنف',padding:EdgeInsets.zero,icon:glyph('edit_note_round',48),onPressed:()=>edit(p,old:l))
+              ]))),
               if(expanded==l)details(l)
             ])))))));
   }
@@ -524,13 +530,17 @@ class _InvoiceState extends State<MobileInvoice>{
           addOne(p,box.localToGlobal(box.size.center(Offset.zero)));
         },onLongPress:()=>edit(p),child:Stack(children:[
           Positioned.fill(child:Padding(padding:const EdgeInsets.all(2),child:Column(children:[
-            Expanded(child:Center(child:Padding(padding:const EdgeInsets.all(2),child:roundImage(photo(p),80)))),
-            SizedBox(height:36,child:Center(child:Text(titleOf(p),textAlign:TextAlign.center,maxLines:2,
-              overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:14,height:1.2)))),
-            SizedBox(height:17,child:FittedBox(fit:BoxFit.scaleDown,child:Text(money(p['units'][0]['price']),
-              style:const TextStyle(color:Color(0xfff44336),fontWeight:FontWeight.bold,fontSize:10))))
+            Expanded(child:Center(child:roundImage(photo(p),78))),
+            SizedBox(height:titleOf(p).length>10?34:26,child:Center(child:LayoutBuilder(builder:(ctx,box){
+              final long=titleOf(p).length>10;
+              return FittedBox(fit:BoxFit.scaleDown,child:SizedBox(width:max(box.maxWidth,long?titleOf(p).length*4.8:box.maxWidth),
+                child:Text(titleOf(p),textAlign:TextAlign.center,maxLines:long?2:1,overflow:TextOverflow.ellipsis,
+                  style:TextStyle(height:1.12,color:const Color(0xff45474a),fontWeight:FontWeight.bold,fontSize:long?11:14))));
+            }))),
+            SizedBox(height:19,child:FittedBox(fit:BoxFit.scaleDown,child:Text(money(p['units'][0]['price']),
+              style:const TextStyle(color:Color(0xfff44336),fontWeight:FontWeight.bold,fontSize:11))))
           ]))),
-          if(active)Positioned(top:2,right:2,child:Container(width:30,height:30,alignment:Alignment.center,
+          if(active)Positioned(top:2,left:2,child:Container(width:30,height:30,alignment:Alignment.center,
             decoration:BoxDecoration(color:const Color(0xff25d366),shape:BoxShape.circle,border:Border.all(color:Colors.white,width:3/density)),
             child:FittedBox(fit:BoxFit.scaleDown,child:Text(count.toString().replaceFirst(RegExp(r'\.0$'),''),
               style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.bold)))))
@@ -538,7 +548,7 @@ class _InvoiceState extends State<MobileInvoice>{
   }
   Widget catalog(List<Map> rows,Set<String> categories)=>Row(children:[
     SizedBox(width:min(100.0,MediaQuery.sizeOf(context).width*.29),child:ListView(
-      padding:const EdgeInsets.symmetric(horizontal:16,vertical:8),children:[
+      padding:const EdgeInsets.symmetric(horizontal:16),children:[
       for(final cat in categories)TweenAnimationBuilder<double>(
         key:ValueKey((cat,category==cat?categoryPulse:0)),
         tween:Tween(begin:category==cat&&categoryPulse>0?0.0:1.0,end:1.0),
@@ -554,7 +564,7 @@ class _InvoiceState extends State<MobileInvoice>{
           ]))))
     ])),
     Expanded(child:rows.isEmpty?Center(child:items.isEmpty&&!busy?TextButton(onPressed:load,child:const Text('تحديث الأصناف')):Text(busy?'':'لا توجد أصناف مطابقة')):
-      GridView.builder(padding:const EdgeInsets.all(8),key:ValueKey([category,filter,search].join('|')),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:3,mainAxisExtent:145),
+      GridView.builder(padding:const EdgeInsets.symmetric(horizontal:8),key:ValueKey([category,filter,search].join('|')),gridDelegate:const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:3,mainAxisExtent:134),
         itemCount:rows.length,itemBuilder:(_,i)=>productTile(rows[i])))
   ]);
   @override Widget build(BuildContext context){
@@ -568,7 +578,9 @@ class _InvoiceState extends State<MobileInvoice>{
       rows.sort((a,b)=>b['stats'][stat].compareTo(a['stats'][stat]));
     }
     Widget box(String label,String value,{bool editable=false}) {
-      final style=TextStyle(fontSize:editable||label=='الإجمالي قبل الخصم'?11:12,
+      final style=TextStyle(color:label=='بعد الخصم'?const Color(0xfff44336):
+        label=='الإجمالي قبل الخصم'?const Color(0xff3f51b5):label=='الفاتورة'?Colors.grey:Colors.black,
+        fontSize:editable||label=='الإجمالي قبل الخصم'?11:12,
         fontWeight:label=='الفاتورة'?FontWeight.normal:FontWeight.bold);
       final decoration=InputDecoration(isDense:true,label: FittedBox(fit:BoxFit.scaleDown,child:Text(label)),
         labelStyle:const TextStyle(fontSize:12),floatingLabelBehavior:FloatingLabelBehavior.always,
@@ -582,7 +594,7 @@ class _InvoiceState extends State<MobileInvoice>{
       if(!did&&scanning){scan();return;}
       if(!did&&!busy&&await confirm('مغادرة الفاتورة',locked?'تحقق من أودو قبل إنشاء فاتورة أخرى.':'سيتم تجاهل السلة الحالية.','مغادرة')&&mounted)Navigator.pop(context);
     },child:Theme(data:ThemeData.light().copyWith(colorScheme:ColorScheme.fromSeed(seedColor:primary).copyWith(primary:primary,secondary:const Color(0xffef9745))),child:Scaffold(resizeToAvoidBottomInset:false,
-      backgroundColor:const Color(0xfffafafa),body:Stack(children:[
+      backgroundColor:const Color(0xfff7f8fc),body:Stack(children:[
       SafeArea(child:Column(children:[
         if(busy)const LinearProgressIndicator(),
         if(locked&&!busy)Wrap(children:[TextButton(onPressed:save,child:const Text('إعادة المحاولة بنفس الرقم')),
@@ -611,9 +623,9 @@ class _InvoiceState extends State<MobileInvoice>{
                   FilledButton(onLongPress:()=>showDialog<void>(context:context,builder:(c)=>AlertDialog(
                     title:const Text('ملاحظة'),content:TextField(controller:note,maxLength:500,maxLines:4),
                     actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('تم'))])),
-                    style:FilledButton.styleFrom(shape:const RoundedRectangleBorder(borderRadius:BorderRadius.all(Radius.circular(4))),
+                    style:FilledButton.styleFrom(backgroundColor:const Color(0xff336192),minimumSize:const Size(70,40),shape:const StadiumBorder(),
                     padding:const EdgeInsets.all(8)),onPressed:save,child:const Text('حفظ',style:TextStyle(fontSize:12,fontWeight:FontWeight.bold))),
-                  Expanded(child:TextButton(onPressed:chooseCustomer,child:Text(customer?['name']??'اسم العميل',maxLines:1,
+                  Expanded(child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xff336192),minimumSize:const Size(0,40),padding:const EdgeInsets.symmetric(horizontal:6),shape:const StadiumBorder()),onPressed:chooseCustomer,child:Text(customer?['name']??'اسم العميل',maxLines:1,
                     overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,fontWeight:FontWeight.normal)))),
                   IconButton(tooltip:'تبديل البحث والفلاتر',padding:EdgeInsets.zero,icon:glyph('keyboar',48),
                     onPressed:(){FocusScope.of(context).unfocus();setState((){mode=(mode+1)%4;});}),
@@ -649,7 +661,7 @@ class _InvoiceState extends State<MobileInvoice>{
           ]),
           AnimatedPositioned(left:8,right:8,top:scanning?upper+((mode==0||mode==1)?fieldHeight:0.0)+((mode==0||mode==2)?38.0:0.0):50.0,
             height:scanning?lower:cartHeight,curve:const Cubic(.2,.8,.2,1),duration:const Duration(milliseconds:550),
-            child:ColoredBox(color:const Color(0xfffafafa),child:AbsorbPointer(absorbing:dictating,child:ListView.builder(padding:const EdgeInsets.all(8),key:basketKey,controller:listScroll,itemCount:cart.length,
+            child:ColoredBox(color:const Color(0xfff7f8fc),child:AbsorbPointer(absorbing:dictating,child:ListView.builder(padding:const EdgeInsets.fromLTRB(8,6,8,8),key:basketKey,controller:listScroll,itemCount:cart.length,
               findChildIndexCallback:(key){
                 if(key is! ObjectKey)return null;
                 final i=cart.indexWhere((line)=>identical(line,key.value));
@@ -918,3 +930,4 @@ class _UnitPressState extends State<_UnitPress> with SingleTickerProviderStateMi
   @override Widget build(BuildContext context)=>GestureDetector(onTap:choose,child:AnimatedBuilder(
     animation:animation,child:widget.child,builder:(_,child)=>Transform.scale(scale:scale.value,child:child)));
 }
+
