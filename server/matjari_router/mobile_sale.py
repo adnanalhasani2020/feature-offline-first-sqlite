@@ -4,11 +4,15 @@ from odoo.http import request
 from odoo.exceptions import UserError, AccessError
 
 
-def scope():
+def scope(company=None):
     env = request.env
     if not env.user.has_group('base.group_user'):
         raise AccessError('هذه الشاشة للتاجر فقط')
-    return env
+    if company is None:
+        company = env.company.id
+    if type(company) is not int or company not in env.user.company_ids.ids:
+        raise AccessError('لا تملك صلاحية العمل في هذا المتجر')
+    return env(context=dict(env.context, allowed_company_ids=[company]))
 
 
 def products(env):
@@ -16,9 +20,22 @@ def products(env):
 
 
 class MobileSale(http.Controller):
+    @http.route('/matjari_router/v1/workspaces', type='jsonrpc', auth='user', methods=['POST'])
+    def workspaces(self):
+        env = request.env
+        user = env.user
+        rows = []
+        if user.has_group('base.group_user'):
+            manager = user.has_group('base.group_system')
+            for company in user.company_ids:
+                scoped = scope(company.id)
+                rows.append(dict(id=company.id, name=company.name, manager=manager,
+                                 invoice=scoped['account.move'].has_access('create')))
+        return dict(uid=env.uid, companies=rows)
+
     @http.route('/matjari_router/v1/sale/list', type='jsonrpc', auth='user', methods=['POST'])
-    def catalog(self, customers=False, query='', after=0):
-        env = scope()
+    def catalog(self, customers=False, query='', after=0, company=None):
+        env = scope(company)
         if not isinstance(query, str) or len(query)>150 or type(after) is not int or after<0:
             raise UserError('بحث غير صالح')
         model = env['res.partner'] if customers else products(env)
@@ -59,7 +76,7 @@ class MobileSale(http.Controller):
     @http.route('/matjari_router/v1/sale/draft', type='jsonrpc', auth='user', methods=['POST'])
     def draft(self, company, customer, lines, discount, method, paid, note, token):
         import re
-        env=scope()
+        env=scope(company)
         def amount(x):
             return type(x) in (float,int) and 0<=x<=1e10 and math.isfinite(x)
         if (company!=env.company.id or type(customer) is not int or not isinstance(lines,list)

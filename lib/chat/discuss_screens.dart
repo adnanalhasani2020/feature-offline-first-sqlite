@@ -132,7 +132,6 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     final ordered = [...visible.where((r) => r.favorite), ...visible.where((r) => !r.favorite)];
     return Scaffold(
       appBar: stores?null:AppBar(title: const Text('المحادثات'), actions: [
-        if(widget.service is OdooDiscuss)IconButton(tooltip:'فاتورة بيع',icon:const Icon(Icons.receipt_long),onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>MobileInvoice(widget.service as OdooDiscuss)))),
         Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
         IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         if(widget.service is OdooDiscuss)IconButton(tooltip:'حسابي وهويتي',icon:const Icon(Icons.manage_accounts_outlined),
@@ -162,7 +161,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
           if (mounted) refresh();
         },
         icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
-      body: stores?MerchantChatDirectory(service:widget.service as OdooDiscuss,onLogout:logout):
+      body: stores?WorkHome(widget.service as OdooDiscuss, logout):
         SafeArea(child: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(
           onChanged: (s) => setState(() => search = s),
@@ -790,3 +789,86 @@ class _PinnedMessagesPageState extends State<PinnedMessagesPage> {
     ])));
 }
 
+
+
+class WorkHome extends StatefulWidget {
+  final OdooDiscuss api;
+  final VoidCallback logout;
+  const WorkHome(this.api, this.logout, {super.key});
+
+  @override
+  State<WorkHome> createState() => _WorkHomeState();
+}
+
+class _WorkHomeState extends State<WorkHome> {
+  late var choices = widget.api.workspaces();
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: choices,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      final rows = snapshot.data ?? const <({int id, String name, bool manager, bool invoice})>[];
+      final api = widget.api;
+      final active = api.workspace;
+      if (active != null && !rows.contains(active)) {
+        return SafeArea(child: Center(child: FilledButton(
+          onPressed: () => setState(() {
+            api.workspace = null;
+            choices = api.workspaces();
+          }),
+          child: const Text('تعذر تأكيد صلاحيات العمل، العودة لحسابي'),
+        )));
+      }
+      return Column(children: [
+        Material(color: const Color(0xff103e42), child: SafeArea(
+          bottom: false,
+          child: Row(children: [
+            Expanded(child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: DropdownButtonHideUnderline(child: DropdownButton<int>(
+                value: active?.id ?? 0,
+                dropdownColor: const Color(0xff103e42),
+                iconEnabledColor: Colors.white,
+                style: const TextStyle(color: Colors.white, fontSize: 16),
+                isExpanded: true,
+                items: [
+                  const DropdownMenuItem(value: 0, child: Text('حسابي الشخصي')),
+                  for (final row in rows)
+                    DropdownMenuItem(value: row.id, child: Text(
+                      '${row.name} • ${row.manager ? "إدارة" : "موظف"}',
+                      overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (id) {
+                  if (id == null) return;
+                  setState(() {
+                    api.workspace = id == 0 ? null : rows.firstWhere((e) => e.id == id);
+                    choices = api.workspaces();
+                  });
+                },
+              )),
+            )),
+            if (active?.invoice == true)
+              IconButton(color: Colors.white, tooltip: 'فاتورة بيع',
+                icon: const Icon(Icons.receipt_long),
+                onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => MobileInvoice(api)))),
+            IconButton(color: Colors.white, tooltip: 'تحديث جهات العمل',
+              icon: const Icon(Icons.refresh),
+              onPressed: () => setState(() { choices = api.workspaces(); })),
+          ]),
+        )),
+        if (snapshot.hasError) const Text('تعذر تحميل جهات العمل، اضغط تحديث'),
+        Expanded(child: MediaQuery.removePadding(context: context, removeTop: true, child: active != null && !active.manager
+          ? Scaffold(appBar: AppBar(title: const Text('مساحة الموظف'), actions: [
+              IconButton(onPressed: widget.logout, icon: const Icon(Icons.logout)),
+            ]), body: Center(child: Text(active.invoice
+              ? 'اضغط رمز الفاتورة بالأعلى لبدء البيع'
+              : 'لا توجد صلاحية لإنشاء الفواتير')))
+          : MerchantChatDirectory(key: ValueKey(active?.id), service: api, onLogout: widget.logout))),
+      ]);
+    },
+  );
+}

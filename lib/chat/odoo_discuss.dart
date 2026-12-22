@@ -1482,6 +1482,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
   Future<void> login(String database, String login, String password) async {
     _database = null;
+    workspace = null;
     _uid = null;
     _partner = null;
     final result = await _rpc('/web/session/authenticate',
@@ -1494,6 +1495,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
         result['db'] != database || result['is_public'] == true || _session == null) {
       throw const ChatFailure('تعذر الدخول. قد يلزم التحقق الإضافي من واجهة أودو.');
     }
+    workspace = null;
     _uid = result['uid'] as int;
     final partner = result['partner_id'];
     if (partner is int) _partner = partner;
@@ -1601,7 +1603,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       currency:result.currency,date:today,balance:result.current,accountId:account.id);
   }
 
-  Future<Map> saleList({bool customers=false,String query="",int after=0}) async => await _rpc("/matjari_router/v1/sale/list",{"customers":customers,"query":query,"after":after}) as Map;
+  Future<Map> saleList({bool customers=false,String query="",int after=0}) async => await _rpc("/matjari_router/v1/sale/list",{"company":workspace?.id,"customers":customers,"query":query,"after":after}) as Map;
   Future<Map> saleDraft(Map<String,dynamic> payload) async => await _rpc("/matjari_router/v1/sale/draft",payload) as Map;
   Future<Object?> gemini(String text,{bool shopping=false}) async {
     final result=await _rpc("/matjari_router/v1/gemini",{"text":text,"shopping":shopping});
@@ -1621,11 +1623,28 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     return result is Map && result['tool'] is String ? result['tool'] as String : null;
   }
 
+  ({int id, String name, bool manager, bool invoice})? workspace;
+
+  Future<List<({int id, String name, bool manager, bool invoice})>> workspaces() async {
+    final user = _uid;
+    final data = await _rpc('/matjari_router/v1/workspaces', {});
+    if (user == null || user != _uid || data is! Map || data['uid'] != user ||
+        data['companies'] is! List) {
+      throw const ChatFailure('تعذر التحقق من جهات العمل');
+    }
+    return [
+      for (final row in data['companies'] as List)
+        (id: row['id'] as int, name: row['name'] as String,
+         manager: row['manager'] == true, invoice: row['invoice'] == true)
+    ];
+  }
+
   @override
   Future<int?> merchantCompany() async {
-    if (_uid == null) return null;
-    final rows = await _read('res.users', [['id', '=', _uid]], ['share', 'company_id'], limit: 1);
-    return rows.length == 1 && rows.single['share'] == false ? _relationId(rows.single['company_id']) : null;
+    final chosen = workspace;
+    if (_uid == null || chosen == null || !chosen.manager) return null;
+    final rows = await workspaces();
+    return workspace == chosen && rows.contains(chosen) ? chosen.id : null;
   }
 
   @override
@@ -2001,6 +2020,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     _bus?.dispose();
     _bus = null;
     _session = null;
+    workspace = null;
     _uid = null;
     _partner = null;
     _database = null;

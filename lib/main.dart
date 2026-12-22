@@ -13,7 +13,7 @@ class MerchantApp extends StatelessWidget {
   const MerchantApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'متجري للتاجر',
+    title: 'متجري',
     debugShowCheckedModeBanner: false,
     locale: const Locale('ar'),
     supportedLocales: const [Locale('ar')],
