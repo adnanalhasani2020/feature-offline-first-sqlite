@@ -1,3 +1,4 @@
+import 'team_page.dart';
 import 'mobile_invoice.dart';
 import 'dart:async';
 import 'dart:io';
@@ -850,6 +851,11 @@ class _WorkHomeState extends State<WorkHome> {
                 },
               )),
             )),
+            if (active == null || active.manager)
+              IconButton(color: Colors.white, tooltip: active == null ? 'دعواتي ومهامي' : 'فريق العمل',
+                icon: const Icon(Icons.groups_outlined),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => TeamPage(api, active?.id, active?.name)))),
             if (active?.invoice == true)
               IconButton(color: Colors.white, tooltip: 'فاتورة بيع',
                 icon: const Icon(Icons.receipt_long),

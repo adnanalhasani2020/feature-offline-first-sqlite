@@ -1401,6 +1401,11 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     return bytes;
   }
 
+  Future<List<Map>> team(Map<String, dynamic> values) async {
+    final result = await _rpc('/matjari_router/v1/team', values);
+    return (result['rows'] as List).cast<Map>();
+  }
+
   Future<dynamic> _rpc(String path, Map<String, dynamic> params) async {
     try {
       final limit = path == '/matjari_router/v1/compose' ? 100 : 25;
