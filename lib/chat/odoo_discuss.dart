@@ -1427,6 +1427,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   Future<dynamic> _request(String path, Map<String, dynamic> params) async {
     final request = await _http.postUrl(origin.resolve(path));
     request.followRedirects = false;
+    if (path.startsWith('/matjari_router/v1/wa/')) request.headers.set('X-Matjari', 'mobile');
     request.headers.contentType = ContentType.json;
     if (_session != null) request.cookies.add(Cookie('session_id', _session!));
     request.write(jsonEncode({'jsonrpc': '2.0', 'method': 'call',
@@ -1486,6 +1487,34 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       close();
       rethrow;
     }
+  }
+
+  Future<void> whatsapp(String purpose, {String? database, String phone = '',
+      String? code, String name = '', String current = '', String password = ''}) async {
+    final db = database ?? _database;
+    if (db == null) throw const ChatFailure('تحقق من قاعدة البيانات');
+    final result = await _rpc('/matjari_router/v1/wa/${code == null ? "start" : "check"}', {
+      'db': db, 'purpose': purpose,
+      if (code == null) 'phone': phone,
+      if (code != null) ...{'code': code, 'name': name, 'current': current, 'password': password},
+    });
+    if (result is Map && code != null && (purpose == 'login' || purpose == 'signup')) {
+      await _activate(db, result);
+      return;
+    }
+    if (code == null && result == 'sent' || code != null &&
+        (result == 'linked' && purpose == 'link' || result == 'saved' && purpose == 'password')) return;
+    throw ChatFailure(const <String,String>{
+      'configuration':'يلزم إعداد واتساب على الخادم.',
+      'delivery':'تعذر إرسال الرمز. راجع رقم الإرسال والقالب في Meta.',
+      'wait':'انتظر دقيقة قبل طلب رمز جديد.',
+      'invalid':'راجع الرقم أو الرمز المكوّن من ستة أرقام.',
+      'expired':'انتهت الجلسة. اطلب رمزًا جديدًا.',
+      'current':'تحقق من كلمة المرور الحالية، ثم اطلب رمزًا جديدًا.',
+      'conflict':'الرقم مسجّل. استخدم تسجيل الدخول.',
+      'unverified':'الرقم غير موثّق. اربطه من حسابي وهويتي أو أنشئ حسابًا جديدًا.',
+      'mfa':'أكمل التحقق الإضافي من واجهة أودو.',
+    }[result] ?? 'لم يكتمل التحقق.');
   }
 
   Future<void> login(String database, String login, String password) async {

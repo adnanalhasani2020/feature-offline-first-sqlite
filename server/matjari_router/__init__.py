@@ -1,1 +1,1 @@
-from . import controller, team, work
+from . import controller, team, work, whatsapp

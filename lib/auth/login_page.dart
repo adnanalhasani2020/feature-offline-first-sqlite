@@ -3,7 +3,7 @@ import '../chat/odoo_discuss.dart';
 import '../chat/discuss_screens.dart' show Inbox;
 import 'account_layout.dart';
 import 'session_store.dart';
-import 'signup_page.dart';
+import 'whatsapp_dialog.dart';
 import 'phone_signup.dart' show internationalNumber;
 
 class DiscussLogin extends StatefulWidget {
@@ -19,7 +19,7 @@ class _DiscussLoginState extends State<DiscussLogin> {
   OdooDiscuss? active, pending;
   bool busy = false, restoring = true, remember = true, retry = false;
   String? error, notice;
-  bool storageFailed = false;
+  bool storageFailed = false, byPassword = false;
 
   @override
   void initState() {
@@ -153,15 +153,25 @@ class _DiscussLoginState extends State<DiscussLogin> {
     }
   }
 
-  Future<void> register() async {
+  Future<void> byWhatsApp(String purpose) async {
     if (busy || !connectionReady()) return;
     password.clear();
-    setState(() => error = notice = null);
-    final phone = await Navigator.push<String>(context, MaterialPageRoute(
-      builder: (_) => SignupPage(server: server.text.trim(), database: db.text.trim())));
-    if (!mounted || phone == null) return;
-    login.text = phone;
-    setState(() => notice = 'تم إنشاء حسابك. أدخل كلمة المرور للدخول.');
+    setState(() {busy = true; error = notice = null;});
+    try {
+      final client = service();
+      final ok = await showDialog<bool>(context: context, barrierDismissible: false,
+        builder: (_) => WhatsAppDialog(client, purpose, database: db.text.trim(),
+          initial: login.text.trim().startsWith('+') ? login.text.trim() : ''));
+      if (!mounted || ok != true) return;
+      if (remember) await client.rememberWith(widget.store);
+      enter(client);
+    } catch (e) {
+      error = e is ChatFailure ? e.message : 'تعذر إكمال الدخول';
+    } finally {
+      pending?.close();
+      pending = null;
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
@@ -185,10 +195,15 @@ class _DiscussLoginState extends State<DiscussLogin> {
         ],
       ]);
     }
-    return AccountLayout(title: 'تسجيل الدخول', detail: 'ادخل برقم الجوال أو رقم المنصة أو اسم المستخدم.',
+    return AccountLayout(title: 'تسجيل الدخول', detail: 'استخدم واتساب أو كلمة المرور التي ضبطتها في حسابي وهويتي.',
       children: [
         if (notice != null) AccountNotice(notice!, error: false),
-        AutofillGroup(child: Column(children: [
+        SegmentedButton<bool>(showSelectedIcon: false, segments: const [
+          ButtonSegment(value: false, label: Text('واتساب')),
+          ButtonSegment(value: true, label: Text('كلمة المرور')),
+        ], selected: {byPassword}, onSelectionChanged: busy ? null : (choice) =>
+          setState(() {byPassword = choice.single; password.clear(); error = null;})),
+        if (byPassword) AutofillGroup(child: Column(children: [
           TextField(controller: login, enabled: !busy, autocorrect: false,
             autofillHints: const [AutofillHints.username], textInputAction: TextInputAction.next,
             decoration: const InputDecoration(labelText: 'الجوال أو اسم الدخول',
@@ -200,12 +215,12 @@ class _DiscussLoginState extends State<DiscussLogin> {
           title: const Text('ابقني مسجّلًا على هذا الجهاز'),
           value: remember, onChanged: busy ? null : (v) => setState(() => remember = v == true)),
         if (error != null) AccountNotice(error!),
-        FilledButton.icon(onPressed: busy ? null : connect,
+        FilledButton.icon(onPressed: busy ? null : byPassword ? connect : () => byWhatsApp("login"),
           icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(
             color: Colors.white, strokeWidth: 2)) : const Icon(Icons.login_rounded),
-          label: Text(busy ? 'جارٍ الاتصال…' : 'دخول')),
+          label: Text(busy ? 'جارٍ الاتصال…' : byPassword ? 'دخول' : 'دخول برمز واتساب')),
         const SizedBox(height: 10),
-        OutlinedButton.icon(onPressed: busy ? null : register,
+        OutlinedButton.icon(onPressed: busy ? null : () => byWhatsApp('signup'),
           icon: const Icon(Icons.person_add_alt_1_outlined), label: const Text('إنشاء حساب')),
         const SizedBox(height: 10),
         ExpansionTile(tilePadding: EdgeInsets.zero, shape: const Border(),

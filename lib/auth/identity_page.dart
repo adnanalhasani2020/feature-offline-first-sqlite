@@ -1,3 +1,4 @@
+import 'whatsapp_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../chat/odoo_discuss.dart' show ChatFailure, OdooDiscuss;
@@ -6,8 +7,9 @@ import 'phone_identity.dart';
 
 class IdentityPage extends StatefulWidget {
   final PhoneIdentityFlow flow;
-  const IdentityPage({super.key,required this.flow});
-  static Widget forApi(OdooDiscuss api)=>IdentityPage(flow:api.phoneIdentity());
+  final OdooDiscuss? api;
+  const IdentityPage({super.key,required this.flow,this.api});
+  static Widget forApi(OdooDiscuss api)=>IdentityPage(flow:api.phoneIdentity(), api:api);
   @override
   State<IdentityPage> createState()=>_IdentityPageState();
 }
@@ -43,6 +45,19 @@ class _IdentityPageState extends State<IdentityPage> {
       detail:'اربط رقم جوالك بالحساب الحالي لفتح خدمات الأسرة والمتاجر.',
       progress:busy?null:s?.step == IdentityStep.code ? 0.5 : s?.step == IdentityStep.confirm ? 0.85 : null,
       children:[
+        if (widget.api != null && s != null && s.step == IdentityStep.ready)
+          OutlinedButton.icon(icon: Icon(s.verified ? Icons.lock_outline : Icons.phone_outlined),
+            label: Text(s.verified ? 'ضبط كلمة مرور الدخول' : 'ربط الحساب عبر واتساب'),
+            onPressed: busy ? null : () async {
+              final ok = await showDialog<bool>(context: context, barrierDismissible: false,
+                builder: (_) => WhatsAppDialog(widget.api!, s.verified ? 'password' : 'link'));
+              if (!mounted || ok != true) return;
+              if (s.verified) {
+                setState(() => notice = 'حُفظت كلمة المرور. يمكنك الدخول بها أو برمز واتساب.');
+              } else {
+                await run(flow.refresh);
+              }
+            }),
         if(busy)const LinearProgressIndicator(),
         if(notice!=null)AccountNotice(notice!),
         if(success)const AccountNotice('تم توثيق رقم الجوال وحفظ هوية الحساب.',error:false),
