@@ -6,6 +6,7 @@ import 'report_period_controls.dart';
 import 'statement_service.dart';
 import 'stock_admin_panel.dart';
 import 'data_editors.dart';
+import 'workflow_editors.dart';
 
 const _purchaseStates={'all':'الكل','draft':'طلب عرض','sent':'عرض مرسل','to approve':'بانتظار الاعتماد','purchase':'أمر شراء','done':'مكتمل','cancel':'ملغى'};
 const _billStates={'all':'الكل','draft':'مسودة','posted':'مرحّلة','cancel':'ملغاة'};
@@ -127,7 +128,10 @@ class _PurchaseDocumentsPageState extends State<PurchaseDocumentsPage>{
       }),widget.company,cursor,kind:widget.kind),
       content:(s,d)=>s.rows(records(d['rows']),(state,row)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[_documentCard(state.context,row,purchase,
         open:()=>state.open(_purchaseDetail(widget.api,widget.company,widget.kind,row['id'] as int))),
-        if(row['editable']==true)OutlinedButton.icon(onPressed:()=>state.open(PurchaseDraftEditor(widget.api,widget.company,widget.kind,document:row['id'] as int)),icon:const Icon(Icons.edit_outlined),label:const Text('تحرير المسودة')),
+        if(row['editable']==true)...[
+          OutlinedButton.icon(onPressed:()=>state.open(PurchaseDraftEditor(widget.api,widget.company,widget.kind,document:row['id'] as int)),icon:const Icon(Icons.edit_outlined),label:const Text('تحرير المسودة')),
+          FilledButton.tonalIcon(onPressed:()=>state.open(PurchaseApprovalPage(widget.api,widget.company,widget.kind,row['id'] as int)),icon:const Icon(Icons.task_alt),label:Text(purchase?'مراجعة واعتماد الشراء':'مراجعة وترحيل الفاتورة')),
+        ],
         ]),
         next:d['next_before_id'],empty:'لا توجد مستندات مطابقة.'),
     );
@@ -171,6 +175,10 @@ Widget _purchaseDetail(OdooDiscuss api,int company,String kind,int id)=>ToolPage
         _metric('قبل الضريبة',amount(_value(row,'untaxed'))+' '+currency),
         _metric('الضريبة',amount(_value(row,'tax'))+' '+currency),
       ]))),
+      if(row['editable']==true)...[
+        OutlinedButton.icon(onPressed:()=>s.open(PurchaseDraftEditor(api,company,kind,document:id)),icon:const Icon(Icons.edit_outlined),label:const Text('تحرير المسودة')),
+        FilledButton.tonalIcon(onPressed:()=>s.open(PurchaseApprovalPage(api,company,kind,id)),icon:const Icon(Icons.task_alt),label:Text(kind=='purchase'?'مراجعة واعتماد الشراء':'مراجعة وترحيل الفاتورة')),
+      ],
       const ScreenSection('الأصناف'),
       s.rows(records(d['rows']),(state,line)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(_text(line,'name'),style:Theme.of(state.context).textTheme.titleSmall),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../ui/screen_parts.dart';
 import 'mobile_tools.dart';
 import 'odoo_discuss.dart';
+import 'workflow_editors.dart';
 
 const saleStates={'all':'الكل','draft':'مسودة','posted':'مرحّلة','cancel':'ملغاة'};
 const salePaymentStates={'not_paid':'غير مدفوعة','partial':'مدفوعة جزئيًا','in_payment':'قيد الدفع',
@@ -77,8 +78,10 @@ class _SaleHistoryPageState extends State<SaleHistoryPage> {
         'company':widget.company,'query':query,'state':status,if(cursor!=null)'before_id':cursor,
       }),widget.company,cursor);
     },
-    content:(s,data)=>s.rows(records(data['rows']),(state,row)=>_SaleCard(row,
+    content:(s,data)=>s.rows(records(data['rows']),(state,row)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[_SaleCard(row,
       onOpen:()=>state.open(_saleDetail(widget.api,widget.company,row['id'] as int))),
+      if(row['editable']==true)OutlinedButton.icon(onPressed:()=>state.open(SaleDraftEditor(widget.api,widget.company,row['id'] as int)),icon:const Icon(Icons.edit_outlined),label:const Text('تحرير المسودة')),
+      ]),
       next:data['next_before_id'],empty:'لا توجد فواتير بيع مطابقة في أودو.'),
   );
 }
@@ -135,6 +138,7 @@ Widget _saleDetail(OdooDiscuss api,int company,int invoice)=>ToolPage(
         _metric('قبل الضريبة', '${amount(data['untaxed'])} ${row['currency']}'),
         _metric('الضريبة', '${amount(data['tax'])} ${row['currency']}'),
       ]))),
+      if(row['editable']==true)FilledButton.icon(onPressed:()=>s.open(SaleDraftEditor(api,company,invoice)),icon:const Icon(Icons.edit_outlined),label:const Text('تحرير المسودة')),
       const ScreenSection('الأصناف'),
       s.rows(records(data['lines']),(s,line)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(line['name'] as String,style:Theme.of(s.context).textTheme.titleSmall?.copyWith(fontWeight:FontWeight.bold)),

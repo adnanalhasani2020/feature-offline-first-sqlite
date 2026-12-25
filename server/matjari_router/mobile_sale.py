@@ -135,7 +135,8 @@ class MobileSale(http.Controller):
                     date=str(move.invoice_date or move.date), state=move.state,
                     payment_state=move.payment_state or 'not_paid',
                     currency=move.currency_id.name, total=move.amount_total,
-                    remaining=move.amount_residual)
+                    remaining=move.amount_residual,
+                    editable=bool(move.state=='draft' and move.ref and move.ref.startswith(f'MOB-{move.company_id.id}-') and move.currency_id==move.company_id.currency_id and move.has_access('write')))
 
     @http.route('/matjari_router/v1/sale/history', type='jsonrpc', auth='user', methods=['POST'])
     def sale_history(self, company, query='', state='all', before_id=None):
