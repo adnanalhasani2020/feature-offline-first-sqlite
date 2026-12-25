@@ -15,6 +15,7 @@ import 'account_tools.dart';
 import 'family_tools.dart';
 import 'customer_services_page.dart';
 import 'sale_history_page.dart';
+import 'merchant_operations_page.dart';
 import '../auth/identity_page.dart';
 export '../auth/login_page.dart' show DiscussLogin;
 
@@ -904,6 +905,8 @@ class _WorkHomeState extends State<WorkHome> {
                   Navigator.push(context,MaterialPageRoute(builder:(_)=>IdentityPage.forApi(api)));
                 } else if (active==null&&value=='services') {
                   Navigator.push(context,MaterialPageRoute(builder:(_)=>CustomerServicesPage(api)));
+                } else if (active!=null&&active.manager&&value=='operations') {
+                  Navigator.push(context,MaterialPageRoute(builder:(_)=>merchantOperations(api,active.id)));
                 } else if (active!=null&&active.invoice&&value=='sale_history') {
                   Navigator.push(context,MaterialPageRoute(builder:(_)=>SaleHistoryPage(api,active.id)));
                 } else if (active==null&&value=='family') {
@@ -929,6 +932,8 @@ class _WorkHomeState extends State<WorkHome> {
                   PopupMenuItem(value:'family',child:Text('أسرتي')),
                   PopupMenuItem(value:'credit',child:Text('ائتماني')),
                 ],
+                if (active?.manager == true)
+                  const PopupMenuItem(value:'operations',child:Text('إدارة العمليات')),
                 if (active?.invoice == true)
                   const PopupMenuItem(value:'sale_history',child:Text('سجل فواتير البيع')),
                 if (active?.manager == true)
