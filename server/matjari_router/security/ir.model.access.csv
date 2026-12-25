@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_matjari_cash_count_admin,matjari.cash.count.admin,model_matjari_cash_count,base.group_system,1,1,1,0
+access_matjari_cash_count_account_manager,matjari.cash.count.account.manager,model_matjari_cash_count,account.group_account_manager,1,1,1,0

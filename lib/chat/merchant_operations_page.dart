@@ -7,6 +7,7 @@ import 'statement_service.dart';
 import 'stock_admin_panel.dart';
 import 'data_editors.dart';
 import 'workflow_editors.dart';
+import 'cash_operations.dart';
 
 const _purchaseStates={'all':'الكل','draft':'طلب عرض','sent':'عرض مرسل','to approve':'بانتظار الاعتماد','purchase':'أمر شراء','done':'مكتمل','cancel':'ملغى'};
 const _billStates={'all':'الكل','draft':'مسودة','posted':'مرحّلة','cancel':'ملغاة'};
@@ -194,7 +195,8 @@ Widget _journals(OdooDiscuss api,int company)=>ToolPage(title:'الصناديق 
     {if(cursor!=null)'before_id':cursor}),company,cursor),
   content:(s,d)=>s.rows(records(d['rows']),(state,row)=>_entry(_text(row,'name'),
     row['type']=='cash'?'دفتر نقدي':'دفتر بنكي',row['type']=='cash'?Icons.payments_outlined:Icons.account_balance_outlined,
-    ()=>state.open(LedgerPage(api,company,'cash',journal:row['id'] as int,journalName:_text(row,'name')))),
+    ()=>state.open(cashWorkspace(api,company,row['id'] as int,_text(row,'name'),row['type']=='cash',
+      LedgerPage(api,company,'cash',journal:row['id'] as int,journalName:_text(row,'name'))))),
     next:d['next_before_id'],empty:'لا توجد دفاتر نقد أو بنك بحساب سيولة محدد.'));
 
 class LedgerPage extends StatefulWidget {
