@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
 import 'package:matjari_a2ui/matjari_a2ui.dart';
 import 'financial_documents.dart';
@@ -83,7 +84,7 @@ class _FinancialDocumentsPanelState extends State<FinancialDocumentsPanel> {
       ]),
       if (busy) const LinearProgressIndicator(),
       Expanded(child: ListView(padding: const EdgeInsets.all(8), children: [
-        if (error != null) Text(error!),
+        if (error != null) ScreenNotice(error!,error:true),
         const Text('مستندات محاسبية مرحّلة من أودو — للقراءة فقط.'),
         if (current != null) ...[
           TextButton(onPressed: busy ? null : () => setState(() => invoice = null),
@@ -96,7 +97,7 @@ class _FinancialDocumentsPanelState extends State<FinancialDocumentsPanel> {
             'الإجمالي: ${current.document.total} ${current.document.currency}',
             'المتبقي: ${current.document.remaining} ${current.document.currency}',
           ]),
-          if (current.lines.isEmpty) const Text('لا توجد بنود منتجات في هذه الصفحة.'),
+          if (current.lines.isEmpty) const ScreenEmpty('لا توجد بنود منتجات في هذه الصفحة.'),
           for (var i = 0; i < current.lines.length; i += 25)
             MatjariTableSurface(key: ValueKey('invoice:${current.document.id}:$i'),
               headers: const ['الوصف','الكمية','سعر الوحدة','الخصم %','قبل الضريبة','الإجمالي'],
@@ -105,7 +106,7 @@ class _FinancialDocumentsPanelState extends State<FinancialDocumentsPanel> {
             OutlinedButton(onPressed: busy ? null : () => detail(current.document.id, after: current.next!),
               child: const Text('بنود تالية')),
         ] else if (listing != null && !busy) ...[
-          if (listing.rows.isEmpty) const Text('لا توجد مستندات متاحة في هذه الصفحة.'),
+          if (listing.rows.isEmpty) const ScreenEmpty('لا توجد مستندات متاحة في هذه الصفحة.',icon:Icons.receipt_long_outlined),
           for (final doc in listing.rows)
             Card(child: Padding(padding: const EdgeInsets.all(8), child: MatjariTextCard(
               key: ValueKey('document:${doc.id}:$payments'),

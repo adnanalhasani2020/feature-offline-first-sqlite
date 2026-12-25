@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 import 'stock_admin.dart';
 import 'stock_count_panel.dart';
 import 'stock_scrap_panel.dart';
@@ -17,6 +18,8 @@ class StockAdminPanel extends StatefulWidget {
 }
 class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingObserver{
   final query=TextEditingController();
+  final trail=PageTrail();
+  final scroll=ScrollController();
   List<StockWarehouse>? warehouses;
   StockAdminPage? page;
   int? warehouse;
@@ -51,15 +54,16 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
       if(mounted&&token==generation)setState(()=>notice='تعذر تحميل المستودعات. تحقق من صلاحية المخزون وتثبيت الإضافة.');
     }finally{if(mounted&&token==generation)setState(()=>busy=false);}
   }
-  Future<void> load({int after=0})async{
+  Future<void> load({int after=0,bool back=false})async{
     final selected=warehouse;
     if(busy||selected==null||!foreground)return;
-    if(after==0)term=query.text.trim();
+    if(after==0&&!back)term=query.text.trim();
     final token=++generation;
     setState((){busy=true;page=null;notice=null;});
     try{
       final result=await widget.service.stockAdminList(widget.company,selected,term,after:after);
-      if(mounted&&token==generation&&foreground)setState(()=>page=result);
+      if(mounted&&token==generation&&foreground){setState((){page=result;trail.loaded(after,back:back);});
+        WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&token==generation&&scroll.hasClients)scroll.jumpTo(0);});}
     }catch(_){
       if(mounted&&token==generation)setState(()=>notice='تعذر قراءة المخزون الأصلي.');
     }finally{if(mounted&&token==generation)setState(()=>busy=false);}
@@ -104,11 +108,14 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
       const SnackBar(content:Text('تم تأكيد تسوية الجرد في أودو.')));
   }
   @override
-  void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);query.dispose();super.dispose();}
-  Widget metric(String label,num value)=>Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(label,style:Theme.of(context).textTheme.labelSmall),
-    Text(formatOdooQuantity(value),style:Theme.of(context).textTheme.titleMedium),
-  ]));
+  void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);query.dispose();scroll.dispose();super.dispose();}
+  Widget metric(String label,num value,{Color? color})=>Expanded(child:Container(
+    padding:const EdgeInsets.symmetric(horizontal:6,vertical:8),margin:const EdgeInsets.symmetric(horizontal:2),
+    decoration:BoxDecoration(color:(color??const Color(0xff64748b)).withAlpha(23),borderRadius:BorderRadius.circular(10)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(label,style:Theme.of(context).textTheme.labelSmall),
+      Text(formatOdooQuantity(value),style:Theme.of(context).textTheme.titleMedium?.copyWith(color:color,fontWeight:FontWeight.w800)),
+  ])));
   @override
   Widget build(BuildContext context){
     final rows=page?.rows.where((r)=>filter=='all'||(filter=='empty'?r.available<=0:r.reserved>0)).toList();
@@ -120,7 +127,8 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
         value:warehouse,isExpanded:true,decoration:const InputDecoration(labelText:'المستودع'),
         items:[for(final w in warehouses!)DropdownMenuItem(value:w.id,child:Text(w.name))],
         onChanged:busy?null:(id){setState(()=>warehouse=id);load();})),
-      if(warehouses?.isEmpty==true)const Text('لا توجد مستودعات متاحة لهذه الشركة.'),
+      if(warehouses?.isEmpty==true)const ScreenEmpty('لا توجد مستودعات متاحة لهذه الشركة.',icon:Icons.warehouse_outlined),
+      if(warehouse==null&&warehouses?.isNotEmpty==true)const ScreenNotice('اختر المستودع لعرض أرصدته الفعلية.'),
       if(warehouse!=null&&widget.service is StockReceiptService)
         FilledButton.tonalIcon(onPressed:busy?null:openReceipts,icon:const Icon(Icons.local_shipping_outlined),
           label:const Text('استلام بضائع الموردين')),
@@ -132,7 +140,7 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
         decoration:InputDecoration(labelText:'اسم الصنف أو رمزه أو الباركود',counterText:'',
           suffixIcon:IconButton(tooltip:'بحث المخزون',onPressed:busy?null:()=>load(),icon:const Icon(Icons.search))))),
       if(page!=null)...[
-        Text('تحديث أودو (UTC): ${page!.asOf}'),
+        Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:4),child:Text('تحديث أودو (UTC): ${page!.asOf}',style:Theme.of(context).textTheme.bodySmall)),
         Wrap(spacing:8,children:[
           for(final entry in const {'all':'الكل','empty':'غير متاح','reserved':'محجوز'}.entries)
             ChoiceChip(label:Text(entry.value),selected:filter==entry.key,onSelected:(v){if(v)setState(()=>filter=entry.key);}),
@@ -140,21 +148,23 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
         const Text('الفلترة تخص الصفحة الحالية.'),
       ],
       if(busy)const LinearProgressIndicator(),
-      if(notice!=null)Text(notice!),
-      Expanded(child:ListView(padding:const EdgeInsets.all(12),children:[
-        if(rows?.isEmpty==true)const Text('لا توجد أصناف مطابقة في هذه الصفحة.'),
+      if(notice!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:ScreenNotice(notice!,error:true,actionLabel:'إعادة المحاولة',onAction:()=>warehouse==null?loadWarehouses():load())),
+      Expanded(child:RefreshIndicator(onRefresh:()=>warehouse==null?loadWarehouses():load(),child:ListView(controller:scroll,physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(12),children:[
+        if(rows?.isEmpty==true)const ScreenEmpty('لا توجد أصناف مطابقة في هذه الصفحة.',icon:Icons.search_off),
         for(final item in rows??const <StockBalance>[])
           Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(children:[
               Expanded(child:Text(item.name,style:Theme.of(context).textTheme.titleMedium)),
-              Icon(item.available>0?Icons.check_circle_outline:Icons.warning_amber_rounded,
-                color:item.available>0?Colors.green.shade700:Theme.of(context).colorScheme.error),
+              ScreenPill(item.available>0?'متاح':item.available<0?'رصيد سالب':'نفد',
+                color:item.available>0?const Color(0xff117257):Theme.of(context).colorScheme.error),
             ]),
             Text(item.unit),
             if(item.code.isNotEmpty)Text(item.code),
             const SizedBox(height:8),
-            Row(children:[metric('فعلي',item.onHand),metric('محجوز',item.reserved),metric('متاح',item.available)]),
+            Row(children:[metric('فعلي',item.onHand),metric('محجوز',item.reserved,color:const Color(0xff986200)),metric('متاح',item.available,color:item.available>0?const Color(0xff117257):Theme.of(context).colorScheme.error)]),
             if(item.available<0)const Text('رصيد متاح سالب — يحتاج مراجعة.'),
+            const SizedBox(height:5),
+            Wrap(spacing:6,runSpacing:4,children:[
             if(widget.service is StockHistoryService)
               OutlinedButton.icon(onPressed:busy?null:()=>openHistory(item),
                 icon:const Icon(Icons.history),label:const Text('حركات الصنف')),
@@ -164,11 +174,14 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
             if(item.canCount&&widget.service is StockScrapService)
               OutlinedButton.icon(onPressed:busy?null:()=>openScrap(item),
                 icon:const Icon(Icons.remove_circle_outline),label:const Text('تسجيل التالف')),
+            ]),
             if(item.tracking!='none')Text(item.tracking=='lot'?'متتبع بالدفعة':'متتبع بالرقم التسلسلي'),
           ]))),
-        if(page?.next!=null)TextButton(onPressed:busy?null:()=>load(after:page!.next!),child:const Text('أصناف أخرى')),
+        if(page!=null&&(page!.next!=null||trail.previous!=null))PageControls(number:trail.number,
+          previous:busy||trail.previous==null?null:()=>load(after:trail.previous!,back:true),
+          next:busy||page!.next==null?null:()=>load(after:page!.next!)),
         const Text('أرصدة أصلية داخل المستودع، لا تشمل مخزون الغير. تتم تسوية الجرد من شاشة مستقلة بعد التأكيد.'),
-      ])),
+      ]))),
     ]);
     if(widget.embedded)return content;
     return Scaffold(appBar:AppBar(title:const Text('مخزون البقالة'),actions:[refresh]),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 
 const workInk = Color(0xff103e42);
 const workMint = Color(0xffd9f5ea);
@@ -38,16 +39,9 @@ class WorkNotice extends StatelessWidget {
   const WorkNotice(this.text, {super.key, this.retry});
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
-    child: Column(children: [
-      Icon(retry == null ? Icons.inbox_outlined : Icons.cloud_off_outlined,
-        color: workInk, size: 36),
-      const SizedBox(height: 10),
-      Text(text, textAlign: TextAlign.center),
-      if (retry != null) TextButton(onPressed: retry, child: const Text('حاول مجددًا')),
-    ]),
-  );
+  Widget build(BuildContext context) => retry == null
+    ? ScreenEmpty(text)
+    : ScreenNotice(text,error:true,actionLabel:'حاول مجددًا',onAction:retry);
 }
 
 class WorkSummary extends StatelessWidget {

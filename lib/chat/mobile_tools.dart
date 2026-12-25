@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 import 'odoo_discuss.dart';
 import 'remote_catalog_panel.dart' show formatOdooQuantity;
 
@@ -44,6 +45,7 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
   int epoch=0;
   String query='';
   final searchController=TextEditingController();
+  final scrollController=ScrollController();
   final List<int?> previousPages=[];
   int? currentCursor;
   String? notice;
@@ -52,7 +54,7 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
   @override
   void initState(){super.initState(); WidgetsBinding.instance.addObserver(this);reload();}
   @override
-  void dispose(){WidgetsBinding.instance.removeObserver(this);epoch++;searchController.dispose();super.dispose();}
+  void dispose(){WidgetsBinding.instance.removeObserver(this);epoch++;searchController.dispose();scrollController.dispose();super.dispose();}
   @override
   void didChangeAppLifecycleState(AppLifecycleState state){
     active=state==AppLifecycleState.resumed;
@@ -74,6 +76,9 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
         if(previous&&previousPages.isNotEmpty){previousPages.removeLast();}
         else if(target!=null&&target!=currentCursor){previousPages.add(currentCursor);}
         currentCursor=target;data=result;uncertain=false;updated=DateTime.now();
+      });
+      if(term!=null||cursor!=null||previous)WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted&&token==epoch&&scrollController.hasClients)scrollController.jumpTo(0);
       });
     }catch(e){
       if(mounted&&token==epoch)setState(()=>notice=e is ChatFailure?e.message:'تعذّر تحديث البيانات. تحقق من الاتصال والصلاحيات وتفعيل الإضافة.');
@@ -99,25 +104,25 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
   Future<void> open(Widget page)async{
     if(!mounted||busy)return;
     await Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
-    if(mounted)await reload();
+    if(mounted)await reload(cursor:currentCursor);
   }
   Widget rows(List<Map> items,EntryBuilder build,{dynamic next,String empty='لا توجد نتائج.'})=>
     Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      if(items.isEmpty)Padding(padding:const EdgeInsets.all(18),child:Text(empty)),
-      for(final item in items)Card(child:Padding(padding:const EdgeInsets.all(12),child:build(this,item))),
-      if(next is int)OutlinedButton(onPressed:()=>reload(cursor:next),child:const Text('الصفحة التالية')),
+      if(items.isEmpty)ScreenEmpty(empty,icon:widget.search==null?Icons.inbox_outlined:Icons.search_off),
+      for(final item in items)Card(margin:const EdgeInsets.only(bottom:8),child:Padding(padding:const EdgeInsets.all(12),child:build(this,item))),
+      if(next is int)OutlinedButton.icon(onPressed:busy||uncertain?null:()=>reload(cursor:next),icon:const Icon(Icons.chevron_left),label:const Text('الصفحة التالية')),
     ]);
   @override
   Widget build(BuildContext context){
     Widget? body;
     if(data!=null){
-      try{body=widget.content(this,data);}catch(_){body=const Text('لم تصل البيانات بالشكل المتوقع. حدّث الإضافة.');}
+      try{body=widget.content(this,data);}catch(_){body=const ScreenNotice('لم تصل البيانات بالشكل المتوقع. حدّث الإضافة.',error:true);}
     }
-    return Scaffold(appBar:AppBar(title:Text(widget.title),actions:[
+    return Scaffold(appBar:AppBar(title:Text(widget.title,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
       if(widget.onLogout!=null)IconButton(tooltip:'خروج',icon:const Icon(Icons.logout),onPressed:widget.onLogout),
       IconButton(tooltip:'تحديث',onPressed:busy?null:()=>reload(),icon:const Icon(Icons.refresh))]),
       body:SafeArea(child:RefreshIndicator(onRefresh:()=>reload(),child:ListView(
-        physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.all(14),children:[
+        controller:scrollController,physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(12,10,12,24),children:[
         if(widget.header!=null)widget.header!(this),
         if(widget.search!=null)Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(
           controller:searchController,enabled:!busy,maxLength:100,textInputAction:TextInputAction.search,
@@ -127,12 +132,15 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
             suffixIcon:searchController.text.isEmpty?null:IconButton(tooltip:'مسح البحث',icon:const Icon(Icons.close),
               onPressed:busy?null:(){searchController.clear();reload(term:'');})),
           onSubmitted:(text)=>reload(term:text.trim()))),
-        if(busy)const LinearProgressIndicator(),
-        if(updated!=null&&widget.header==null)Text('آخر تحديث محلي · ${TimeOfDay.fromDateTime(updated!).format(context)}',
-          style:Theme.of(context).textTheme.bodySmall),
-        if(busy&&uncertain)const Text('بانتظار نتيجة الخادم…'),
-        if(notice!=null)Padding(padding:const EdgeInsets.all(12),child:Text(notice!)),
-        if(!busy&&data==null)OutlinedButton(onPressed:()=>reload(),child:const Text('تحديث الحالة')),
+        if(busy)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
+        if(updated!=null&&widget.header==null&&!busy&&data!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Row(children:[
+          const Icon(Icons.sync,size:14),const SizedBox(width:5),
+          Expanded(child:Text('آخر تحديث · ${TimeOfDay.fromDateTime(updated!).format(context)}',style:Theme.of(context).textTheme.bodySmall)),
+          if(currentCursor!=null||previousPages.isNotEmpty)Text('صفحة ${previousPages.length+1}',style:Theme.of(context).textTheme.labelSmall),
+        ])),
+        if(busy&&uncertain)const ScreenNotice('بانتظار نتيجة الخادم…'),
+        if(notice!=null)ScreenNotice(notice!,error:!busy&&data==null),
+        if(!busy&&data==null)OutlinedButton.icon(onPressed:()=>reload(),icon:const Icon(Icons.refresh),label:const Text('تحديث الحالة')),
         if(previousPages.isNotEmpty&&!busy&&data!=null)Align(alignment:AlignmentDirectional.centerStart,
           child:OutlinedButton.icon(onPressed:uncertain?null:()=>reload(previous:true),
             icon:const Icon(Icons.chevron_right),label:const Text('الصفحة السابقة'))),
@@ -143,12 +151,13 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
 
 Widget info(String title,String detail,{List<Widget> actions=const []})=>Column(
   crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Text(title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700)),
-    if(detail.isNotEmpty)Text(detail),
-    if(actions.isNotEmpty)Wrap(spacing:8,runSpacing:4,children:actions),
+    Text(title,style:const TextStyle(fontSize:15,fontWeight:FontWeight.w800)),
+    if(detail.isNotEmpty)Padding(padding:const EdgeInsets.only(top:4),child:Text(detail,style:const TextStyle(fontSize:13,height:1.4))),
+    if(actions.isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),child:Wrap(spacing:6,runSpacing:4,children:actions)),
   ]);
 
-Widget option(String text,VoidCallback action)=>OutlinedButton(onPressed:action,child:Text(text));
+Widget option(String text,VoidCallback action)=>OutlinedButton(onPressed:action,
+  style:OutlinedButton.styleFrom(minimumSize:const Size(0,42),padding:const EdgeInsets.symmetric(horizontal:12)),child:Text(text));
 
 String amount(num n){
   final parts=formatOdooQuantity(n).split('.');

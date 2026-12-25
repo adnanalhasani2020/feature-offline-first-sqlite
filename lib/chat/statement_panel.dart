@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
 import 'statement_service.dart';
 import 'report_period_controls.dart';
@@ -77,7 +78,7 @@ class _StatementPanelState extends State<StatementPanel> {
         label: 'عرض كشف الحساب', onChanged: changePeriod, onLoad: () => load()),
       if (busy) const LinearProgressIndicator(),
       Expanded(child: ListView(padding: const EdgeInsets.all(8), children: [
-        if (error != null) Text(error!),
+        if (error != null) ScreenNotice(error!,error:true,actionLabel:'إعادة المحاولة',onAction:()=>load()),
         if (result != null) ...[
           Text('كشف الحساب • حساب ${widget.account}', style: Theme.of(context).textTheme.titleMedium),
           Text('الفترة: $start — $end'),
@@ -96,7 +97,7 @@ class _StatementPanelState extends State<StatementPanel> {
           ],
           if (result.includesLegacy) const Text('يتضمن حسابات سابقة مرتبطة بموافقة معتمدة.'),
           Text('صفحة $pageNumber — القيم بعملة ${result.currency}'),
-          if (result.rows.isEmpty) const Text('لا توجد حركات في هذه الفترة.'),
+          if (result.rows.isEmpty) const ScreenEmpty('لا توجد حركات في هذه الفترة.',icon:Icons.receipt_long_outlined),
           for (var i = 0; i < result.rows.length; i += 25)
             MatjariTableSurface(key: ValueKey('statement:$pageNumber:$i'),
               headers: const ['التاريخ','المستند','مدين','دائن','صافي الحركة','المصدر'],

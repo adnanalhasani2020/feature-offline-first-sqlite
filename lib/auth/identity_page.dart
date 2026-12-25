@@ -17,6 +17,7 @@ class _IdentityPageState extends State<IdentityPage> {
   final number=TextEditingController(), code=TextEditingController(), password=TextEditingController();
   String channel='whatsapp';
   String? notice;
+  bool noticeIsError=true;
   bool busy=false,changing=false,success=false,resending=false;
   PhoneIdentityFlow get flow=>widget.flow;
   @override
@@ -26,7 +27,7 @@ class _IdentityPageState extends State<IdentityPage> {
   Future<void> run(Future<void> Function() work,{bool completed=false})async{
     if(busy)return;
     FocusManager.instance.primaryFocus?.unfocus();
-    setState((){busy=true;notice=null;success=false;});
+    setState((){busy=true;notice=null;noticeIsError=true;success=false;});
     try{
       await work();
       if(!mounted)return;
@@ -53,13 +54,13 @@ class _IdentityPageState extends State<IdentityPage> {
                 builder: (_) => WhatsAppDialog(widget.api!, s.verified ? 'password' : 'link'));
               if (!mounted || ok != true) return;
               if (s.verified) {
-                setState(() => notice = 'حُفظت كلمة المرور. يمكنك الدخول بها أو برمز واتساب.');
+                setState(() {noticeIsError=false;notice='حُفظت كلمة المرور. يمكنك الدخول بها أو برمز واتساب.';});
               } else {
                 await run(flow.refresh);
               }
             }),
         if(busy)const LinearProgressIndicator(),
-        if(notice!=null)AccountNotice(notice!),
+        if(notice!=null)AccountNotice(notice!,error:noticeIsError),
         if(success)const AccountNotice('تم توثيق رقم الجوال وحفظ هوية الحساب.',error:false),
         if(s!=null&&s.verified)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -72,6 +73,7 @@ class _IdentityPageState extends State<IdentityPage> {
           const Text('رقم الجوال'),SelectableText(s.phone!,textDirection:TextDirection.ltr),
         ]))),
         if(s!=null&&showStart)...[
+          if(!s.verified&&widget.api!=null)const Padding(padding:EdgeInsets.only(top:12,bottom:8),child:Text('التحقق عبر مزوّد الرسائل البديل',style:TextStyle(fontWeight:FontWeight.bold))),
           if(!s.verified)const AccountNotice('رقم الجوال غير موثق. أدخل رقمك الدولي وكلمة مرور حسابك الحالي.',error:false),
           TextField(controller:number,enabled:!busy,keyboardType:TextInputType.phone,textDirection:TextDirection.ltr,
             maxLength:30,decoration:const InputDecoration(labelText:'رقم الجوال مع مفتاح الدولة',hintText:'+967…',prefixIcon:Icon(Icons.phone_outlined))),

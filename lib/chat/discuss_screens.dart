@@ -814,19 +814,21 @@ class _WorkHomeState extends State<WorkHome> {
       }
       final rows = snapshot.data ?? const <({int id, String name, bool manager, bool invoice})>[];
       final api = widget.api;
-      final active = api.workspace;
-      if (active != null && !rows.contains(active)) {
-        return SafeArea(child: Center(child: FilledButton(
-          onPressed: () => setState(() {
-            api.workspace = null;
-            choices = api.workspaces();
-          }),
-          child: const Text('تعذر تأكيد صلاحيات العمل، العودة لحسابي'),
-        )));
+      final selected = api.workspace;
+      final active = selected==null?null:rows.where((row)=>row.id==selected.id&&row.manager==selected.manager&&row.invoice==selected.invoice).firstOrNull;
+      if (selected != null && (snapshot.hasError || active==null)) {
+        return SafeArea(child: Center(child: Padding(padding:const EdgeInsets.all(20),child:Column(mainAxisSize:MainAxisSize.min,children:[
+          const Icon(Icons.lock_outline,size:36),const SizedBox(height:12),
+          const Text('تعذر تأكيد صلاحيات جهة العمل',textAlign:TextAlign.center),
+          const SizedBox(height:12),
+          FilledButton.icon(onPressed:()=>setState(()=>choices=api.workspaces()),icon:const Icon(Icons.refresh),label:const Text('إعادة المحاولة')),
+          TextButton(onPressed:()=>setState((){api.workspace=null;choices=api.workspaces();}),child:const Text('العودة لحسابي الشخصي')),
+        ]))));
       }
+      if(active!=null&&active!=selected)api.workspace=active;
       Future<void> switchAccount() async {
         final id = await showModalBottomSheet<int>(
-          context: context, showDragHandle: true, useSafeArea: true,
+          context: context, showDragHandle: true, useSafeArea: true, isScrollControlled: true,
           builder: (ctx) {
             Widget option(int id, String title, String role, IconData icon) {
               final selected = id == (active?.id ?? 0);
@@ -838,13 +840,13 @@ class _WorkHomeState extends State<WorkHome> {
                 onTap: () => Navigator.pop(ctx, id),
               );
             }
-            return SafeArea(child: ListView(shrinkWrap: true, children: [
+            return SafeArea(child: ConstrainedBox(constraints:BoxConstraints(maxHeight:MediaQuery.sizeOf(ctx).height*.72),child:ListView(shrinkWrap: true, children: [
               const ListTile(title: Text('اختيار الحساب', style: TextStyle(
                 fontSize: 20, fontWeight: FontWeight.bold))),
               option(0, 'حسابي الشخصي', 'التسوق والدعوات', Icons.person_outline),
               for (final row in rows)
                 option(row.id, row.name, row.manager ? 'إدارة' : 'موظف', Icons.storefront),
-            ]));
+            ])));
           },
         );
         if (!mounted || id == null || id == (active?.id ?? 0)) return;
@@ -893,6 +895,16 @@ class _WorkHomeState extends State<WorkHome> {
                 if (value == 'team' && active != null && active.manager) {
                   Navigator.push(context, MaterialPageRoute(
                     builder: (_) => TeamPage(api, active.id, active.name)));
+                } else if (value == 'identity') {
+                  Navigator.push(context,MaterialPageRoute(builder:(_)=>IdentityPage.forApi(api)));
+                } else if (active==null&&value=='family') {
+                  Navigator.push(context,MaterialPageRoute(builder:(_)=>familyPage(api)));
+                } else if (active==null&&value=='directory') {
+                  Navigator.push(context,MaterialPageRoute(builder:(_)=>storeDirectory(api)));
+                } else if (active==null&&value=='accounts') {
+                  Navigator.push(context,MaterialPageRoute(builder:(_)=>accountRequests(api)));
+                } else if (active==null&&value=='credit') {
+                  Navigator.push(context,MaterialPageRoute(builder:(_)=>creditAccounts(api)));
                 } else if (value == 'refresh') {
                   setState(() { choices = api.workspaces(); });
                 } else if (value == 'logout') {
@@ -900,6 +912,13 @@ class _WorkHomeState extends State<WorkHome> {
                 }
               },
               itemBuilder: (_) => [
+                const PopupMenuItem(value:'identity',child:Text('حسابي وهويتي')),
+                if(active==null)...const [
+                  PopupMenuItem(value:'directory',child:Text('دليل المتاجر')),
+                  PopupMenuItem(value:'accounts',child:Text('طلبات حساباتي')),
+                  PopupMenuItem(value:'family',child:Text('أسرتي')),
+                  PopupMenuItem(value:'credit',child:Text('ائتماني')),
+                ],
                 if (active?.manager == true)
                   const PopupMenuItem(value: 'team', child: Text('الدعوات الخارجية')),
                 const PopupMenuItem(value: 'refresh', child: Text('تحديث جهات العمل')),

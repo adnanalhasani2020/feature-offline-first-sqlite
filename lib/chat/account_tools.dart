@@ -1,41 +1,128 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
+import '../auth/identity_page.dart';
 import 'odoo_discuss.dart';
 import 'mobile_tools.dart';
 
 const accountLabels={'pending':'بانتظار الموافقة','active':'نشط','suspended':'معلّق',
   'withdrawn':'مسحوب','rejected':'مرفوض','closed':'مغلق','declined':'مرفوض','removed':'تمت الإزالة'};
 
-Widget storeDirectory(OdooDiscuss api)=>ToolPage(title:'البحث عن متجر',search:'اكتب اسم المتجر ثم اضغط بحث',
-  load:(query,cursor)=>api.mobile(MobileAction.directory,{'query':query,'after_id':cursor??0}),
-  content:(s,data)=>s.rows(records(data['rows']),(s,r)=>info(r['name'] as String,
-    [r['city'],r['country']].whereType<String>().join('، '),actions:[
-      option('طلب فتح حساب',()=>s.run('إرسال طلب إلى ${r["name"]}؟','يفتح الحساب بعد موافقة المتجر.',() async{
-        final a=await api.mobile(MobileAction.request,{'company_id':r['id']});
-        if(a['company_id']!=r['id']||!accountLabels.containsKey(a['state']))throw const FormatException();
-        return 'حالة حسابك لدى ${r["name"]} · ${accountLabels[a["state"]]}';
-      }))
-    ]),next:data['next_after_id'],empty:'لم نجد متجرًا متاحًا بهذا الاسم.'));
+const _activities = {'':'جميع الأنشطة','grocery':'بقالة وغذاء','retail':'تجزئة',
+  'wholesale':'جملة','restaurant':'مطعم','services':'خدمات','other':'أخرى'};
 
-Widget accountRequests(OdooDiscuss api,{int? company})=>ToolPage(
-  title:company==null?'طلبات حساباتي':'طلبات العملاء',
-  load:(_,cursor)=>api.mobile(MobileAction.accounts,{'state':'pending',
-    if(company!=null)'company_id':company,if(cursor!=null)'before_id':cursor}),
-  content:(s,data)=>s.rows(records(data['rows']),(s,r){
-    final own=r['origin']==(company==null?'customer':'merchant');
-    final name=company==null?r['merchant']:r['customer']??'دعوة رقم ${r["id"]}';
-    final choices=own?{'withdraw':'سحب الطلب'}:{'accept':'قبول','reject':'رفض'};
-    return info('$name',own?'بانتظار الطرف الآخر':'بحاجة إلى قرارك',actions:[
-      if(r['state']=='pending'&&(company==null||r['company_id']==company))
-        for(final a in choices.entries)option(a.value,()=>s.run(a.value,'$name · ${a.value} طلب ربط الحساب؟',()async{
-          final result=await api.mobile(MobileAction.accountDecision,{'account_id':r['id'],'revision':r['revision'],
-            'action':a.key,if(company!=null)'company_id':company});
-          if(result['id']!=r['id']||result['state']!={'accept':'active','reject':'rejected','withdraw':'withdrawn'}[a.key]){
-            throw const FormatException();
-          }
-          return 'حُدّثت حالة الطلب.';
-        }))
-    ]);
-  },next:data['next_before_id'],empty:'لا توجد طلبات معلّقة.'));
+Widget storeDirectory(OdooDiscuss api) => _StoreDirectory(api);
+
+class _StoreDirectory extends StatefulWidget {
+  final OdooDiscuss api;
+  const _StoreDirectory(this.api);
+  @override
+  State<_StoreDirectory> createState() => _StoreDirectoryState();
+}
+
+class _StoreDirectoryState extends State<_StoreDirectory> {
+  String activity = '', city = '';
+  @override
+  Widget build(BuildContext context) => ToolPage(title:'دليل المتاجر',search:'اسم المتجر',
+    load:(query,cursor)=>widget.api.mobile(MobileAction.directory,{'query':query,
+      'after_id':cursor??0,if(activity.isNotEmpty)'activity':activity,if(city.isNotEmpty)'city':city}),
+    header:(s)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Card(margin:const EdgeInsets.only(bottom:8),child:ExpansionTile(
+        leading:const Icon(Icons.tune),title:const Text('تصفية المتاجر'),
+        subtitle:Text([_activities[activity]!,if(city.isNotEmpty)city].join(' · ')),
+        childrenPadding:const EdgeInsets.fromLTRB(12,0,12,12),
+        children:[
+          DropdownButtonFormField<String>(
+            key:ValueKey(activity),initialValue:activity,isExpanded:true,decoration:const InputDecoration(labelText:'النشاط التجاري'),
+            items:[for(final a in _activities.entries)DropdownMenuItem(value:a.key,child:Text(a.value))],
+            onChanged:s.busy?null:(value){
+              setState(()=>activity=value??'');s.reload(term:s.query);
+            }),
+          const SizedBox(height:8),
+          OutlinedButton.icon(icon:const Icon(Icons.location_city_outlined),
+            label:Text(city.isEmpty?'تحديد المدينة':city),onPressed:s.busy?null:()async{
+              final value=await ask(context,'اسم المدينة');
+              if(value==null||!mounted||!s.mounted||s.busy)return;
+              setState(()=>city=value);s.reload(term:s.query);
+            }),
+          if(activity.isNotEmpty||city.isNotEmpty)
+            TextButton(onPressed:s.busy?null:(){
+              setState((){city='';activity='';});s.reload(term:s.query);
+            },child:const Text('مسح الفلاتر')),
+        ],
+      )),
+      OutlinedButton.icon(icon:const Icon(Icons.receipt_long_outlined),label:const Text('طلبات حساباتي'),
+        onPressed:s.busy?null:()=>s.open(accountRequests(widget.api))),
+      if(s.notice!=null&&s.data==null)OutlinedButton.icon(
+        icon:const Icon(Icons.verified_user_outlined),label:const Text('مراجعة توثيق رقم الجوال'),
+        onPressed:s.busy?null:()=>s.open(IdentityPage.forApi(widget.api))),
+    ]),
+    content:(s,data)=>s.rows(records(data['rows']),(s,r)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[
+        CircleAvatar(backgroundColor:Theme.of(context).colorScheme.primaryContainer,
+          child:const Icon(Icons.storefront_outlined)),
+        const SizedBox(width:10),
+        Expanded(child:info(r['name'] as String,
+          [if(_activities.containsKey(r['activity']))_activities[r['activity']],
+            r['city'],r['country']].whereType<String>().join(' · '))),
+      ]),
+      const SizedBox(height:10),
+      FilledButton.tonalIcon(icon:const Icon(Icons.person_add_alt),label:const Text('طلب فتح حساب'),
+        onPressed:()=>s.run('إرسال طلب إلى ${r["name"]}؟','يفتح الحساب بعد موافقة المتجر.',()async{
+          final a=await widget.api.mobile(MobileAction.request,{'company_id':r['id']});
+          if(a['company_id']!=r['id']||!accountLabels.containsKey(a['state']))throw const FormatException();
+          return 'حالة حسابك لدى ${r["name"]} · ${accountLabels[a["state"]]}';
+        })),
+    ]),next:data['next_after_id'],empty:'لا توجد متاجر تطابق البحث أو الفلاتر الحالية.'));
+}
+
+Widget accountRequests(OdooDiscuss api,{int? company})=>_AccountRequests(api,company);
+class _AccountRequests extends StatefulWidget {
+  final OdooDiscuss api;
+  final int? company;
+  const _AccountRequests(this.api,this.company);
+  @override
+  State<_AccountRequests> createState()=>_AccountRequestsState();
+}
+
+class _AccountRequestsState extends State<_AccountRequests> {
+  String filter='pending';
+  static const filters={'':'كل الحسابات','pending':'بانتظار الموافقة','active':'نشطة',
+    'suspended':'معلّقة','rejected':'مرفوضة','withdrawn':'مسحوبة','closed':'مغلقة'};
+  @override
+  Widget build(BuildContext context){
+    final company=widget.company;
+    return ToolPage(title:company==null?'طلبات حساباتي':'طلبات العملاء',
+      search:company==null?'بحث باسم المتجر':'بحث باسم العميل',
+      load:(query,cursor)=>widget.api.mobile(MobileAction.accounts,{
+        if(filter.isNotEmpty)'state':filter,'query':query,
+        if(company!=null)'company_id':company,if(cursor!=null)'before_id':cursor}),
+      header:(s)=>Padding(padding:const EdgeInsets.only(bottom:8),child:DropdownButtonFormField<String>(
+        initialValue:filter,isExpanded:true,decoration:const InputDecoration(labelText:'حالة الحساب'),
+        items:[for(final f in filters.entries)DropdownMenuItem(value:f.key,child:Text(f.value))],
+        onChanged:s.busy?null:(value){setState(()=>filter=value??'');s.reload(term:s.query);})),
+      content:(s,data)=>s.rows(records(data['rows']),(s,r){
+        final own=r['origin']==(company==null?'customer':'merchant');
+        final name=company==null?r['merchant']:r['customer']??'دعوة رقم ${r["id"]}';
+        final choices=own?{'withdraw':'سحب الطلب'}:{'accept':'قبول','reject':'رفض'};
+        final pending=r['state']=='pending';
+        return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[Expanded(child:Text('$name',style:const TextStyle(fontSize:15,fontWeight:FontWeight.w800))),
+            ScreenPill(accountLabels[r['state']]??'قيد التحقق',
+              color:r['state']=='active'?const Color(0xff117257):pending?const Color(0xff986200):const Color(0xff64748b))]),
+          if(pending)Padding(padding:const EdgeInsets.only(top:6),child:Text(own?'بانتظار الطرف الآخر':'بحاجة إلى قرارك')),
+          if(pending&&(company==null||r['company_id']==company))
+            Padding(padding:const EdgeInsets.only(top:8),child:Wrap(spacing:6,runSpacing:4,children:[
+              for(final a in choices.entries)option(a.value,()=>s.run(a.value,'$name · ${a.value} طلب ربط الحساب؟',()async{
+                final result=await widget.api.mobile(MobileAction.accountDecision,{'account_id':r['id'],'revision':r['revision'],
+                  'action':a.key,if(company!=null)'company_id':company});
+                if(result['id']!=r['id']||result['state']!={'accept':'active','reject':'rejected','withdraw':'withdrawn'}[a.key])throw const FormatException();
+                return 'حُدّثت حالة الطلب.';
+              }))
+            ])),
+        ]);
+      },next:data['next_before_id'],empty:'لا توجد حسابات في هذه الحالة.'));
+  }
+}
 
 Widget creditAccounts(OdooDiscuss api)=>ToolPage(title:'ائتماني لدى المتاجر',
   load:(_,cursor)=>api.mobile(MobileAction.policies),

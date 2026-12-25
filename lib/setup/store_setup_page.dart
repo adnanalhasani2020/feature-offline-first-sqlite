@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 import '../chat/catalog_admin_panel.dart';
 import '../chat/mobile_tools.dart' show ToolPage, approve, ask;
 import '../chat/odoo_discuss.dart' show OdooDiscuss, MobileTools, ChatFailure;
@@ -20,7 +21,7 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
       final theme = Theme.of(state.context);
       Widget tile(IconData icon, String title, String detail, Widget Function() page) =>
         Card(elevation: 0, child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
           leading: CircleAvatar(backgroundColor: theme.colorScheme.primaryContainer,
             child: Icon(icon, color: theme.colorScheme.onPrimaryContainer)),
           title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -28,13 +29,11 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
           trailing: const Icon(Icons.chevron_left),
           onTap: () => state.open(page()),
         ));
-      Widget heading(String label) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 20, 8, 6),
-        child: Text(label, style: theme.textTheme.titleMedium));
+      Widget heading(String label) => ScreenSection(label);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
-          margin: const EdgeInsets.only(top: 12),
-          padding: const EdgeInsets.all(20),
+          margin: const EdgeInsets.only(top: 4),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(22),
             gradient: const LinearGradient(colors: [Color(0xff103e42), Color(0xff09695d)])),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -47,6 +46,15 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
               style: const TextStyle(color: Colors.white)),
           ]),
         ),
+        Card(margin:const EdgeInsets.only(top:8),child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          const Text('حالة تجهيز المتجر',style:TextStyle(fontWeight:FontWeight.w800)),const SizedBox(height:8),
+          Wrap(spacing:6,runSpacing:6,children:[
+            ScreenPill(store.listed?'ظاهر في الدليل':'مخفي عن الدليل',icon:store.listed?Icons.visibility:Icons.visibility_off,color:store.listed?const Color(0xff117257):const Color(0xff986200)),
+            ScreenPill(store.text('phone').isNotEmpty?'هاتف مضاف':'هاتف غير مضاف',icon:Icons.phone_outlined),
+            ScreenPill(place.isNotEmpty?'الموقع محدد':'الموقع غير محدد',icon:Icons.location_on_outlined),
+          ]),
+          if(store.admin&&!store.listed)TextButton.icon(onPressed:()=>state.open(StoreEditor(setup:setup,store:store,directory:true)),icon:const Icon(Icons.storefront_outlined),label:const Text('إتاحة المتجر للعملاء')),
+        ]))),
         heading('بيانات المنشأة'),
         tile(Icons.verified_user_outlined, 'حسابي وهويتي', 'توثيق رقم الجوال أو تغييره',
           () => IdentityPage.forApi(api)),
@@ -58,8 +66,7 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
             '${store.activity} · ${store.listed ? "ظاهر في الدليل" : "مخفي عن الدليل"}',
             () => StoreEditor(setup: setup, store: store, directory: true))
         else
-          const Padding(padding: EdgeInsets.all(10),
-            child: Text('تعديل المنشأة وإعدادات الدليل متاح لمسؤول إعدادات أودو.')),
+          const ScreenNotice('تعديل المنشأة وإعدادات الدليل متاح لمسؤول إعدادات أودو.'),
         heading('الأصناف والمخزون'),
         tile(Icons.category_outlined, 'مجموعات الأصناف', 'تصنيف الأصناف وربطها بالمجموعات',
           () => preparationPage(setup,store,SetupKind.categories)),

@@ -1,6 +1,10 @@
 import '../setup/store_setup_page.dart';
 import '../auth/identity_page.dart';
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
+import 'mobile_invoice.dart';
+import 'receivables_dashboard_panel.dart';
+import 'profit_summary_panel.dart';
 import 'account_tools.dart';
 import 'catalog_admin_panel.dart';
 import 'mobile_tools.dart';
@@ -53,13 +57,16 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
           const Icon(Icons.chevron_left,color: Color(0xff6b8883)),
         ]))));
   }
-  Widget section(String name) => Padding(padding:const EdgeInsets.fromLTRB(8,18,8,6),
-    child:Text(name,style:Theme.of(s.context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold)));
+  Widget section(String name) => ScreenSection(name);
   Future<void> showOrders(String stage)async{
     await inbox(stage);
     if(s.mounted)await s.reload();
   }
   return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    if(api.workspace?.id==company&&api.workspace?.invoice==true)...[
+      const SizedBox(height:8),
+      FilledButton.icon(onPressed:()=>s.open(MobileInvoice(api)),icon:const Icon(Icons.receipt_long),label:const Text('فاتورة بيع جديدة')),
+    ],
     section('طلبات العملاء'),
     if(orders is Map)...[
       item(Icons.shopping_bag_outlined,'طلبات جديدة',orders['requested']??0,()=>showOrders('requested')),
@@ -73,7 +80,12 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
     if(counts!=null)...[
       item(Icons.article_outlined,'سندات تحتاج ردك',counts.review,()=>s.open(voucherQueue(api,company,false))),
       item(Icons.payments_outlined,'بانتظار المحاسب',counts.accounting,()=>s.open(voucherQueue(api,company,true))),
-    ]else const Text('تعذّر تحديث عدّاد السندات.'),
+    ]else const ScreenNotice('تعذّر تحديث عدّاد السندات.'),
+    if(api.workspace?.id==company&&api.workspace?.manager==true)...[
+      section('الشؤون المالية'),
+      item(Icons.account_balance_wallet_outlined,'مديونيات العملاء',null,()=>s.open(Scaffold(appBar:AppBar(title:const Text('مديونيات العملاء')),body:SafeArea(child:ReceivablesDashboardPanel(service:api,company:company))))),
+      item(Icons.insights_outlined,'ملخص الأرباح',null,()=>s.open(Scaffold(appBar:AppBar(title:const Text('ملخص الأرباح')),body:SafeArea(child:ProfitSummaryPanel(service:api,company:company))))),
+    ],
     if(data['stock']==true||data['catalog']==true)section('إدارة المتجر'),
     if(data['stock']==true)item(Icons.inventory_2_outlined,
       data['expiry']==null?'المخزون والاستلام':'أرصدة تتطلب مراجعة الصلاحية خلال 30 يومًا',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 import 'catalog_admin.dart';
 import 'catalog_create_panel.dart';
 import 'catalog_image_panel.dart';
@@ -18,6 +19,8 @@ class CatalogAdminPanel extends StatefulWidget {
 }
 class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindingObserver{
   final query=TextEditingController();
+  final trail=PageTrail();
+  final scroll=ScrollController();
   CatalogAdminPage? page;
   String status='all',term='';
   String? notice;
@@ -35,14 +38,15 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
       setState((){page=null;busy=false;notice=null;reviewing=false;});
     }else{load();}
   }
-  Future<void> load({int after=0})async{
+  Future<void> load({int after=0,bool back=false})async{
     if(busy||reviewing||!foreground)return;
     final token=++generation;
-    if(after==0)term=query.text.trim();
+    if(after==0&&!back)term=query.text.trim();
     setState((){busy=true;page=null;notice=null;});
     try{
       final result=await widget.service.adminCatalog(widget.company,term,status,after:after);
-      if(mounted&&token==generation&&foreground)setState(()=>page=result);
+      if(mounted&&token==generation&&foreground){setState((){page=result;trail.loaded(after,back:back);});
+        WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&token==generation&&scroll.hasClients)scroll.jumpTo(0);});}
     }catch(_){
       if(mounted&&token==generation)setState(()=>notice='تعذر تحميل الأصناف. يلزم إذن إدارة المبيعات وتفعيل الإضافة في أودو.');
     }finally{
@@ -57,7 +61,7 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
     final change=await showDialog<Map<String,dynamic>>(context:context,builder:(context)=>
       StatefulBuilder(builder:(context,update){
         final parsed=parseOdooQuantity(input,15,maximum:1000000000000,allowZero:true);
-        return AlertDialog(
+        return AlertDialog(scrollable:true,
           title:Text(publication?(product.published?'إخفاء الصنف':'نشر الصنف'):'تعديل سعر البيع الأساسي'),
           content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(product.name),
@@ -140,7 +144,7 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
       const SnackBar(content:Text('تم التحقق من الصنف في أودو. يمكنك نشره بعد مراجعته.')));
   }
   @override
-  void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);query.dispose();super.dispose();}
+  void dispose(){generation++;WidgetsBinding.instance.removeObserver(this);query.dispose();scroll.dispose();super.dispose();}
   @override
   Widget build(BuildContext context){
     final actions=<Widget>[
@@ -165,21 +169,23 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
         ChoiceChip(label:Text(f.value),selected:status==f.key,onSelected:busy||reviewing?null:(v){
           if(v){setState(()=>status=f.key);load();}
         })]),
-      const Padding(padding:EdgeInsets.all(8),child:Text('سعر البيع الأساسي؛ الأسعار النهائية للعملاء من أودو.')),
+      Padding(padding:const EdgeInsets.fromLTRB(12,8,12,0),child:Row(children:[
+        if(page!=null)ScreenPill('${page!.rows.length} صنف في الصفحة',icon:Icons.inventory_2_outlined),
+        const Spacer(),const Flexible(child:Text('السعر الأساسي',style:TextStyle(fontSize:11))),
+      ])),
       if(busy)const LinearProgressIndicator(),
-      if(notice!=null)Padding(padding:const EdgeInsets.all(12),child:Text(notice!)),
-      Expanded(child:ListView(padding:const EdgeInsets.all(12),children:[
-        if(page?.rows.isEmpty==true)const Text('لا توجد أصناف مطابقة.'),
+      if(notice!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12),child:ScreenNotice(notice!,error:true,actionLabel:'إعادة المحاولة',onAction:()=>load())),
+      Expanded(child:RefreshIndicator(onRefresh:()=>load(),child:ListView(controller:scroll,physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(12,8,12,86),children:[
+        if(page?.rows.isEmpty==true)const ScreenEmpty('لا توجد أصناف مطابقة.',icon:Icons.search_off),
         for(final item in page?.rows??const <CatalogAdminProduct>[])
           Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Row(children:[
-              const Icon(Icons.inventory_2_outlined),const SizedBox(width:8),
+              CircleAvatar(radius:18,backgroundColor:Theme.of(context).colorScheme.primaryContainer,child:const Icon(Icons.inventory_2_outlined,size:19)),const SizedBox(width:8),
               Expanded(child:Text(item.name,style:Theme.of(context).textTheme.titleMedium)),
-              Icon(item.published?Icons.visibility_outlined:Icons.visibility_off_outlined,
-                semanticLabel:item.published?'منشور':'غير منشور'),
+              ScreenPill(item.published?'منشور':'مخفي',color:item.published?const Color(0xff117257):const Color(0xff64748b)),
             ]),
             const SizedBox(height:8),
-            Text('${formatOdooQuantity(item.price)} ${item.currency} / ${item.unit}',style:Theme.of(context).textTheme.titleLarge),
+            Text('${formatOdooQuantity(item.price)} ${item.currency} / ${item.unit}',style:Theme.of(context).textTheme.titleMedium?.copyWith(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w800)),
             if(item.code.isNotEmpty)Text('الرمز: ${item.code}'),
             if(item.barcode.isNotEmpty)Text('الباركود: ${item.barcode}'),
             Text(item.owned?(item.published?'منشور للعملاء':'غير منشور'):'صنف مشترك — عرض فقط'),
@@ -196,9 +202,10 @@ class _CatalogAdminPanelState extends State<CatalogAdminPanel> with WidgetsBindi
                 child:Text(item.published?'إخفاء':'نشر')),
             ]),
           ]))),
-        if(page?.next!=null)TextButton(onPressed:busy||reviewing?null:()=>load(after:page!.next!),
-          child:const Text('أصناف أخرى')),
-      ])),
+        if(page!=null&&(page!.next!=null||trail.previous!=null))PageControls(number:trail.number,
+          previous:busy||reviewing||trail.previous==null?null:()=>load(after:trail.previous!,back:true),
+          next:busy||reviewing||page!.next==null?null:()=>load(after:page!.next!)),
+      ]))),
     ]);
     if(widget.embedded)return content;
     return Scaffold(appBar:AppBar(title:const Text('أصناف البقالة'),actions:actions),

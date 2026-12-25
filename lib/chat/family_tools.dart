@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'account_tools.dart' show accountLabels;
+import 'account_tools.dart' show accountLabels, storeDirectory;
+import '../ui/screen_parts.dart';
 import 'mobile_tools.dart';
 import 'family_external.dart';
 import 'family_policy.dart';
@@ -14,12 +15,18 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسرتي',load:(_,cursor)=
     onPressed:s.busy?null:()=>s.open(IdentityPage.forApi(api))),
   content:(s,d){
     final owned=records(d['owned']),joined=records(d['memberships']);
+    final activeFamilies=owned.where((f)=>f['archived']==false).toList();
+    final pending=joined.where((m)=>m['state']=='pending').length;
     Future<void> change(MobileAction op,Params p,String label,String name)=>s.run(label,name,()async{
       if(await api.mobile(op,p)!=true)throw const FormatException();
       return 'حُدّثت العضوية.';
     });
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      option('محادثات الأسرة',()=>s.open(MerchantChatDirectory(service:FamilyChatAdapter(api),familyMode:true))),
+      Card(child:Padding(padding:const EdgeInsets.all(14),child:Row(children:[
+        CircleAvatar(backgroundColor:Theme.of(s.context).colorScheme.primaryContainer,child:const Icon(Icons.family_restroom)),
+        const SizedBox(width:10),Expanded(child:info('إدارة الأسرة','${activeFamilies.length} أسرة تديرها · $pending دعوات تنتظر ردك')),
+      ]))),
+      if(activeFamilies.isEmpty&&joined.isEmpty)const ScreenNotice('أنشئ أسرة باسم تختاره، ثم ادعُ أفرادها برقم جوال مسجل وموثق.'),
       FilledButton.icon(icon:const Icon(Icons.group_add_outlined),label:const Text('إنشاء أسرة'),onPressed:()async{
         final name=await ask(s.context,'اسم الأسرة');
         if(name!=null)await s.run('إنشاء أسرة',name,()async{
@@ -28,16 +35,19 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسرتي',load:(_,cursor)=
           return 'تم إنشاء الأسرة.';
         });
       }),
+      OutlinedButton.icon(icon:const Icon(Icons.forum_outlined),label:const Text('محادثات الأسرة'),onPressed:()=>s.open(MerchantChatDirectory(service:FamilyChatAdapter(api),familyMode:true))),
+      if(joined.isNotEmpty)const ScreenSection('عضوياتي ودعواتي'),
       if(joined.isNotEmpty)s.rows(joined,(state,m)=>info(m['family'] as String,
         '${m["owner"]} · ${accountLabels[m["state"]]??"قيد المراجعة"}',actions:[
           if(m['state']=='pending')for(final accept in [true,false])
             option(accept?'قبول الدعوة':'رفض الدعوة',()=>change(MobileAction.respond,
               {'membership_id':m['id'],'accept':accept},accept?'قبول الدعوة':'رفض الدعوة',m['family'] as String)),
           if(m['state']=='active')option('صلاحياتي',()=>s.open(grantList(api,m['family_id'] as int,m,false))),
-          option('تقرير إنفاقي',()=>s.open(FamilyReportPicker(call:api.mobile,family:m['family_id'] as int,name:m['family'] as String,member:m['id'] as int))),
+          if(m['state']=='active')option('تقرير إنفاقي',()=>s.open(FamilyReportPicker(call:api.mobile,family:m['family_id'] as int,name:m['family'] as String,member:m['id'] as int))),
         ])),
-      for(final f in owned)if(f['archived']==false)...[
-        const Divider(),info(f['name'] as String,'',actions:[
+      if(activeFamilies.isNotEmpty)const ScreenSection('الأسر التي أديرها'),
+      for(final f in activeFamilies)...[
+        Card(child:Padding(padding:const EdgeInsets.all(12),child:info(f['name'] as String,'${records(f["members"]).length} عضو مسجل',actions:[
           option('دعوة عضو',()async{
             final phone=await ask(s.context,'جوال مسجّل بمفتاح الدولة',hint:'+967…');
             if(phone!=null)await s.run('إرسال دعوة إلى أسرة ${f["name"]}',phone,()async{
@@ -49,7 +59,7 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسرتي',load:(_,cursor)=
           }),
           option('ميزانية الأسرة',()=>s.open(scopes(api,f['id'] as int,null))),
           option('تقرير الإنفاق',()=>s.open(FamilyReportPicker(call:api.mobile,family:f['id'] as int,name:f['name'] as String))),
-        ]),
+        ]))),
         s.rows(records(f['members']),(state,m)=>info(m['name'] as String,
           accountLabels[m['state']]??'غير متاح',actions:[
             if(m['state']=='active')option('صلاحيات الشراء',()=>s.open(grantList(api,f['id'] as int,m,true))),
@@ -100,11 +110,12 @@ Widget grantList(OdooDiscuss api,int family,Map member,bool owner)=>ToolPage(
   ]));
 
 Widget scopes(OdooDiscuss api,int family,Map? member)=>ToolPage(title:'المتاجر المعتمدة',
+  header:(s)=>s.data is List&&(s.data as List).isEmpty?OutlinedButton.icon(icon:const Icon(Icons.storefront_outlined),label:const Text('البحث عن متجر'),onPressed:s.busy?null:()=>s.open(storeDirectory(api))):const SizedBox.shrink(),
   load:(_,cursor)=>api.mobile(MobileAction.scopes,{'family_id':family}),
   content:(s,d)=>s.rows(records(d),(s,r)=>ListTile(title:Text(r['merchant'] as String),
     subtitle:Text(r['currency'] as String),trailing:const Icon(Icons.chevron_left),
     onTap:()=>s.open(member==null?budget(api,family,r):GrantEditor(api:api,family:family,member:member,store:r))),
-    empty:'لا توجد متاجر معتمدة لتفويض الأسرة.'));
+    empty:'لا توجد متاجر معتمدة لتفويض الأسرة. افتح حسابًا لدى متجر وانتظر الموافقة أولًا.'));
 
 Widget budget(OdooDiscuss api,int family,Map store){
   final fields={'family_id':family,'scope_id':store['id']};

@@ -12,16 +12,18 @@ class AccountLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final compact = MediaQuery.sizeOf(context).width < 370;
-    final inset = compact ? 14.0 : 22.0;
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width < 420 || size.height < 700;
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final inset = compact ? 14.0 : 20.0;
     return Scaffold(
       backgroundColor: const Color(0xfff0f5f3),
       body: SafeArea(child: Center(child: SingleChildScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 18, vertical: 16),
+        padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 18, vertical: keyboard ? 6 : 12),
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 474),
           child: Material(color: Colors.white, borderRadius: BorderRadius.circular(26),
-            clipBehavior: Clip.antiAlias, elevation: 5, shadowColor: const Color(0x330f4543),
+            clipBehavior: Clip.antiAlias, elevation: 2, shadowColor: const Color(0x330f4543),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
                 child: DecoratedBox(decoration: const BoxDecoration(
@@ -33,20 +35,20 @@ class AccountLayout extends StatelessWidget {
                     Padding(padding: EdgeInsets.all(inset), child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Row(children: [
-                          Container(padding: const EdgeInsets.all(9),
+                          Container(padding: EdgeInsets.all(compact?6:8),
                             decoration: BoxDecoration(color: const Color(0xffd0f6df),
                               borderRadius: BorderRadius.circular(14)),
-                            child: const Icon(Icons.storefront_rounded, color: Color(0xff124a43), size: 26)),
+                            child: Icon(Icons.storefront_rounded, color: const Color(0xff124a43), size: compact?22:26)),
                           const SizedBox(width: 10),
                           const Expanded(child: Text('متجري', style: TextStyle(color: Colors.white,
                             fontSize: 21, fontWeight: FontWeight.w800))),
                           if (back) const BackButton(color: Colors.white),
                         ]),
-                        const SizedBox(height: 16),
-                        Text(title, style: const TextStyle(color: Colors.white, fontSize: 24,
-                          height: 1.35, fontWeight: FontWeight.w700)),
+                        SizedBox(height: keyboard?4:10),
+                        Text(title,style:TextStyle(color:Colors.white,fontSize:compact?21:24,
+                          height:1.25,fontWeight:FontWeight.w800)),
                         const SizedBox(height: 5),
-                        Text(detail, style: const TextStyle(color: Color(0xffdcf3ec), height: 1.6)),
+                        Text(detail, style: TextStyle(color: const Color(0xffdcf3ec),height:1.35,fontSize:compact?12:14)),
                         if (progress != null) ...[
                           const SizedBox(height: 16),
                           LinearProgressIndicator(value: progress, color: const Color(0xffffcc7b),
@@ -80,7 +82,10 @@ class AccountNotice extends StatelessWidget {
     margin: const EdgeInsets.only(bottom: 14), padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(color: error ? const Color(0xffffeee8) : const Color(0xffe3f5ee),
       borderRadius: BorderRadius.circular(14)),
-    child: Text(text, style: TextStyle(color: error ? const Color(0xff862e1b) : const Color(0xff105849)))));
+    child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Icon(error?Icons.error_outline:Icons.info_outline,size:19,color:error?const Color(0xff862e1b):const Color(0xff105849)),
+      const SizedBox(width:8),Expanded(child:Text(text,style:TextStyle(color:error?const Color(0xff862e1b):const Color(0xff105849),height:1.4))),
+    ])));
 }
 
 class SecretField extends StatefulWidget {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 import 'package:matjari_a2ui/financial_metrics.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
 import 'receivables_dashboard.dart';
@@ -66,7 +67,7 @@ class _ReceivablesDashboardPanelState extends State<ReceivablesDashboardPanel> w
         onChanged: busy ? null : (value) {setState(() => state = value == 'all' ? null : value); load();}),
       if (busy) const LinearProgressIndicator(),
       Expanded(child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
-        if (error != null) ...[Text(error!), OutlinedButton(onPressed: () => load(), child: const Text('إعادة المحاولة'))],
+        if (error != null) ScreenNotice(error!,error:true,actionLabel:'إعادة المحاولة',onAction:()=>load()),
         if (data != null) ...[
           Text('تاريخ القراءة: ${data.date} • صفحة $pageNumber'),
           Text(data.complete ? 'إجمالي الحسابات المطابقة والمتاحة' : 'إجماليات الحسابات المتاحة في هذه الصفحة فقط'),
@@ -83,7 +84,7 @@ class _ReceivablesDashboardPanelState extends State<ReceivablesDashboardPanel> w
             {'label':'ديون العملاء','value':data.totals['customer_debt']!},
             {'label':'أرصدة لصالح العملاء','value':data.totals['customer_credit']!},
           ]),
-          if (data.rows.isEmpty) const Text('لا توجد حسابات مطابقة.'),
+          if (data.rows.isEmpty) const ScreenEmpty('لا توجد حسابات مطابقة.',icon:Icons.search_off),
           for (final row in data.rows) Card(child: ListTile(
             leading: const Icon(Icons.person_outline),
             title: Text(row.name), subtitle: Text(row.available

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ui/screen_parts.dart';
 import 'package:matjari_a2ui/financial_metrics.dart';
 import 'package:matjari_a2ui/business_catalog.dart';
 import 'profit_summary.dart';
@@ -58,7 +59,7 @@ class _ProfitSummaryPanelState extends State<ProfitSummaryPanel> with WidgetsBin
       if(busy)const LinearProgressIndicator(),
       Expanded(child:ListView(padding:const EdgeInsets.symmetric(vertical:8),children:[
         const Text('ملخص تشغيلي من قيود أودو المرحّلة؛ ليس قائمة مالية قانونية أو كشف تدفقات نقدية.'),
-        if(error!=null)Text(error!),
+        if(error!=null)ScreenNotice(error!,error:true,actionLabel:'إعادة المحاولة',onAction:load),
         if(data!=null&&totals!=null)...[
           const SizedBox(height:8),
           FinancialMetricGrid(currency:data.currency,metrics:[
