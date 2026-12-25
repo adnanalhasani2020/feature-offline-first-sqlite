@@ -5,6 +5,7 @@ import '../ui/screen_parts.dart';
 import 'mobile_invoice.dart';
 import 'sale_history_page.dart';
 import 'merchant_operations_page.dart';
+import 'catalog_tools_page.dart';
 import 'receivables_dashboard_panel.dart';
 import 'profit_summary_panel.dart';
 import 'account_tools.dart';
@@ -87,6 +88,7 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
     if(api.workspace?.id==company&&api.workspace?.manager==true)...[
       section('الشؤون المالية'),
       item(Icons.dashboard_customize_outlined,'إدارة المشتريات والمحاسبة والتقارير',null,()=>s.open(merchantOperations(api,company))),
+      item(Icons.local_offer_outlined,'العروض والباركود وحدود المخزون',null,()=>s.open(catalogTools(api,company))),
       item(Icons.account_balance_wallet_outlined,'مديونيات العملاء',null,()=>s.open(Scaffold(appBar:AppBar(title:const Text('مديونيات العملاء')),body:SafeArea(child:ReceivablesDashboardPanel(service:api,company:company))))),
       item(Icons.insights_outlined,'ملخص الأرباح',null,()=>s.open(Scaffold(appBar:AppBar(title:const Text('ملخص الأرباح')),body:SafeArea(child:ProfitSummaryPanel(service:api,company:company))))),
     ],

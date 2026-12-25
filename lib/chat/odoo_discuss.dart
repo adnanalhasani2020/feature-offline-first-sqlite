@@ -2067,6 +2067,12 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
 /// Typed paths for mobile tools. A client cannot supply a URL in a card.
 enum MobileAction {
+  toolsProducts('/matjari_router/v1/catalog_tools/products'), toolsBarcodeSave('/matjari_router/v1/catalog_tools/barcode/save'),
+  toolsPricelists('/matjari_router/v1/catalog_tools/pricelists'), toolsPricelistCreate('/matjari_router/v1/catalog_tools/pricelist/create'),
+  toolsRules('/matjari_router/v1/catalog_tools/rules'), toolsRuleSave('/matjari_router/v1/catalog_tools/rule/save'),
+  toolsPricePreview('/matjari_router/v1/catalog_tools/price/preview'), toolsCustomerPricelist('/matjari_router/v1/catalog_tools/customer/pricelist'),
+  toolsWarehouses('/matjari_router/v1/catalog_tools/warehouses'), toolsReorder('/matjari_router/v1/catalog_tools/reorder'),
+  toolsReorderSave('/matjari_router/v1/catalog_tools/reorder/save'),
   cashAccounts('/matjari_router/v1/cash/accounts'), cashEntries('/matjari_router/v1/cash/entries'),
   cashEntry('/matjari_router/v1/cash/entry'), cashSave('/matjari_router/v1/cash/save'), cashPost('/matjari_router/v1/cash/post'),
   cashCountList('/matjari_router/v1/cash/count/list'), cashCountOpen('/matjari_router/v1/cash/count/open'),

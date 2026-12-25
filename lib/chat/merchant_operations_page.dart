@@ -8,6 +8,7 @@ import 'stock_admin_panel.dart';
 import 'data_editors.dart';
 import 'workflow_editors.dart';
 import 'cash_operations.dart';
+import 'catalog_tools_page.dart';
 
 const _purchaseStates={'all':'الكل','draft':'طلب عرض','sent':'عرض مرسل','to approve':'بانتظار الاعتماد','purchase':'أمر شراء','done':'مكتمل','cancel':'ملغى'};
 const _billStates={'all':'الكل','draft':'مسودة','posted':'مرحّلة','cancel':'ملغاة'};
@@ -65,6 +66,8 @@ Widget merchantOperations(OdooDiscuss api,int company)=>ToolPage(title:'إدار
       ()=>s.open(StockAdminPanel(service:api,company:company))),
     if(d['purchase']!=true&&d['bills']!=true&&d['suppliers']!=true)
       const ScreenNotice('تحتاج خدمات الموردين إلى الإضافات وصلاحيات القراءة المناسبة.'),
+    const ScreenSection('الأصناف والعروض'),
+    _entry('العروض والباركود وحدود المخزون','قواعد أسعار وإعدادات الأصناف والتزويد اليدوي',Icons.local_offer_outlined,()=>s.open(catalogTools(api,company))),
     const ScreenSection('المحاسبة'),
     if(d['ledger']==true)...[
       _entry('الإيرادات','حركات الحسابات الإيرادية المرحّلة',Icons.trending_up,()=>s.open(LedgerPage(api,company,'income'))),
