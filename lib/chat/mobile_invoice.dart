@@ -344,7 +344,11 @@ class _InvoiceState extends State<MobileInvoice>{
   Future<void> editCart(Map line) async {
     if (busy || dictating || pending != null || !cart.contains(line)) return;
     final p = line['product'] as Map;
-    final units = (p['units'] as List).cast<Map>();
+    final units = (p['units'] as List).cast<Map>().toList()
+      ..sort((a,b) {
+        final compared = (a['factor'] as num).compareTo(b['factor'] as num);
+        return compared == 0 ? (a['id'] as int).compareTo(b['id'] as int) : compared;
+      });
     if (units.isEmpty) return;
     final gift = line['gift'] == true;
     final group = cart.where((l) => l['id'] == line['id'] && (l['gift'] == true) == gift).toList();
@@ -840,6 +844,60 @@ class _InvoiceGlyph extends CustomPainter {
 }
 
 
+/// Whole-unit scales derived from Odoo's available stock in the product UoM.
+/// Odoo supplies aggregate stock, not independent counts of sealed packages.
+class InvoiceUnitScale {
+  final int? limit;
+  final int? carryTo;
+  final int? carrySize;
+  const InvoiceUnitScale(this.limit, this.carryTo, this.carrySize);
+}
+
+List<InvoiceUnitScale> invoiceUnitScales(List<Map> units, num? stock) {
+  final factors = [for (final u in units) u['factor'] as num];
+  int? capacity(int i) {
+    if (stock == null) return null;
+    final f = factors[i];
+    if (!f.isFinite || f <= 0 || !stock.isFinite || stock <= 0) return 0;
+    return (stock / f).clamp(0, 10000000000).floor();
+  }
+  return List.generate(units.length, (i) {
+    final available = capacity(i);
+    if (available == 0) return const InvoiceUnitScale(0, null, null);
+    int? next;
+    for (var j = 0; j < factors.length; j++) {
+      if (factors[j] > factors[i] && capacity(j) != 0 &&
+          (next == null || factors[j] < factors[next])) next = j;
+    }
+    if (next != null) {
+      final ratio = factors[next] / factors[i];
+      if (ratio.isFinite && ratio >= 2 && ratio <= 1e10) {
+        final whole = ratio.round();
+        if ((ratio - whole).abs() < 1e-8) {
+          return InvoiceUnitScale(available == null ? whole - 1 : min(available, whole - 1), next, whole);
+        }
+      }
+    }
+    return InvoiceUnitScale(available, null, null);
+  });
+}
+
+/// Carry only between exact integer conversion factors, never guess a package size.
+List<num?> invoiceCarryQuantities(List<num?> input, List<Map> units, List<InvoiceUnitScale> scales) {
+  final result = List<num?>.of(input);
+  final order = List.generate(units.length, (i) => i)
+    ..sort((a,b) => (units[a]['factor'] as num).compareTo(units[b]['factor'] as num));
+  for (final i in order) {
+    final next = scales[i].carryTo, size = scales[i].carrySize, qty = result[i];
+    if (next == null || size == null || qty == null || !qty.isFinite ||
+        qty < size || result[next] == null) continue;
+    final carry = (qty / size).floor();
+    result[i] = qty - carry * size;
+    result[next] = result[next]! + carry;
+  }
+  return result;
+}
+
 class InvoiceCartUnitsDialog extends StatefulWidget {
   final String title, currency;
   final List<Map> units;
@@ -858,15 +916,22 @@ class InvoiceCartUnitsDialog extends StatefulWidget {
 
 class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
   static const ink = Color(0xff12528e), green = Color(0xff009b73);
-  late final List<num?> values = List<num?>.of(widget.initial);
+  late final List<InvoiceUnitScale> scales = invoiceUnitScales(widget.units, widget.available);
+  late final List<num?> values = invoiceCarryQuantities(widget.initial, widget.units, scales);
   late final List<TextEditingController> inputs = [
-    for (final n in widget.initial) TextEditingController(text: format(n))
+    for (final n in values) TextEditingController(text: format(n ?? 0))
   ];
+  // For untracked products only, the unbounded top unit has an adjustable visual range.
   late final List<int> ranges = [
     for (var i = 0; i < widget.units.length; i++)
-      max(1, max(widget.initial[i].ceil(), widget.available == null
-          ? 24 : (widget.available! / (widget.units[i]['factor'] as num)).floor().clamp(0, 24).toInt()))
+      scales[i].limit ?? max(24, (values[i] ?? 0).ceil())
   ];
+  bool enabled(int i) => ranges[i] > 0;
+  bool inRange(int i) {
+    final n = values[i], limit = scales[i].limit;
+    return n != null && n.isFinite && n >= 0 && n <= 1e10 &&
+        (limit == null || n <= limit);
+  }
   String format(num n) => n.toString().replaceFirst(RegExp(r'\.0$'), '');
   num quantity(int i) => values[i] ?? 0;
   num get used => List.generate(values.length, (i) => quantity(i) * widget.units[i]['factor'] as num)
@@ -874,7 +939,7 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
   num get total => widget.gift ? 0 : List.generate(values.length, (i) => quantity(i) * widget.units[i]['price'] as num)
       .fold<num>(0, (a, b) => a + b);
   int get selected => values.where((n) => n != null && n > 0).length;
-  bool get valid => values.every((n) => n != null && n.isFinite && n >= 0 && n <= 1e10)
+  bool get valid => List.generate(values.length, inRange).every((v) => v)
       && used.isFinite && total.isFinite && selected <= widget.maxLines
       && (widget.available == null || used <= widget.available!);
 
@@ -886,25 +951,36 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
     super.dispose();
   }
 
-  void setQuantity(int i, num n) {
-    if (!n.isFinite || n < 0 || n > 1e10) return;
+  void applyQuantity(int i, num? n, {bool typed = false}) {
     setState(() {
       values[i] = n;
-      ranges[i] = max(ranges[i], n.ceil());
-      inputs[i].text = format(n);
-      inputs[i].selection = TextSelection.collapsed(offset: inputs[i].text.length);
+      final carried = invoiceCarryQuantities(values, widget.units, scales);
+      for (var j = 0; j < values.length; j++) {
+        final changed = values[j] != carried[j];
+        values[j] = carried[j];
+        if (scales[j].limit == null && values[j] != null) {
+          ranges[j] = max(ranges[j], values[j]!.ceil());
+        }
+        if ((!typed && j == i) || changed) {
+          inputs[j].text = format(values[j] ?? 0);
+          inputs[j].selection = TextSelection.collapsed(offset: inputs[j].text.length);
+        }
+      }
     });
+  }
+
+  void setQuantity(int i, num n) {
+    if (!enabled(i) || !n.isFinite || n < 0 || n > 1e10) return;
+    applyQuantity(i, min(n, ranges[i]));
   }
 
   void typeQuantity(int i, String text) {
     final n = text.trim().isEmpty ? null : num.tryParse(text.trim());
-    setState(() {
-      values[i] = n != null && n.isFinite && n >= 0 && n <= 1e10 ? n : null;
-      if (values[i] != null) ranges[i] = max(ranges[i], n!.ceil());
-    });
+    applyQuantity(i, n != null && n.isFinite && n >= 0 && n <= 1e10 ? n : null, typed: true);
   }
 
   void drag(int i, double y, double height) {
+    if (!enabled(i)) return;
     final fraction = ((height - 20 - y) / (height - 40)).clamp(0.0, 1.0);
     setQuantity(i, (fraction * ranges[i]).round());
   }
@@ -946,8 +1022,8 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                 for (var i = 0; i < widget.units.length; i++)
                   SizedBox(width: columnWidth, child: Column(children: [
                     Text(widget.units[i]['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
-                    Text('${ranges[i]}', style: const TextStyle(fontSize: 16, color: ink, fontWeight: FontWeight.w700)),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: enabled(i) ? Colors.black87 : Colors.grey)),
+                    Text('0–${ranges[i]}', style: TextStyle(fontSize: 14, color: enabled(i) ? ink : Colors.grey, fontWeight: FontWeight.w700)),
                     Text(widget.money(widget.units[i]['price'] as num), maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 10, color: Color(0xff64748b))),
                   ])),
@@ -959,14 +1035,14 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                 Positioned.fill(child: Row(children: [
                   for (var i = 0; i < widget.units.length; i++)
                     SizedBox(width: columnWidth, child: Semantics(
-                      label: widget.units[i]['name'].toString(), slider: true,
+                      label: widget.units[i]['name'].toString(), slider: true, enabled: enabled(i),
                       value: format(quantity(i)),
-                      onIncrease: () => setQuantity(i, min(1e10, quantity(i) + 1)),
-                      onDecrease: () => setQuantity(i, max(0, quantity(i) - 1)),
+                      onIncrease: enabled(i) && quantity(i) < ranges[i] ? () => setQuantity(i, quantity(i) + 1) : null,
+                      onDecrease: enabled(i) && quantity(i) > 0 ? () => setQuantity(i, max(0, quantity(i) - 1)) : null,
                       child: GestureDetector(behavior: HitTestBehavior.opaque,
-                        onTapUp: (d) => drag(i, d.localPosition.dy, height),
-                        onVerticalDragStart: (d) => drag(i, d.localPosition.dy, height),
-                        onVerticalDragUpdate: (d) => drag(i, d.localPosition.dy, height),
+                        onTapUp: enabled(i) ? (d) => drag(i, d.localPosition.dy, height) : null,
+                        onVerticalDragStart: enabled(i) ? (d) => drag(i, d.localPosition.dy, height) : null,
+                        onVerticalDragUpdate: enabled(i) ? (d) => drag(i, d.localPosition.dy, height) : null,
                         child: const SizedBox.expand()),
                     )),
                 ])),
@@ -977,22 +1053,33 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Column(children: [
                       ClipRRect(borderRadius: BorderRadius.circular(7),
-                        child: SizedBox(width: 32, height: 32, child: widget.image())),
+                        child: SizedBox(width: 32, height: 32, child: Opacity(opacity: enabled(i) ? 1 : .35, child: widget.image()))),
                       const SizedBox(height: 5),
-                      TextField(controller: inputs[i], onChanged: (s) => typeQuantity(i, s),
+                      TextField(controller: inputs[i], enabled: enabled(i) || quantity(i) > 0, onChanged: (s) => typeQuantity(i, s),
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         textAlign: TextAlign.center, textDirection: TextDirection.ltr,
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                         decoration: InputDecoration(isDense: true, labelText: 'العدد',
                           labelStyle: const TextStyle(fontSize: 10),
-                          errorText: values[i] == null ? '!' : null,
+                          errorText: inRange(i) ? null : '!',
                           contentPadding: const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
+                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        IconButton(tooltip: 'نقص وحدة', iconSize: 15, padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 27, height: 28),
+                          onPressed: enabled(i) && quantity(i) > 0 ? () => setQuantity(i, max(0, quantity(i) - 1)) : null,
+                          icon: const Icon(Icons.remove)),
+                        IconButton(tooltip: 'زيادة وحدة', iconSize: 15, padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 27, height: 28),
+                          onPressed: enabled(i) && quantity(i) < ranges[i] ? () => setQuantity(i, quantity(i) + 1) : null,
+                          icon: const Icon(Icons.add)),
+                      ]),
                     ]),
                   )),
               ]),
             ]),
           )),
+          if (widget.available == null) const Text('المخزون غير متتبع لهذا الصنف.', style: TextStyle(fontSize: 11, color: Colors.grey)),
           if (!valid) const Padding(padding: EdgeInsets.only(top: 8),
             child: Text('راجع الكميات أو المخزون المتاح أو عدد أسطر الفاتورة.',
               textAlign: TextAlign.center, style: TextStyle(color: Colors.red, fontSize: 12))),
@@ -1035,8 +1122,12 @@ class _QuantityChart extends CustomPainter {
     for (var i = 0; i < ranges.length; i++) {
       final x = size.width - columnWidth * (i + .5);
       canvas.drawLine(Offset(x, top), Offset(x, bottom),
-        Paint()..color = const Color(0xffb8c5ce)..strokeWidth = 7..strokeCap = StrokeCap.round);
+        Paint()..color = ranges[i] == 0 ? const Color(0xffe2e4e7) : const Color(0xffb8c5ce)..strokeWidth = 7..strokeCap = StrokeCap.round);
       final range = ranges[i];
+      if (range == 0) {
+        points.add(Offset(x, bottom));
+        continue;
+      }
       final tickStep = max(1, (range / 10).ceil());
       for (var tick = 0; tick <= range; tick += tickStep) {
         final y = bottom - (bottom - top) * tick / range;
@@ -1048,15 +1139,19 @@ class _QuantityChart extends CustomPainter {
     }
     if (points.length > 1) {
       final path = Path()..moveTo(points.first.dx, points.first.dy);
-      for (final p in points.skip(1)) {
-        path.lineTo(p.dx, p.dy);
+      for (var i=1;i<points.length;i++) {
+        if (ranges[i-1] == 0 || ranges[i] == 0) {
+          path.moveTo(points[i].dx, points[i].dy);
+        } else {
+          path.lineTo(points[i].dx, points[i].dy);
+        }
       }
       canvas.drawPath(path, Paint()..color = const Color(0xff12528e)..strokeWidth = 3
         ..style = PaintingStyle.stroke..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
     }
     for (var i = 0; i < points.length; i++) {
       final p = points[i];
-      canvas.drawCircle(p, 17, Paint()..color = quantities[i] == 0 ? const Color(0xff8da7c3) : const Color(0xff12528e));
+      canvas.drawCircle(p, 17, Paint()..color = ranges[i] == 0 ? const Color(0xffd0d3d8) : quantities[i] == 0 ? const Color(0xff8da7c3) : const Color(0xff12528e));
       canvas.drawCircle(p, 17, Paint()..color = Colors.white..strokeWidth = 1.3..style = PaintingStyle.stroke);
       label(quantities[i].toString().replaceFirst(RegExp(r'\.0$'), ''), p, 12, Colors.white, maxWidth: 31);
     }
