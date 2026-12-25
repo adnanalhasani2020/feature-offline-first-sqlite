@@ -1,1 +1,1 @@
-from . import controller, team, work, whatsapp, operations
+from . import controller, team, work, whatsapp, operations, edit_data

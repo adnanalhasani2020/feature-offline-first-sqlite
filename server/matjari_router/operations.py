@@ -66,6 +66,9 @@ def document_row(record, kind):
                 date=str(record.date_order.date() if purchase else record.invoice_date or record.date),
                 state=record.state, currency=record.currency_id.name,
                 total=record.amount_total, untaxed=record.amount_untaxed, tax=record.amount_tax)
+    marker=record.origin if purchase else record.invoice_origin
+    prefix='MOB-PUR-' if purchase else 'MOB-BILL-'
+    data['editable']=bool(record.state=='draft' and marker and marker.startswith(prefix+str(record.company_id.id)+'-') and record.has_access('write') and record.currency_id==record.company_id.currency_id)
     if purchase:
         data['billing_state'] = record.invoice_status
     else:

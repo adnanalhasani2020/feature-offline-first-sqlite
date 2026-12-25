@@ -5,6 +5,7 @@ import 'odoo_discuss.dart';
 import 'report_period_controls.dart';
 import 'statement_service.dart';
 import 'stock_admin_panel.dart';
+import 'data_editors.dart';
 
 const _purchaseStates={'all':'الكل','draft':'طلب عرض','sent':'عرض مرسل','to approve':'بانتظار الاعتماد','purchase':'أمر شراء','done':'مكتمل','cancel':'ملغى'};
 const _billStates={'all':'الكل','draft':'مسودة','posted':'مرحّلة','cancel':'ملغاة'};
@@ -76,6 +77,7 @@ Widget merchantOperations(OdooDiscuss api,int company)=>ToolPage(title:'إدار
 
 Widget _suppliers(OdooDiscuss api,int company,bool purchase,bool bills)=>ToolPage(
   title:'دليل الموردين',search:'اسم المورد أو رمزه',
+  header:(s)=>FilledButton.icon(onPressed:s.busy?null:()=>s.open(VendorEditorPage(api,company)),icon:const Icon(Icons.person_add_alt_1),label:const Text('إضافة مورد')),
   load:(query,cursor)async=>operationsPage(await _call(api,company,MobileAction.operationsSuppliers,
     {'query':query,if(cursor!=null)'before_id':cursor}),company,cursor),
   content:(s,data)=>s.rows(records(data['rows']),(state,row){
@@ -87,6 +89,7 @@ Widget _suppliers(OdooDiscuss api,int company,bool purchase,bool bills)=>ToolPag
       if(_text(row,'city').isNotEmpty)Text('المدينة: ${row['city']}'),
       if(_text(row,'phone').isNotEmpty)Text('الهاتف: ${row['phone']}'),
       Wrap(spacing:6,runSpacing:4,children:[
+        OutlinedButton(onPressed:()=>state.open(VendorEditorPage(api,company,vendor:id)),child:Text(row['shared']==true?'عرض البيانات':'تحرير المورد')),
         if(purchase)OutlinedButton(onPressed:()=>state.open(PurchaseDocumentsPage(api,company,'purchase',supplier:id,supplierName:name)),child:const Text('أوامر الشراء')),
         if(bills)OutlinedButton(onPressed:()=>state.open(PurchaseDocumentsPage(api,company,'bill',supplier:id,supplierName:name)),child:const Text('الفواتير')),
       ]),
@@ -112,6 +115,7 @@ class _PurchaseDocumentsPageState extends State<PurchaseDocumentsPage>{
     return ToolPage(key:ValueKey(filter),title:purchase?'أوامر الشراء':'فواتير الموردين',search:'رقم المستند أو المورد',
       header:(s)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(widget.supplierName!=null)ScreenSection(widget.supplierName!),
+        FilledButton.icon(onPressed:s.busy?null:()=>s.open(PurchaseDraftEditor(widget.api,widget.company,widget.kind,vendor:widget.supplier,vendorName:widget.supplierName)),icon:const Icon(Icons.add),label:Text(purchase?'أمر شراء جديد':'فاتورة مورد جديدة')),
         Wrap(spacing:6,runSpacing:4,children:[for(final e in labels.entries)
           ChoiceChip(label:Text(e.value),selected:filter==e.key,onSelected:s.busy?null:(yes){
             if(yes&&e.key!=filter)setState(()=>filter=e.key);
@@ -121,8 +125,10 @@ class _PurchaseDocumentsPageState extends State<PurchaseDocumentsPage>{
         'kind':widget.kind,'state':filter,'query':query,if(cursor!=null)'before_id':cursor,
         if(widget.supplier!=null)'supplier':widget.supplier,
       }),widget.company,cursor,kind:widget.kind),
-      content:(s,d)=>s.rows(records(d['rows']),(state,row)=>_documentCard(state.context,row,purchase,
+      content:(s,d)=>s.rows(records(d['rows']),(state,row)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[_documentCard(state.context,row,purchase,
         open:()=>state.open(_purchaseDetail(widget.api,widget.company,widget.kind,row['id'] as int))),
+        if(row['editable']==true)OutlinedButton.icon(onPressed:()=>state.open(PurchaseDraftEditor(widget.api,widget.company,widget.kind,document:row['id'] as int)),icon:const Icon(Icons.edit_outlined),label:const Text('تحرير المسودة')),
+        ]),
         next:d['next_before_id'],empty:'لا توجد مستندات مطابقة.'),
     );
   }

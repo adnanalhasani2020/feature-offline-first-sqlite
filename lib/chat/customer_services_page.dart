@@ -4,6 +4,7 @@ import '../ui/screen_parts.dart';
 import '../auth/identity_page.dart';
 import 'account_tools.dart';
 import 'customer_overview_panel.dart';
+import 'data_editors.dart';
 import 'family_tools.dart';
 import 'financial_documents_panel.dart';
 import 'merchant_chat.dart';
@@ -52,6 +53,7 @@ class CustomerServicesPage extends StatelessWidget {
         tile('ائتماني','حدود الائتمان والتنبيهات',Icons.credit_card_outlined,()=>creditAccounts(api)),
         const ScreenSection('الأسرة والهوية'),
         tile('أسرتي','الأعضاء والصلاحيات',Icons.groups_outlined,()=>familyPage(api)),
+        tile('عنواني وبيانات التوصيل','تعديل عنوان جهة الاتصال الشخصية',Icons.location_on_outlined,()=>PersonalAddressPage(api)),
         tile('حسابي وهويتي','إدارة رقم الجوال وكلمة المرور',Icons.verified_user_outlined,()=>IdentityPage.forApi(api)),
       ])));
   }
