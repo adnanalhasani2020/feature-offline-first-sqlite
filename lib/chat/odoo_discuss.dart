@@ -2067,6 +2067,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
 /// Typed paths for mobile tools. A client cannot supply a URL in a card.
 enum MobileAction {
+  saleHistory('/matjari_router/v1/sale/history'), saleDetail('/matjari_router/v1/sale/detail'),
   today('/merchant/v1/today'), voucherTotals('/vouchers/v1/counts'), voucherQueue('/vouchers/v1/list'),
   businessVouchers('/vouchers/v1/business/list'),
   directory('/merchant/v1/directory'), request('/merchant/v1/accounts/request'),

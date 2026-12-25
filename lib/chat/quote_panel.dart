@@ -14,12 +14,12 @@ class QuotePanel extends StatefulWidget {
   final VoidCallback close;
   final ValueChanged<String> draft;
   final Duration? refreshInterval;
-  final bool merchantInbox;
+  final bool merchantInbox, standalone;
   final String initialStatus;
   final void Function(int,String)? openCustomer;
   const QuotePanel({super.key, required this.service, required this.account,
     required this.company, required this.close, required this.draft, this.refreshInterval,
-    this.initialStatus="open",this.merchantInbox=false,this.openCustomer}) : assert(!merchantInbox || company!=null);
+    this.initialStatus="open",this.merchantInbox=false,this.openCustomer,this.standalone=false}) : assert(!merchantInbox || company!=null);
 
   @override
   State<QuotePanel> createState() => _QuotePanelState();
@@ -311,7 +311,7 @@ class _QuotePanelState extends State<QuotePanel> with WidgetsBindingObserver {
     : Column(children: [
     Row(children: [
       Expanded(child: TextButton.icon(onPressed: widget.close,
-        icon: const Icon(Icons.chat_outlined), label: Text(widget.merchantInbox?'العودة إلى العملاء':'العودة للمحادثة'))),
+        icon: Icon(widget.standalone?Icons.arrow_back:Icons.chat_outlined), label: Text(widget.standalone?'رجوع':widget.merchantInbox?'العودة إلى العملاء':'العودة للمحادثة'))),
       IconButton(onPressed: busy || pending != null ? null : () => refresh(), tooltip: 'تحديث العروض',
         icon: const Icon(Icons.refresh)),
     ]),

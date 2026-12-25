@@ -3,6 +3,7 @@ import '../auth/identity_page.dart';
 import 'package:flutter/material.dart';
 import '../ui/screen_parts.dart';
 import 'mobile_invoice.dart';
+import 'sale_history_page.dart';
 import 'receivables_dashboard_panel.dart';
 import 'profit_summary_panel.dart';
 import 'account_tools.dart';
@@ -66,6 +67,7 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
     if(api.workspace?.id==company&&api.workspace?.invoice==true)...[
       const SizedBox(height:8),
       FilledButton.icon(onPressed:()=>s.open(MobileInvoice(api)),icon:const Icon(Icons.receipt_long),label:const Text('فاتورة بيع جديدة')),
+      item(Icons.receipt_long_outlined,'سجل فواتير البيع',null,()=>s.open(SaleHistoryPage(api,company))),
     ],
     section('طلبات العملاء'),
     if(orders is Map)...[

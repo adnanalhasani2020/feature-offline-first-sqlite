@@ -15,7 +15,8 @@ class StatementPanel extends StatefulWidget {
   final StatementService service;
   final int account;
   final VoidCallback close;
-  const StatementPanel({super.key, required this.service, required this.account, required this.close});
+  final bool standalone;
+  const StatementPanel({super.key, required this.service, required this.account, required this.close,this.standalone=false});
   @override
   State<StatementPanel> createState() => _StatementPanelState();
 }
@@ -72,8 +73,8 @@ class _StatementPanelState extends State<StatementPanel> {
   Widget build(BuildContext context) {
     final result = page;
     return Column(children: [
-      TextButton.icon(onPressed: widget.close, icon: const Icon(Icons.chat_outlined),
-        label: const Text('العودة للمحادثة')),
+      TextButton.icon(onPressed: widget.close, icon: Icon(widget.standalone?Icons.arrow_back:Icons.chat_outlined),
+        label: Text(widget.standalone?'رجوع':'العودة للمحادثة')),
       ReportPeriodControls(start: start, end: end, busy: busy,
         label: 'عرض كشف الحساب', onChanged: changePeriod, onLoad: () => load()),
       if (busy) const LinearProgressIndicator(),

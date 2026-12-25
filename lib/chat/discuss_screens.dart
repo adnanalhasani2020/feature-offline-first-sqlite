@@ -13,6 +13,8 @@ import 'merchant_chat.dart';
 import 'assistant_chat.dart';
 import 'account_tools.dart';
 import 'family_tools.dart';
+import 'customer_services_page.dart';
+import 'sale_history_page.dart';
 import '../auth/identity_page.dart';
 export '../auth/login_page.dart' show DiscussLogin;
 
@@ -879,6 +881,9 @@ class _WorkHomeState extends State<WorkHome> {
                 onPressed: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => MobileInvoice(api)))),
             if (active == null)
+              IconButton(color: Colors.white,tooltip:'خدماتي',icon:const Icon(Icons.apps_rounded),
+                onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>CustomerServicesPage(api)))),
+            if (active == null)
               IconButton(color: Colors.white, tooltip: 'دعواتي ومهامي',
                 icon: const Icon(Icons.groups_outlined),
                 onPressed: () => Navigator.push(context, MaterialPageRoute(
@@ -897,6 +902,10 @@ class _WorkHomeState extends State<WorkHome> {
                     builder: (_) => TeamPage(api, active.id, active.name)));
                 } else if (value == 'identity') {
                   Navigator.push(context,MaterialPageRoute(builder:(_)=>IdentityPage.forApi(api)));
+                } else if (active==null&&value=='services') {
+                  Navigator.push(context,MaterialPageRoute(builder:(_)=>CustomerServicesPage(api)));
+                } else if (active!=null&&active.invoice&&value=='sale_history') {
+                  Navigator.push(context,MaterialPageRoute(builder:(_)=>SaleHistoryPage(api,active.id)));
                 } else if (active==null&&value=='family') {
                   Navigator.push(context,MaterialPageRoute(builder:(_)=>familyPage(api)));
                 } else if (active==null&&value=='directory') {
@@ -914,11 +923,14 @@ class _WorkHomeState extends State<WorkHome> {
               itemBuilder: (_) => [
                 const PopupMenuItem(value:'identity',child:Text('حسابي وهويتي')),
                 if(active==null)...const [
+                  PopupMenuItem(value:'services',child:Text('خدماتي والتسوق والطلبات')),
                   PopupMenuItem(value:'directory',child:Text('دليل المتاجر')),
                   PopupMenuItem(value:'accounts',child:Text('طلبات حساباتي')),
                   PopupMenuItem(value:'family',child:Text('أسرتي')),
                   PopupMenuItem(value:'credit',child:Text('ائتماني')),
                 ],
+                if (active?.invoice == true)
+                  const PopupMenuItem(value:'sale_history',child:Text('سجل فواتير البيع')),
                 if (active?.manager == true)
                   const PopupMenuItem(value: 'team', child: Text('الدعوات الخارجية')),
                 const PopupMenuItem(value: 'refresh', child: Text('تحديث جهات العمل')),

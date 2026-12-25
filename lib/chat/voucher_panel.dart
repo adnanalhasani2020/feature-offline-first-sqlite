@@ -26,9 +26,10 @@ class VoucherPanel extends StatefulWidget {
   final int account;
   final int? company;
   final VoidCallback close;
+  final bool standalone;
   final Future<Uint8List?> Function()? pickProof;
   const VoucherPanel({super.key, required this.service, required this.account,
-    required this.company, required this.close, this.pickProof});
+    required this.company, required this.close, this.pickProof,this.standalone=false});
   @override
   State<VoucherPanel> createState() => _VoucherPanelState();
 }
@@ -192,7 +193,7 @@ class _VoucherPanelState extends State<VoucherPanel> {
     : Column(children: [
     Row(children: [
       Expanded(child: TextButton(onPressed: busy ? null : widget.close,
-        child: const Text('العودة للمحادثة'))),
+        child: Text(widget.standalone?'رجوع':'العودة للمحادثة'))),
       if (widget.service is VoucherRecoveryService)
         IconButton(tooltip:'استعادة طلب غير مؤكد',icon:const Icon(Icons.restore),
           onPressed:busy||pendingRow!=null?null:()=>setState(()=>recoveryOpen=true)),

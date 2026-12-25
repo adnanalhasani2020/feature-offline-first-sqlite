@@ -38,10 +38,10 @@ class RemoteCatalogPanel extends StatefulWidget {
   final RemoteCatalogService service;
   final int account;
   final VoidCallback close;
-  final bool autoLoad, keepUnconfirmedOpen;
+  final bool autoLoad, keepUnconfirmedOpen,standalone;
   final List<ShoppingHint> hints;
   const RemoteCatalogPanel({super.key, required this.service,
-    required this.account, required this.close, this.autoLoad = false, this.keepUnconfirmedOpen = false, this.hints=const []});
+    required this.account, required this.close, this.autoLoad = false, this.keepUnconfirmedOpen = false,this.standalone=false, this.hints=const []});
   @override
   State<RemoteCatalogPanel> createState() => _RemoteCatalogPanelState();
 }
@@ -314,10 +314,10 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(children: [
+  Widget build(BuildContext context) => PopScope(canPop: !widget.standalone||!locked,child:Column(children: [
     Row(children: [
       Expanded(child: TextButton.icon(onPressed: locked ? null : widget.close,
-        icon: const Icon(Icons.chat_outlined), label: const Text('العودة للمحادثة'))),
+        icon: Icon(widget.standalone?Icons.arrow_back:Icons.chat_outlined), label: Text(widget.standalone?'رجوع':'العودة للمحادثة'))),
     ]),
     Padding(padding: const EdgeInsets.all(8), child: Row(children: [
       Expanded(child: TextField(controller: query, maxLength: 100, enabled: !locked && !reviewing,
@@ -417,7 +417,7 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
             if (widget.keepUnconfirmedOpen)
               const Text('ابقَ في الأداة وأعد إرسال الطلب نفسه حتى يتأكد. لا تبدأ طلباً جديداً.')
             else
-              TextButton(onPressed: widget.close, child: const Text('العودة لمراجعة عروض الأسعار قبل أي طلب جديد')),
+              TextButton(onPressed: widget.close, child: Text(widget.standalone?'العودة لخدمات المتجر لمراجعة الطلبات':'العودة لمراجعة عروض الأسعار قبل أي طلب جديد')),
         ],
       ],
       if (page?.products.isEmpty == true) const Text('لا توجد أصناف مطابقة.'),
@@ -433,5 +433,5 @@ class _RemoteCatalogPanelState extends State<RemoteCatalogPanel> {
       if (page?.next != null && !locked && !reviewing&&(!cartFirst||cart.isEmpty))
         TextButton(onPressed: () => search(after: page!.next!), child: const Text('الصفحة التالية')),
     ])),
-  ]);
+  ]));
 }

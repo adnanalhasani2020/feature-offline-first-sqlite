@@ -128,3 +128,58 @@ class MobileSale(http.Controller):
         from markupsafe import escape
         move.narration=escape(f'{note} | طريقة الدفع المقترحة: {method} | مقدم مقترح: {paid} | لم يسجل قبض')
         return dict(id=move.id,total=move.amount_total)
+
+    @staticmethod
+    def _sale_history_row(move):
+        return dict(id=move.id, number=move.name or '/', customer=move.partner_id.display_name,
+                    date=str(move.invoice_date or move.date), state=move.state,
+                    payment_state=move.payment_state or 'not_paid',
+                    currency=move.currency_id.name, total=move.amount_total,
+                    remaining=move.amount_residual)
+
+    @http.route('/matjari_router/v1/sale/history', type='jsonrpc', auth='user', methods=['POST'])
+    def sale_history(self, company, query='', state='all', before_id=None):
+        env = scope(company)
+        if (type(company) is not int or company != env.company.id
+                or not isinstance(query, str) or len(query) > 100
+                or state not in ('all', 'draft', 'posted', 'cancel')
+                or (before_id is not None and (type(before_id) is not int or before_id <= 0))):
+            raise UserError('معايير البحث غير صالحة')
+        # Native ACLs, record rules and explicit company scope; no sudo.
+        domain = [('company_id', '=', company), ('move_type', '=', 'out_invoice')]
+        if state != 'all':
+            domain.append(('state', '=', state))
+        if before_id is not None:
+            domain.append(('id', '<', before_id))
+        query = query.strip()
+        if query:
+            domain += ['|', ('name', 'ilike', query), ('partner_id.name', 'ilike', query)]
+        moves = env['account.move'].search(domain, order='id desc', limit=26)
+        page = moves[:25]
+        return dict(company_id=company, rows=[self._sale_history_row(m) for m in page],
+                    next_before_id=page[-1].id if len(moves) > 25 else None)
+
+    @http.route('/matjari_router/v1/sale/detail', type='jsonrpc', auth='user', methods=['POST'])
+    def sale_detail(self, company, invoice_id, after_id=0):
+        env = scope(company)
+        if (type(company) is not int or company != env.company.id
+                or type(invoice_id) is not int or invoice_id <= 0
+                or type(after_id) is not int or after_id < 0):
+            raise UserError('فاتورة غير صالحة')
+        move = env['account.move'].search([
+            ('id', '=', invoice_id), ('company_id', '=', company),
+            ('move_type', '=', 'out_invoice')], limit=1)
+        if not move:
+            raise AccessError('الفاتورة غير متاحة')
+        lines = env['account.move.line'].search([
+            ('move_id', '=', move.id), ('company_id', '=', company),
+            ('display_type', '=', 'product'), ('id', '>', after_id)],
+            order='id', limit=51)
+        page = lines[:50]
+        return dict(company_id=company, invoice=self._sale_history_row(move),
+                    untaxed=move.amount_untaxed, tax=move.amount_tax,
+                    lines=[dict(id=line.id, name=line.name or line.product_id.display_name or '',
+                                unit=line.product_uom_id.name or '', quantity=line.quantity,
+                                price=line.price_unit, discount=line.discount,
+                                subtotal=line.price_subtotal, total=line.price_total) for line in page],
+                    next_after_id=page[-1].id if len(lines) > 50 else None)

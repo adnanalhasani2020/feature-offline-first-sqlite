@@ -8,9 +8,9 @@ class FinancialDocumentsPanel extends StatefulWidget {
   final FinancialDocumentService service;
   final int account;
   final VoidCallback close;
-  final bool initialPayments, autoLoad;
+  final bool initialPayments, autoLoad, standalone;
   const FinancialDocumentsPanel({super.key, required this.service,
-    required this.account, required this.close, this.initialPayments = false, this.autoLoad = false});
+    required this.account, required this.close, this.initialPayments = false, this.autoLoad = false,this.standalone=false});
   @override
   State<FinancialDocumentsPanel> createState() => _FinancialDocumentsPanelState();
 }
@@ -73,8 +73,8 @@ class _FinancialDocumentsPanelState extends State<FinancialDocumentsPanel> {
     final current = invoice;
     final listing = page;
     return Column(children: [
-      TextButton.icon(onPressed: widget.close, icon: const Icon(Icons.chat_outlined),
-        label: const Text('العودة للمحادثة')),
+      TextButton.icon(onPressed: widget.close, icon: Icon(widget.standalone?Icons.arrow_back:Icons.chat_outlined),
+        label: Text(widget.standalone?'رجوع':'العودة للمحادثة')),
       Wrap(spacing: 8, children: [
         ChoiceChip(label: const Text('الفواتير'), selected: !payments,
           onSelected: busy ? null : (_) {setState(() => payments = false); load();}),
