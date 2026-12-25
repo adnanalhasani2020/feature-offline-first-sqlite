@@ -1,4 +1,3 @@
-import 'package:flutter/scheduler.dart' show TickerCanceled;
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -113,11 +112,11 @@ class _InvoiceState extends State<MobileInvoice>{
         if(!valid)const Text('الكمية غير متاحة'),
         SizedBox(height:12),
       Row(textDirection:TextDirection.ltr,children:[
-        if(old!=null)Expanded(flex:2,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xfff44336),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:(){setState((){expanded=null;shown.remove(old);cart.remove(old);});Navigator.pop(c);},child:const Text('حذف'))),
+        if(old!=null)Expanded(flex:2,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xfff44336),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:(){setState((){shown.remove(old);cart.remove(old);});Navigator.pop(c);},child:const Text('حذف'))),
         if(old!=null)SizedBox(width:15/density),
         Expanded(flex:3,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:green,padding:const EdgeInsets.symmetric(horizontal:5),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:!valid?null:(){
           final line=<String,dynamic>{'id':p['id'],'unit':unit['id'],'price':unit['price'],'factor':unit['factor'],'qty':qty,'gift':gift,'product':p,'label':unit['name']};
-          setState((){if(old==null){cart.insert(0,line);}else{expanded=null;shown.remove(old);shown.add(line);cart[cart.indexOf(old)]=line;}});
+          setState((){if(old==null){cart.insert(0,line);}else{shown.remove(old);shown.add(line);cart[cart.indexOf(old)]=line;}});
           Navigator.pop(c);
         },child:Text('حفظ الإجمالي: ${money(gift?0:qty*unit["price"])}',textAlign:TextAlign.center)))
       ])])));
@@ -183,7 +182,7 @@ class _InvoiceState extends State<MobileInvoice>{
       if(!mounted)return;
       invoice='#${result["id"]}';
       message('حُفظت مسودة $invoice · إجمالي أودو ${result["total"]} $currency');
-      pending=null;expanded=null;shown.clear();startPoint=null;cart.clear();status="";discount.clear();note.clear();customer=null;
+      pending=null;shown.clear();startPoint=null;cart.clear();status="";discount.clear();note.clear();customer=null;
     }catch(e){message('تحقق من المسودات قبل إعادة المحاولة بنفس الرقم. $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -297,7 +296,7 @@ class _InvoiceState extends State<MobileInvoice>{
     setState((){
       line['qty']=line['qty']+amount;
       line.remove('marked');
-      expanded=null;cart.remove(line);
+      cart.remove(line);
       cart.insert(0,line);
       pulse++;
       tapped=p;
@@ -326,8 +325,6 @@ class _InvoiceState extends State<MobileInvoice>{
           child:Transform.scale(scale:.1+.9*bounce(a)-.9*b*b,child:child))));
       }))));
   }
-  Map? expanded;
-  bool showUnits=false;
   final entryDelays=Expando<int>();
   final entryClock=Stopwatch()..start();
   int previousEntry=-1000, burst=0;
@@ -344,108 +341,48 @@ class _InvoiceState extends State<MobileInvoice>{
     return ms;
   }
   int categoryPulse=0;
-  final panelKeys=Expando<GlobalKey>();
-
-  void togglePanel(Map line,bool units){
-    setState((){
-      expanded=expanded==line&&showUnits==units?null:line;
-      showUnits=units;
+  Future<void> editCart(Map line) async {
+    if (busy || dictating || pending != null || !cart.contains(line)) return;
+    final p = line['product'] as Map;
+    final units = (p['units'] as List).cast<Map>();
+    if (units.isEmpty) return;
+    final gift = line['gift'] == true;
+    final group = cart.where((l) => l['id'] == line['id'] && (l['gift'] == true) == gift).toList();
+    final otherUsed = cart.where((l) => l['id'] == line['id'] && !group.contains(l))
+        .fold<num>(0, (sum, l) => sum + l['qty'] * l['factor'] as num);
+    final initial = [
+      for (final u in units) group.where((l) => l['unit'] == u['id'])
+          .fold<num>(0, (sum, l) => sum + (l['qty'] as num))
+    ];
+    final result = await showDialog<List<num>>(
+      context: context,
+      builder: (_) => InvoiceCartUnitsDialog(
+        title: titleOf(p), units: units, initial: initial, gift: gift,
+        available: p['stock'] == null ? null : max(0, (p['stock'] as num) - otherUsed),
+        maxLines: 100 - (cart.length - group.length),
+        currency: currency, money: money, image: () => photo(p),
+      ),
+    );
+    if (!mounted || result == null || busy || pending != null ||
+        !group.every(cart.contains)) return;
+    final index = cart.indexOf(group.first);
+    final replacements = <Map>[
+      for (var i = 0; i < units.length; i++)
+        if (result[i] > 0)
+          <String, dynamic>{
+            'id': p['id'], 'unit': units[i]['id'], 'price': units[i]['price'],
+            'factor': units[i]['factor'], 'qty': result[i], 'gift': gift,
+            'product': p, 'label': units[i]['name'],
+          }
+    ];
+    setState(() {
+      shown.removeAll(group);
+      cart.removeWhere(group.contains);
+      shown.addAll(replacements);
+      cart.insertAll(index.clamp(0, cart.length).toInt(), replacements);
     });
-    if(expanded==null)return;
-    WidgetsBinding.instance.addPostFrameCallback((_){
-      if(!mounted||expanded!=line||!listScroll.hasClients)return;
-      final panel=panelKeys[line]?.currentContext?.findRenderObject() as RenderBox?;
-      final basket=basketKey.currentContext?.findRenderObject() as RenderBox?;
-      if(panel==null||basket==null||!panel.hasSize||!basket.hasSize)return;
-      final excess=panel.localToGlobal(Offset.zero).dy+panel.size.height-
-        basket.localToGlobal(Offset.zero).dy-basket.size.height+8;
-      if(excess>0)listScroll.animateTo(min(listScroll.position.maxScrollExtent,listScroll.offset+excess),
-        duration:const Duration(milliseconds:350),curve:Curves.easeOutCubic);
-    });
   }
 
-  void changeLine(Map line,num qty,[Map? unit]){
-    if(!cart.contains(line)||busy||dictating||pending!=null||qty<=0||!qty.isFinite)return;
-    final stock=line['product']['stock'];
-    final factor=unit?['factor']??line['factor'];
-    final used=cart.where((x)=>x!=line&&x['id']==line['id'])
-      .fold<num>(0,(sum,x)=>sum+(x['qty']*x['factor'] as num));
-    if(stock!=null&&used+qty*factor>stock){soldOut();return;}
-    setState((){
-      line['qty']=qty;
-      if(unit!=null){
-        line.addAll({'unit':unit['id'],'label':unit['name'],'price':unit['price'],'factor':factor});
-        expanded=line;
-        showUnits=false;
-      }
-    });
-  }
-
-  Widget quantityPanel(Map line){
-    final num qty=line['qty'];
-    final gift=line['gift']==true;
-    Widget step(String text,VoidCallback? tap)=>SizedBox.square(dimension:40,child:TextButton(
-      style:TextButton.styleFrom(backgroundColor:const Color(0xfff1f5f9),foregroundColor:const Color(0xff475569),
-        padding:EdgeInsets.zero,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(8))),
-      onPressed:tap,child:Text(text,style:const TextStyle(fontSize:22))));
-    return Padding(padding:const EdgeInsets.symmetric(horizontal:12,vertical:8),child:Row(children:[
-      step('+',()=>changeLine(line,qty+1)),
-      Expanded(child:FittedBox(fit:BoxFit.scaleDown,child:Text(qty.toString().replaceFirst(RegExp(r'\.0$'),''),
-        style:TextStyle(fontSize:18,fontWeight:FontWeight.bold,color:gift?const Color(0xff2563eb):const Color(0xff1e293b))))),
-      step('−',qty>1?()=>changeLine(line,qty-1):null),
-      const SizedBox(width:8),
-      Expanded(flex:2,child:TextButton(
-        style:TextButton.styleFrom(backgroundColor:gift?const Color(0xfffef2f2):const Color(0xfff0fdfa),
-          foregroundColor:gift?const Color(0xffdc2626):const Color(0xff0f766e),
-          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(8))),
-        onPressed:()=>setState(()=>line['gift']=!gift),
-        child:Text(gift?'تراجع عن الهدية':'هدية مجانية',textAlign:TextAlign.center,style:const TextStyle(fontSize:15))))
-    ]));
-  }
-
-  Widget unitPanel(Map line){
-    final units=(line['product']['units'] as List).cast<Map>();
-    return ColoredBox(color:const Color(0xfff8f9fa),child:Padding(
-      padding:const EdgeInsets.fromLTRB(8,12,8,12),child:LayoutBuilder(builder:(context,limits){
-        final width=(limits.maxWidth+6)/min(3,units.length)-6;
-        return Wrap(spacing:6,runSpacing:6,children:[
-          for(int i=0;i<units.length;i++)SizedBox(width:width,child:unitOption(line,units[i],i))
-        ]);
-      })));
-  }
-
-  Widget unitOption(Map line,Map unit,int index){
-    final selected=line['unit']==unit['id'];
-    final delay=45*index;
-    return TweenAnimationBuilder<double>(duration:Duration(milliseconds:320+delay),
-      tween:Tween(begin:0.0,end:1.0),builder:(context,t,child){
-        final v=bounce(max(0.0,(t*(320+delay)-delay)/320),1.1);
-        return Opacity(opacity:v.clamp(0.0,1.0).toDouble(),child:Transform.translate(
-          offset:Offset(0,35*(1-v)/density),child:Transform.scale(scale:.85+.15*v,child:child)));
-      },child:_UnitPress(onSelect:()=>changeLine(line,line['qty'],unit),child:Container(
-        padding:const EdgeInsets.symmetric(horizontal:4,vertical:12),
-        decoration:BoxDecoration(color:selected?const Color(0xffe3f2fd):Colors.white,
-          borderRadius:BorderRadius.circular(8),border:Border.all(width:(selected?3:2)/density,
-            color:selected?blue:const Color(0xffe0e0e0))),
-        child:Column(children:[
-          Text(unit['name'],textAlign:TextAlign.center,style:TextStyle(fontSize:14,fontWeight:FontWeight.bold,
-            color:selected?const Color(0xff1565c0):const Color(0xff424242))),
-          FittedBox(fit:BoxFit.scaleDown,child:Text('${money(unit["price"])} $currency',
-            style:TextStyle(fontSize:12,color:selected?const Color(0xff1976d2):const Color(0xff757575))))
-        ]))));
-  }
-
-  Widget details(Map line){
-    final units=showUnits;
-    return KeyedSubtree(key:(panelKeys[line]??=GlobalKey()),child:TweenAnimationBuilder<double>(key:ValueKey((line,units)),
-      tween:Tween(begin:0.0,end:1.0),duration:Duration(milliseconds:units?420:350),
-      builder:(context,t,child){
-        final v=units?bounce(t,.8):1.0-(1-t)*(1-t)*(1-t);
-        return Opacity(opacity:v.clamp(0.0,1.0).toDouble(),child:Transform.translate(
-          offset:Offset(0,-40*(1-v)/density),child:Transform.scale(
-            alignment:Alignment.topCenter,scaleY:1-(units ? .25 : .7)*(1-v),child:child)));
-      },child:units?unitPanel(line):quantityPanel(line)));
-  }
   Widget cartRow(Map l,int i){
     final marked=l['marked']==true;
     final p=l['product'];
@@ -465,7 +402,7 @@ class _InvoiceState extends State<MobileInvoice>{
           if(busy||pending!=null||!cart.contains(l))return false;
           final right=dir==DismissDirection.startToEnd;
           setState((){
-            expanded=null;
+            
             if(right&&marked){
               cart.remove(l);shown.remove(l);
               ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(const SnackBar(
@@ -480,32 +417,33 @@ class _InvoiceState extends State<MobileInvoice>{
         },
         child:Directionality(textDirection:TextDirection.rtl,child:Card(
           elevation:1,shadowColor:const Color(0x55000000),surfaceTintColor:Colors.transparent,clipBehavior:Clip.antiAlias,
-          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(25)),
-          margin:const EdgeInsets.fromLTRB(4,0,4,14),color:Colors.white,
-          child:Container(foregroundDecoration:marked?const BoxDecoration(color:Color(0x55f44336)):null,
-            child:Column(mainAxisSize:MainAxisSize.min,children:[
-              SizedBox(height:68,child:Padding(padding:const EdgeInsets.only(right:6,left:10),child:Row(children:[
-                Semantics(button:true,label:'الكمية والهدية',child:InkWell(onTap:()=>togglePanel(l,false),
-                  child:ClipRRect(borderRadius:BorderRadius.circular(12),child:SizedBox(width:50,height:40,child:photo(p))))),
-                const SizedBox(width:9),
-                Expanded(child:InkWell(onTap:()=>togglePanel(l,true),child:Column(mainAxisAlignment:MainAxisAlignment.center,crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  SizedBox(height:30,child:Align(alignment:Alignment.centerRight,child:Tooltip(
-                    message:titleOf(p),
-                    child:FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerRight,
-                      child:Row(mainAxisSize:MainAxisSize.min,children:[
-                        Text(titleOf(p),maxLines:1,style:const TextStyle(color:Colors.black,fontSize:16,fontWeight:FontWeight.bold)),
-                        const SizedBox(width:9),
-                        Text('الكمية: ${l["qty"]} ${l["label"]}',maxLines:1,
-                          style:const TextStyle(color:Color(0xff45474a),fontSize:14,fontWeight:FontWeight.bold))
-                      ]))))),
-                  SizedBox(height:27,child:Align(alignment:Alignment.centerRight,
-                    child:FittedBox(fit:BoxFit.scaleDown,child:Text('السعر: ${money(l["price"])} | الإجمالي: ${l["gift"]?"هدية مجانية":money(l["qty"]*l["price"])}',
-                      maxLines:1,style:const TextStyle(fontSize:14,color:Color(0xff757575),fontWeight:FontWeight.bold)))))
-                ]))),
-                IconButton(tooltip:'تعديل الصنف',padding:EdgeInsets.zero,icon:glyph('edit_note_round',48),onPressed:()=>edit(p,old:l))
-              ]))),
-              if(expanded==l)details(l)
-            ])))))));
+          shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),
+          margin:const EdgeInsets.fromLTRB(3,0,3,6),color:Colors.white,
+          child:InkWell(
+            onTap:()=>editCart(l),
+            child:Container(
+              foregroundDecoration:marked?const BoxDecoration(color:Color(0x55f44336)):null,
+              padding:const EdgeInsets.fromLTRB(5,5,7,5),
+              child:Row(children:[
+                ClipRRect(borderRadius:BorderRadius.circular(8),
+                  child:SizedBox(width:40,height:38,child:photo(p))),
+                const SizedBox(width:7),
+                Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                  Text(titleOf(p),maxLines:1,overflow:TextOverflow.ellipsis,
+                    style:const TextStyle(color:Colors.black,fontSize:13,fontWeight:FontWeight.w700)),
+                  const SizedBox(height:3),
+                  Text('${l["qty"]} ${l["label"]}  ·  ${money(l["price"])}',
+                    maxLines:1,overflow:TextOverflow.ellipsis,
+                    style:const TextStyle(fontSize:11,color:Color(0xff616b78))),
+                ])),
+                const SizedBox(width:5),
+                ConstrainedBox(constraints:const BoxConstraints(maxWidth:88),child:Text(l['gift']==true?'هدية':money(l['qty']*l['price']),
+                  maxLines:1,overflow:TextOverflow.ellipsis,
+                  style:const TextStyle(fontSize:12,color:Color(0xff12654c),fontWeight:FontWeight.w700))),
+                const SizedBox(width:4),
+                const Icon(Icons.tune,size:17,color:Color(0xff607d8b)),
+              ]),
+            )))))));
   }
   Future<void> soldOut()async{
     await showDialog<void>(context:context,builder:(c)=>AlertDialog(backgroundColor:Colors.white,
@@ -902,32 +840,227 @@ class _InvoiceGlyph extends CustomPainter {
 }
 
 
-class _UnitPress extends StatefulWidget {
-  final Widget child;
-  final VoidCallback onSelect;
-  const _UnitPress({required this.child,required this.onSelect});
-  @override State<_UnitPress> createState()=>_UnitPressState();
+class InvoiceCartUnitsDialog extends StatefulWidget {
+  final String title, currency;
+  final List<Map> units;
+  final List<num> initial;
+  final num? available;
+  final int maxLines;
+  final bool gift;
+  final String Function(num) money;
+  final Widget Function() image;
+  const InvoiceCartUnitsDialog({required this.title, required this.currency,
+    required this.units, required this.initial, required this.available,
+    required this.maxLines, required this.gift, required this.money, required this.image});
+  @override
+  State<InvoiceCartUnitsDialog> createState() => _CartUnitsDialogState();
 }
 
-class _UnitPressState extends State<_UnitPress> with SingleTickerProviderStateMixin {
-  late final AnimationController animation=AnimationController(vsync:this,duration:const Duration(milliseconds:250));
-  late final Animation<double> scale=TweenSequence<double>([
-    TweenSequenceItem(tween:Tween<double>(begin:1,end:.93),weight:70),
-    TweenSequenceItem(tween:Tween<double>(begin:.93,end:1).chain(CurveTween(curve:Curves.easeOutBack)),weight:180)
-  ]).animate(animation);
-  bool choosing=false;
-  @override void dispose(){animation.dispose();super.dispose();}
-  Future<void> choose()async{
-    if(choosing)return;
-    choosing=true;
-    try{
-      await animation.forward(from:0).orCancel;
-      if(mounted)widget.onSelect();
-    }on TickerCanceled{
-      // A different row was opened before the press finished.
-    }finally{choosing=false;}
+class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
+  static const ink = Color(0xff12528e), green = Color(0xff009b73);
+  late final List<num?> values = List<num?>.of(widget.initial);
+  late final List<TextEditingController> inputs = [
+    for (final n in widget.initial) TextEditingController(text: format(n))
+  ];
+  late final List<int> ranges = [
+    for (var i = 0; i < widget.units.length; i++)
+      max(1, max(widget.initial[i].ceil(), widget.available == null
+          ? 24 : (widget.available! / (widget.units[i]['factor'] as num)).floor().clamp(0, 24).toInt()))
+  ];
+  String format(num n) => n.toString().replaceFirst(RegExp(r'\.0$'), '');
+  num quantity(int i) => values[i] ?? 0;
+  num get used => List.generate(values.length, (i) => quantity(i) * widget.units[i]['factor'] as num)
+      .fold<num>(0, (a, b) => a + b);
+  num get total => widget.gift ? 0 : List.generate(values.length, (i) => quantity(i) * widget.units[i]['price'] as num)
+      .fold<num>(0, (a, b) => a + b);
+  int get selected => values.where((n) => n != null && n > 0).length;
+  bool get valid => values.every((n) => n != null && n.isFinite && n >= 0 && n <= 1e10)
+      && used.isFinite && total.isFinite && selected <= widget.maxLines
+      && (widget.available == null || used <= widget.available!);
+
+  @override
+  void dispose() {
+    for (final controller in inputs) {
+      controller.dispose();
+    }
+    super.dispose();
   }
-  @override Widget build(BuildContext context)=>GestureDetector(onTap:choose,child:AnimatedBuilder(
-    animation:animation,child:widget.child,builder:(_,child)=>Transform.scale(scale:scale.value,child:child)));
+
+  void setQuantity(int i, num n) {
+    if (!n.isFinite || n < 0 || n > 1e10) return;
+    setState(() {
+      values[i] = n;
+      ranges[i] = max(ranges[i], n.ceil());
+      inputs[i].text = format(n);
+      inputs[i].selection = TextSelection.collapsed(offset: inputs[i].text.length);
+    });
+  }
+
+  void typeQuantity(int i, String text) {
+    final n = text.trim().isEmpty ? null : num.tryParse(text.trim());
+    setState(() {
+      values[i] = n != null && n.isFinite && n >= 0 && n <= 1e10 ? n : null;
+      if (values[i] != null) ranges[i] = max(ranges[i], n!.ceil());
+    });
+  }
+
+  void drag(int i, double y, double height) {
+    final fraction = ((height - 20 - y) / (height - 40)).clamp(0.0, 1.0);
+    setQuantity(i, (fraction * ranges[i]).round());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = [
+      for (var i = 0; i < values.length; i++)
+        if (quantity(i) > 0)
+          '${format(quantity(i))} ${widget.units[i]["name"]} بقيمة ${widget.money(widget.gift ? 0 : quantity(i) * widget.units[i]["price"])}'
+    ].join('، ');
+    final width = min(450.0, MediaQuery.sizeOf(context).width - 40);
+    final columnWidth = max(64.0, (width - 24) / widget.units.length);
+    final chartWidth = columnWidth * widget.units.length;
+    final height = MediaQuery.sizeOf(context).height < 600 ? 190.0 : 248.0;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        scrollable: true,
+        backgroundColor: Colors.white,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+        contentPadding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        title: Text(widget.title, textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        content: SizedBox(width: width - 24, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (widget.gift) const Text('كميات الهدية فقط', style: TextStyle(color: ink, fontWeight: FontWeight.bold)),
+          Text(summary.isEmpty ? 'اسحب الدوائر لتحديد الكميات' : summary,
+            textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xffa52222))),
+          const SizedBox(height: 5),
+          Text('الإجمالي: ${widget.money(total)} ${widget.currency}',
+            style: const TextStyle(fontSize: 16, color: green, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: chartWidth,
+            child: Column(children: [
+              Row(children: [
+                for (var i = 0; i < widget.units.length; i++)
+                  SizedBox(width: columnWidth, child: Column(children: [
+                    Text(widget.units[i]['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    Text('${ranges[i]}', style: const TextStyle(fontSize: 16, color: ink, fontWeight: FontWeight.w700)),
+                    Text(widget.money(widget.units[i]['price'] as num), maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 10, color: Color(0xff64748b))),
+                  ])),
+              ]),
+              SizedBox(height: height, child: Stack(children: [
+                Positioned.fill(child: CustomPaint(painter: _QuantityChart(
+                  quantities: [for (var i = 0; i < values.length; i++) quantity(i)],
+                  ranges: List.of(ranges), columnWidth: columnWidth))),
+                Positioned.fill(child: Row(children: [
+                  for (var i = 0; i < widget.units.length; i++)
+                    SizedBox(width: columnWidth, child: Semantics(
+                      label: widget.units[i]['name'].toString(), slider: true,
+                      value: format(quantity(i)),
+                      onIncrease: () => setQuantity(i, min(1e10, quantity(i) + 1)),
+                      onDecrease: () => setQuantity(i, max(0, quantity(i) - 1)),
+                      child: GestureDetector(behavior: HitTestBehavior.opaque,
+                        onTapUp: (d) => drag(i, d.localPosition.dy, height),
+                        onVerticalDragStart: (d) => drag(i, d.localPosition.dy, height),
+                        onVerticalDragUpdate: (d) => drag(i, d.localPosition.dy, height),
+                        child: const SizedBox.expand()),
+                    )),
+                ])),
+              ])),
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (var i = 0; i < widget.units.length; i++)
+                  SizedBox(width: columnWidth, child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Column(children: [
+                      ClipRRect(borderRadius: BorderRadius.circular(7),
+                        child: SizedBox(width: 32, height: 32, child: widget.image())),
+                      const SizedBox(height: 5),
+                      TextField(controller: inputs[i], onChanged: (s) => typeQuantity(i, s),
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        textAlign: TextAlign.center, textDirection: TextDirection.ltr,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                        decoration: InputDecoration(isDense: true, labelText: 'العدد',
+                          labelStyle: const TextStyle(fontSize: 10),
+                          errorText: values[i] == null ? '!' : null,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
+                    ]),
+                  )),
+              ]),
+            ]),
+          )),
+          if (!valid) const Padding(padding: EdgeInsets.only(top: 8),
+            child: Text('راجع الكميات أو المخزون المتاح أو عدد أسطر الفاتورة.',
+              textAlign: TextAlign.center, style: TextStyle(color: Colors.red, fontSize: 12))),
+        ])),
+        actions: [
+          Row(children: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+            const SizedBox(width: 8),
+            Expanded(child: FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: green,
+                minimumSize: const Size(0, 46), shape: const StadiumBorder()),
+              onPressed: valid ? () => Navigator.pop(context, values.cast<num>().toList()) : null,
+              child: Text(selected == 0 ? 'حذف الكميات' : 'حفظ',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)))),
+          ]),
+        ],
+      ),
+    );
+  }
 }
 
+class _QuantityChart extends CustomPainter {
+  final List<num> quantities;
+  final List<int> ranges;
+  final double columnWidth;
+  const _QuantityChart({required this.quantities, required this.ranges, required this.columnWidth});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const top = 20.0;
+    final bottom = size.height - 20;
+    final points = <Offset>[];
+    void label(String text, Offset at, double font, Color color, {double? maxWidth}) {
+      final p = TextPainter(text: TextSpan(text: text, style: TextStyle(fontSize: font,
+        color: color, fontWeight: FontWeight.w600)), textDirection: TextDirection.ltr,
+        maxLines: 1, ellipsis: '…')..layout(maxWidth: maxWidth ?? double.infinity);
+      p.paint(canvas, at - Offset(p.width / 2, p.height / 2));
+      p.dispose();
+    }
+    for (var i = 0; i < ranges.length; i++) {
+      final x = size.width - columnWidth * (i + .5);
+      canvas.drawLine(Offset(x, top), Offset(x, bottom),
+        Paint()..color = const Color(0xffb8c5ce)..strokeWidth = 7..strokeCap = StrokeCap.round);
+      final range = ranges[i];
+      final tickStep = max(1, (range / 10).ceil());
+      for (var tick = 0; tick <= range; tick += tickStep) {
+        final y = bottom - (bottom - top) * tick / range;
+        canvas.drawLine(Offset(x + 5, y), Offset(x + 9, y),
+          Paint()..color = const Color(0xff8293a0)..strokeWidth = 1);
+        label('$tick', Offset(x + 20, y), 8, const Color(0xff52606d), maxWidth: 24);
+      }
+      points.add(Offset(x, bottom - (bottom - top) * (quantities[i] / range).clamp(0.0, 1.0)));
+    }
+    if (points.length > 1) {
+      final path = Path()..moveTo(points.first.dx, points.first.dy);
+      for (final p in points.skip(1)) {
+        path.lineTo(p.dx, p.dy);
+      }
+      canvas.drawPath(path, Paint()..color = const Color(0xff12528e)..strokeWidth = 3
+        ..style = PaintingStyle.stroke..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
+    }
+    for (var i = 0; i < points.length; i++) {
+      final p = points[i];
+      canvas.drawCircle(p, 17, Paint()..color = quantities[i] == 0 ? const Color(0xff8da7c3) : const Color(0xff12528e));
+      canvas.drawCircle(p, 17, Paint()..color = Colors.white..strokeWidth = 1.3..style = PaintingStyle.stroke);
+      label(quantities[i].toString().replaceFirst(RegExp(r'\.0$'), ''), p, 12, Colors.white, maxWidth: 31);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _QuantityChart oldDelegate) => true;
+}
