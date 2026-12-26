@@ -1119,6 +1119,8 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                     SizedBox(width: columnWidth, child: Semantics(
                       label: widget.units[i]['name'].toString(), slider: true, enabled: enabled(i),
                       value: format(quantity(i)),
+                      increasedValue: enabled(i) && quantity(i) < ranges[i] ? format(min(ranges[i], quantity(i)+1)) : null,
+                      decreasedValue: enabled(i) && quantity(i) > 0 ? format(max(0, quantity(i)-1)) : null,
                       onIncrease: enabled(i) && quantity(i) < ranges[i] ? () => setQuantity(i, quantity(i) + 1) : null,
                       onDecrease: enabled(i) && quantity(i) > 0 ? () => setQuantity(i, max(0, quantity(i) - 1)) : null,
                       child: GestureDetector(behavior: HitTestBehavior.opaque,

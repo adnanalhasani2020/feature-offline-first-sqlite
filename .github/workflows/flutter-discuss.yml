@@ -20,7 +20,13 @@ jobs:
         with:
           channel: stable
       - run: flutter pub get
-      - run: flutter analyze --no-fatal-infos lib test
-      - run: flutter test
+      - id: analyze
+        run: flutter analyze --no-fatal-infos lib test
+      - name: Validate mobile invoice and operational navigation
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        run: flutter test test/invoice_pricing_test.dart test/invoice_cart_units_test.dart test/tool_navigation_test.dart test/mobile_tools_test.dart
       - name: Compile Android Dart bundle
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
         run: flutter build bundle --debug --target-platform android-arm64 --no-pub
+      - if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        run: flutter test
