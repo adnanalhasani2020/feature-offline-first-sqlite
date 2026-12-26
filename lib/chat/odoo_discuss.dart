@@ -1641,6 +1641,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   }
 
   Future<Map> saleList({bool customers=false,String query="",int after=0}) async => await _rpc("/matjari_router/v1/sale/list",{"company":workspace?.id,"customers":customers,"query":query,"after":after}) as Map;
+  Future<Map> salePreview(Map<String,dynamic> payload) async => await _rpc("/matjari_router/v1/sale/preview",payload) as Map;
   Future<Map> saleDraft(Map<String,dynamic> payload) async => await _rpc("/matjari_router/v1/sale/draft",payload) as Map;
   Future<Object?> gemini(String text,{bool shopping=false}) async {
     final result=await _rpc("/matjari_router/v1/gemini",{"text":text,"shopping":shopping});

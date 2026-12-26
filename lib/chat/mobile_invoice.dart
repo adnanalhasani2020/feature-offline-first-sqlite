@@ -5,6 +5,25 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'assistant_dictation.dart';
 import 'odoo_discuss.dart';
 
+/// Reject a quote whose scope, line order, quantities or amounts differ from the request.
+List<Map> validateInvoicePrices(Map data,int company,int customer,String currency,List<Map> requested){
+  if(data['company_id']!=company||data['customer']!=customer||data['currency']!=currency||
+      data['pricelist'] is! String||data['lines'] is! List||data['subtotal'] is! num)throw const FormatException();
+  bool moneyValue(Object? v)=>v is num&&v.isFinite&&v>=0&&v<=1e10;
+  final rows=data['lines'] as List;
+  if(rows.length!=requested.length)throw const FormatException();
+  num total=0;
+  for(var i=0;i<rows.length;i++){
+    final row=rows[i],expected=requested[i];
+    if(row is! Map||['id','unit','qty','gift'].any((k)=>row[k]!=expected[k])||
+        !moneyValue(row['price'])||!moneyValue(row['base_price']))throw const FormatException();
+    if(row['gift']!=true)total+=(row['price'] as num)*(row['qty'] as num);
+  }
+  final subtotal=data['subtotal'] as num;
+  if(!moneyValue(subtotal)||!moneyValue(total)||(total-subtotal).abs()>max(0.0000001,total.abs()*1e-12))throw const FormatException();
+  return rows.cast<Map>();
+}
+
 class MobileInvoice extends StatefulWidget {
   final OdooDiscuss api;
   const MobileInvoice(this.api,{super.key});
@@ -19,8 +38,41 @@ class _InvoiceState extends State<MobileInvoice>{
   int? company;
   bool busy=false;
   Map<String,dynamic>? pending;
+  String? reviewedPriceList;
+  void resetPricing(){
+    if(reviewedPriceList==null)return;
+    reviewedPriceList=null;
+    for(final line in cart){
+      if(line['base_price'] is num)line['price']=line['base_price'];
+    }
+  }
+  List<Map> pricingInputs()=>[for(final l in cart){for(final k in ['id','unit','qty','gift'])k:l[k]}];
+  Future<bool> refreshPricing()async{
+    if(busy||pending!=null||company==null||customer==null||cart.isEmpty)return false;
+    final id=customer!['id'];
+    if(id is! int||id<=0||widget.api.workspace?.id!=company){message('العميل أو جهة العمل غير متاحين.');return false;}
+    final selected=id,selectedCompany=company!;
+    final lines=pricingInputs();
+    setState((){busy=true;resetPricing();});
+    try{
+      final data=await widget.api.salePreview({'company':selectedCompany,'customer':selected,'lines':lines});
+      if(!mounted)return false;
+      if(widget.api.workspace?.id!=selectedCompany||customer?['id']!=selected||
+          jsonEncode(pricingInputs())!=jsonEncode(lines))throw const ChatFailure('تغيرت بيانات الفاتورة، أعد مراجعتها.');
+      final priced=validateInvoicePrices(data,selectedCompany,selected,currency,lines);
+      setState((){
+        reviewedPriceList=data['pricelist'] as String;
+        for(var i=0;i<cart.length;i++){
+          cart[i]['price']=priced[i]['price'];cart[i]['base_price']=priced[i]['base_price'];
+        }
+      });
+      return true;
+    }catch(e){message(e is ChatFailure?e.message:'تعذرت مراجعة سعر العميل من أودو. تحقق من تحديث الخادم.');return false;}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
   num get subtotal=>cart.fold<num>(0,(s,l)=>s+(l['gift']==true?0:l['qty']*l['price'] as num));
   num get net=>subtotal-(num.tryParse(discount.text)??0);
+  num get baseSubtotal=>cart.fold<num>(0,(sum,l)=>sum+(l['gift']==true?0:(l['qty'] as num)*((l['base_price']??l['price']) as num)));
   String money(num n){
     final parts=n.toStringAsFixed(2).split('.');
     parts[0]=parts.first.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'),(m)=>'${m[1]},');
@@ -64,7 +116,7 @@ class _InvoiceState extends State<MobileInvoice>{
           subtitle:Text('رقم العميل: ${rows[i]["id"]}'),onTap:()=>Navigator.pop(c,rows[i])))))
       ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء'))]);
     }));
-    if(mounted&&result!=null)setState(()=>customer=result);
+    if(mounted&&result!=null)setState((){if(customer?['id']!=result['id'])resetPricing();customer=result;});
   }
   Future<void> edit(Map p,{Map? old,int quantity=1})async{
     if(p['stock']!=null&&p['stock']<=0&&old==null){
@@ -110,21 +162,24 @@ class _InvoiceState extends State<MobileInvoice>{
               ]))))])),
         TextButton(onPressed:()=>update(()=>gift=!gift),child:Text(gift?'تراجع عن الهدية':'هدية مجانية')),
         if(!valid)const Text('الكمية غير متاحة'),
+        if(customer!=null&&!gift)const Text('سعر مبدئي. راجع سعر العميل بعد تعديل الكمية.',style:TextStyle(fontSize:11,color:Colors.blueGrey)),
         SizedBox(height:12),
       Row(textDirection:TextDirection.ltr,children:[
-        if(old!=null)Expanded(flex:2,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xfff44336),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:(){setState((){shown.remove(old);cart.remove(old);});Navigator.pop(c);},child:const Text('حذف'))),
+        if(old!=null)Expanded(flex:2,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xfff44336),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:(){setState((){shown.remove(old);cart.remove(old);resetPricing();});Navigator.pop(c);},child:const Text('حذف'))),
         if(old!=null)SizedBox(width:15/density),
         Expanded(flex:3,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:green,padding:const EdgeInsets.symmetric(horizontal:5),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:!valid?null:(){
           final line=<String,dynamic>{'id':p['id'],'unit':unit['id'],'price':unit['price'],'factor':unit['factor'],'qty':qty,'gift':gift,'product':p,'label':unit['name']};
-          setState((){if(old==null){cart.insert(0,line);}else{shown.remove(old);shown.add(line);cart[cart.indexOf(old)]=line;}});
+          setState((){if(old==null){cart.insert(0,line);}else{shown.remove(old);shown.add(line);cart[cart.indexOf(old)]=line;}resetPricing();});
           Navigator.pop(c);
         },child:Text('حفظ الإجمالي: ${money(gift?0:qty*unit["price"])}',textAlign:TextAlign.center)))
       ])])));
     }));
   }
   Future<void> save()async{
+    if(busy)return;
     if(pending==null){
       if(customer==null||cart.isEmpty){message('اختر العميل وأضف صنفاً');return;}
+      if(!await refreshPricing()||!mounted)return;
       final d=discount.text.isEmpty?0:num.tryParse(discount.text);
       if(d==null||!d.isFinite||d<0||d>subtotal){message('راجع الخصم');return;}
 
@@ -165,12 +220,16 @@ class _InvoiceState extends State<MobileInvoice>{
           content:Container(width:MediaQuery.sizeOf(c).width,padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:const Color(0xff2b2e31),borderRadius:BorderRadius.circular(14)),
             child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
               Text('👤 الفاتورة للشخص: ${customer!["name"]}',style:const TextStyle(color:Color(0xffb0bec5))),
-              Text('💰 صافي القيمة قبل الضرائب: ${money(net)} $currency',style:const TextStyle(color:Color(0xff81c784),fontSize:17)),
+              Text('قائمة الأسعار: ${reviewedPriceList!.isEmpty?'السعر الأساسي':reviewedPriceList}',style:const TextStyle(color:Colors.white)),
+              if((baseSubtotal-subtotal).abs()>=0.01)Text('الأسعار الأساسية: ${money(baseSubtotal)} $currency · ${baseSubtotal>subtotal?'وفر القائمة':'زيادة القائمة'}: ${money((baseSubtotal-subtotal).abs())} $currency',style:const TextStyle(color:Colors.white70,fontSize:12)),
+              Text('قيمة البنود بعد الخصم: ${money(net)} $currency',style:const TextStyle(color:Color(0xff81c784),fontSize:17)),
+              const Text('إجمالي أودو النهائي يتحدد بالضرائب عند حفظ المسودة.',style:TextStyle(color:Colors.white70,fontSize:12)),
               Text(labels[selected]!,style:TextStyle(color:selected=='cash'?const Color(0xffffd54f):const Color(0xffff8a65))),
               if(selected=='partial')Text('المقدم ${money(paid)} · المتبقي ${money(net-paid)}',style:const TextStyle(color:Colors.white)),
               const Text('مسودة في أودو فقط، دون قبض أو ترحيل.',style:TextStyle(color:Colors.white))
             ])),actions:[button('تراجع 🚫',const Color(0xffc62828),()=>Navigator.pop(c)),button('حفظ مسودة ⚡',Colors.indigo,()=>Navigator.pop(c,true))]));
       if(ok!=true||!mounted)return;
+      if(widget.api.workspace?.id!=company){message('تغيرت جهة العمل، أعد فتح الفاتورة.');return;}
       final random=Random.secure();
       pending={'company':company,'customer':customer!['id'],'method':method,'paid':paid,'discount':d,'note':note.text,
         'token':List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join(),
@@ -180,9 +239,11 @@ class _InvoiceState extends State<MobileInvoice>{
     try{
       final result=await widget.api.saleDraft(pending!);
       if(!mounted)return;
+      if(result['company_id']!=pending!['company']||result['customer']!=pending!['customer']||result['currency']!=currency||
+          result['id'] is! int||(result['id'] as int)<=0||result['total'] is! num||!(result['total'] as num).isFinite)throw const FormatException();
       invoice='#${result["id"]}';
       message('حُفظت مسودة $invoice · إجمالي أودو ${result["total"]} $currency');
-      pending=null;shown.clear();startPoint=null;cart.clear();status="";discount.clear();note.clear();customer=null;
+      pending=null;shown.clear();startPoint=null;cart.clear();reviewedPriceList=null;status="";discount.clear();note.clear();customer=null;
     }catch(e){message('تحقق من المسودات قبل إعادة المحاولة بنفس الرقم. $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -298,10 +359,11 @@ class _InvoiceState extends State<MobileInvoice>{
       line.remove('marked');
       cart.remove(line);
       cart.insert(0,line);
+      resetPricing();
       pulse++;
       tapped=p;
       startPoint=point;
-      flight='${titleOf(p)}\n+1 : ${u["name"]}\nالمجموع: ${money(line["qty"]*u["price"])} $currency';
+      flight='${titleOf(p)}\n+1 : ${u["name"]}\nالمجموع: ${money(line["qty"]*line["price"])} $currency';
     });
     if(listScroll.hasClients)listScroll.animateTo(0,duration:const Duration(milliseconds:260),curve:Curves.easeOut);
     return true;
@@ -353,7 +415,7 @@ class _InvoiceState extends State<MobileInvoice>{
     final gift = line['gift'] == true;
     final group = cart.where((l) => l['id'] == line['id'] && (l['gift'] == true) == gift).toList();
     final otherUsed = cart.where((l) => l['id'] == line['id'] && !group.contains(l))
-        .fold<num>(0, (sum, l) => sum + l['qty'] * l['factor'] as num);
+        .fold<num>(0, (sum, l) => sum + l['qty'] * l['factor']);
     final initial = [
       for (final u in units) group.where((l) => l['unit'] == u['id'])
           .fold<num>(0, (sum, l) => sum + (l['qty'] as num))
@@ -365,6 +427,7 @@ class _InvoiceState extends State<MobileInvoice>{
         available: p['stock'] == null ? null : max(0, (p['stock'] as num) - otherUsed),
         maxLines: 100 - (cart.length - group.length),
         currency: currency, money: money, image: () => photo(p),
+        priceNote:customer!=null&&!gift?'أسعار مبدئية، يعاد احتساب سعر العميل بعد تعديل الكمية.':null,
       ),
     );
     if (!mounted || result == null || busy || pending != null ||
@@ -384,6 +447,7 @@ class _InvoiceState extends State<MobileInvoice>{
       cart.removeWhere(group.contains);
       shown.addAll(replacements);
       cart.insertAll(index.clamp(0, cart.length).toInt(), replacements);
+      resetPricing();
     });
   }
 
@@ -408,14 +472,14 @@ class _InvoiceState extends State<MobileInvoice>{
           setState((){
             
             if(right&&marked){
-              cart.remove(l);shown.remove(l);
+              cart.remove(l);shown.remove(l);resetPricing();
               ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(const SnackBar(
                 backgroundColor:red,behavior:SnackBarBehavior.floating,duration:Duration(seconds:2),
                 content:Text('تم حذف الصنف بنجاح 🗑️',style:TextStyle(color:Colors.white))));
             }
             else if(right){l['marked']=true;}
             else if(marked){l.remove('marked');}
-            else{l['gift']=l['gift']!=true;}
+            else{l['gift']=l['gift']!=true;resetPricing();}
           });
           return false;
         },
@@ -439,6 +503,9 @@ class _InvoiceState extends State<MobileInvoice>{
                   Text('${l["qty"]} ${l["label"]}  ·  ${money(l["price"])}',
                     maxLines:1,overflow:TextOverflow.ellipsis,
                     style:const TextStyle(fontSize:11,color:Color(0xff616b78))),
+                  if(reviewedPriceList!=null&&l['gift']!=true&&l['base_price'] is num&&l['price']<l['base_price'])
+                    Text('عرض · ${money(l["base_price"])}',maxLines:1,overflow:TextOverflow.ellipsis,
+                      style:const TextStyle(fontSize:10,color:Color(0xff12654c))),
                 ])),
                 const SizedBox(width:5),
                 ConstrainedBox(constraints:const BoxConstraints(maxWidth:88),child:Text(l['gift']==true?'هدية':money(l['qty']*l['price']),
@@ -540,7 +607,19 @@ class _InvoiceState extends State<MobileInvoice>{
       SafeArea(child:Column(children:[
         if(busy)const LinearProgressIndicator(),
         if(locked&&!busy)Wrap(children:[TextButton(onPressed:save,child:const Text('إعادة المحاولة بنفس الرقم')),
-          TextButton(onPressed:()async{if(await confirm('تحقّق من أودو','قد تكون المسودة محفوظة. هل تحققت من عدم وجودها؟','نعم')&&mounted)setState(()=>pending=null);},child:const Text('تصحيح البيانات'))]),
+          TextButton(onPressed:()async{if(await confirm('تحقّق من أودو','قد تكون المسودة محفوظة. هل تحققت من عدم وجودها؟','نعم')&&mounted)setState((){pending=null;resetPricing();});},child:const Text('تصحيح البيانات'))]),
+        if(!locked&&customer!=null&&cart.isNotEmpty)Padding(
+          padding:const EdgeInsets.fromLTRB(10,4,10,0),
+          child:Material(color:reviewedPriceList==null?const Color(0xfffff3e0):const Color(0xffe2f4e9),
+            borderRadius:BorderRadius.circular(10),child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
+              Icon(reviewedPriceList==null?Icons.info_outline:Icons.check_circle_outline,size:18,color:const Color(0xff12654c)),
+              const SizedBox(width:6),
+              Expanded(child:Text(reviewedPriceList==null?'أسعار مبدئية · راجع سعر العميل':
+                reviewedPriceList!.isEmpty?'تمت مراجعة السعر الأساسي':'قائمة: $reviewedPriceList',
+                maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600))),
+              TextButton(onPressed:busy||dictating?null:()async{await refreshPricing();},
+                child:Text(reviewedPriceList==null?'احتساب':'تحديث السعر',style:const TextStyle(fontSize:11))),
+            ])))),
         Expanded(child:AbsorbPointer(absorbing:busy||locked,child:LayoutBuilder(builder:(c,constraints){
           final h=max(570.0,constraints.maxHeight);
           final keyboard=MediaQuery.viewInsetsOf(c).bottom;
@@ -900,6 +979,7 @@ List<num?> invoiceCarryQuantities(List<num?> input, List<Map> units, List<Invoic
 
 class InvoiceCartUnitsDialog extends StatefulWidget {
   final String title, currency;
+  final String? priceNote;
   final List<Map> units;
   final List<num> initial;
   final num? available;
@@ -909,7 +989,7 @@ class InvoiceCartUnitsDialog extends StatefulWidget {
   final Widget Function() image;
   const InvoiceCartUnitsDialog({required this.title, required this.currency,
     required this.units, required this.initial, required this.available,
-    required this.maxLines, required this.gift, required this.money, required this.image});
+    required this.maxLines, required this.gift, required this.money, required this.image,this.priceNote});
   @override
   State<InvoiceCartUnitsDialog> createState() => _CartUnitsDialogState();
 }
@@ -934,9 +1014,9 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
   }
   String format(num n) => n.toString().replaceFirst(RegExp(r'\.0$'), '');
   num quantity(int i) => values[i] ?? 0;
-  num get used => List.generate(values.length, (i) => quantity(i) * widget.units[i]['factor'] as num)
+  num get used => List.generate(values.length, (i) => quantity(i) * widget.units[i]['factor'])
       .fold<num>(0, (a, b) => a + b);
-  num get total => widget.gift ? 0 : List.generate(values.length, (i) => quantity(i) * widget.units[i]['price'] as num)
+  num get total => widget.gift ? 0 : List.generate(values.length, (i) => quantity(i) * widget.units[i]['price'])
       .fold<num>(0, (a, b) => a + b);
   int get selected => values.where((n) => n != null && n > 0).length;
   bool get valid => List.generate(values.length, inRange).every((v) => v)
@@ -1015,6 +1095,8 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
           const SizedBox(height: 5),
           Text('الإجمالي: ${widget.money(total)} ${widget.currency}',
             style: const TextStyle(fontSize: 16, color: green, fontWeight: FontWeight.bold)),
+          if(widget.priceNote!=null)Text(widget.priceNote!,textAlign:TextAlign.center,
+            style:const TextStyle(fontSize:11,color:Colors.blueGrey)),
           const SizedBox(height: 10),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: chartWidth,
             child: Column(children: [

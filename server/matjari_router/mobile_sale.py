@@ -19,6 +19,111 @@ def products(env):
     return env['product.product'].with_company(env.company).with_context(allowed_company_ids=[env.company.id])
 
 
+def invoice_amount(value):
+    return type(value) in (float,int) and 0<=value<=1e10 and math.isfinite(value)
+
+
+def invoice_partner(env,customer):
+    if type(customer) is not int or customer<=0:
+        raise UserError('اختر العميل')
+    partner=env['res.partner'].search([('id','=',customer),
+        ('company_id','in',[False,env.company.id])],limit=1)
+    if not partner:
+        raise UserError('اختر العميل')
+    return partner
+
+
+def invoice_pricelist(env,partner):
+    if not env['res.groups']._is_feature_enabled('product.group_product_pricelist'):
+        return None
+    pl=partner.with_company(env.company).property_product_pricelist
+    if not pl:
+        return None
+    if not pl.active or (pl.company_id and pl.company_id!=env.company):
+        raise UserError('قائمة أسعار العميل غير متاحة في هذا المتجر')
+    # Mobile invoices and their payment proposals use the company currency.
+    # A foreign-currency list needs an explicit currency-aware invoice workflow.
+    if pl.currency_id!=env.company.currency_id:
+        raise UserError('عملة قائمة أسعار العميل مختلفة عن عملة الفاتورة السريعة')
+    return pl
+
+
+def prepare_invoice_lines(env,partner,lines,*,verify_prices=False):
+    """Resolve all quantities and prices on the server, without creating records."""
+    if not isinstance(lines,list) or not 1<=len(lines)<=100:
+        raise UserError('أضف من 1 إلى 100 بند')
+    for row in lines:
+        if (not isinstance(row,dict) or type(row.get('id')) is not int or row['id']<=0
+                or type(row.get('unit')) is not int or row['unit']<=0
+                or not invoice_amount(row.get('qty')) or not row['qty']
+                or type(row.get('gift')) is not bool
+                or (verify_prices and not invoice_amount(row.get('price')))):
+            raise UserError('كمية أو وحدة أو سعر غير صالح')
+    available=products(env).search([('id','in',list({row['id'] for row in lines})),
+        ('sale_ok','=',True),('company_id','in',[False,env.company.id])])
+    by_id={p.id:p for p in available}
+    quantities={}
+    paid_quantities={}
+    resolved=[]
+    for row in lines:
+        p=by_id.get(row['id'])
+        if not p:
+            raise UserError('الصنف غير متاح')
+        u=p.uom_id
+        if row['unit']!=u.id:
+            u=p.uom_ids.filtered(lambda x:x.id==row['unit']) if 'uom_ids' in p._fields else False
+            if not u:
+                raise UserError('وحدة غير متاحة')
+        qty=row['qty']
+        base_qty=u._compute_quantity(qty,p.uom_id,round=False)
+        if not math.isfinite(base_qty) or base_qty<=0:
+            raise UserError('عامل تحويل الوحدة غير صالح')
+        quantities[p.id]=quantities.get(p.id,0)+base_qty
+        if not row['gift']:
+            paid_quantities[p.id]=paid_quantities.get(p.id,0)+base_qty
+        resolved.append((row,p,u))
+    for pid,qty in quantities.items():
+        p=by_id[pid]
+        if not math.isfinite(qty) or qty>1e10:
+            raise UserError('الكمية الإجمالية غير صالحة')
+        if 'free_qty' in p._fields and p.is_storable and qty>p.free_qty:
+            raise UserError('الكمية غير متاحة')
+    pl=invoice_pricelist(env,partner)
+    now=fields.Datetime.now()
+    cache={}
+    values=[]
+    quoted=[]
+    subtotal=0
+    for row,p,u in resolved:
+        base_price=p.uom_id._compute_price(p.lst_price,u)
+        price,rule=base_price,None
+        # Combine billable quantities of the same product across all selected units.
+        # Gifts consume stock but never count towards a paid quantity threshold.
+        if pl and not row['gift']:
+            key=(p.id,u.id)
+            if key not in cache:
+                qty_in_unit=p.uom_id._compute_quantity(paid_quantities[p.id],u,round=False)
+                cache[key]=pl._get_product_price_rule(p,qty_in_unit,uom=u,date=now,
+                    currency=env.company.currency_id)
+            price,rule=cache[key]
+        if not invoice_amount(price) or not invoice_amount(base_price):
+            raise UserError('سعر الصنف غير صالح')
+        if verify_prices and price!=row['price']:
+            raise UserError('تغير سعر العميل أو الكمية، راجع الأسعار ثم أعد الحفظ')
+        qty=row['qty']
+        total=0 if row['gift'] else qty*price
+        if not invoice_amount(total) or not invoice_amount(subtotal+total):
+            raise UserError('إجمالي الفاتورة غير صالح')
+        subtotal+=total
+        values.append(dict(product_id=p.id,product_uom_id=u.id,quantity=qty,price_unit=price,
+                           discount=100 if row['gift'] else 0))
+        quoted.append(dict(id=p.id,unit=u.id,qty=qty,gift=row['gift'],price=price,
+            base_price=base_price,rule_id=rule or None))
+    return values,quoted,subtotal,pl
+
+
+
+
 class MobileSale(http.Controller):
     @http.route('/matjari_router/v1/workspaces', type='jsonrpc', auth='user', methods=['POST'])
     def workspaces(self):
@@ -73,14 +178,22 @@ class MobileSale(http.Controller):
         return dict(company=env.company.id,currency=env.company.currency_id.name,
                     rows=[item(p) for p in rows[:60]],more=len(rows)>60)
 
+    @http.route('/matjari_router/v1/sale/preview', type='jsonrpc', auth='user', methods=['POST'])
+    def preview(self,company,customer,lines):
+        env=scope(company)
+        if type(company) is not int or company!=env.company.id or not env['account.move'].has_access('create'):
+            raise AccessError('لا تملك صلاحية إعداد الفاتورة')
+        partner=invoice_partner(env,customer)
+        _,quoted,subtotal,pl=prepare_invoice_lines(env,partner,lines)
+        return dict(company_id=company,customer=partner.id,currency=env.company.currency_id.name,
+            pricelist=pl.name if pl else '',lines=quoted,subtotal=subtotal)
+
     @http.route('/matjari_router/v1/sale/draft', type='jsonrpc', auth='user', methods=['POST'])
     def draft(self, company, customer, lines, discount, method, paid, note, token):
         import re
         env=scope(company)
-        def amount(x):
-            return type(x) in (float,int) and 0<=x<=1e10 and math.isfinite(x)
-        if (company!=env.company.id or type(customer) is not int or not isinstance(lines,list)
-                or not 1<=len(lines)<=100 or not amount(discount) or not amount(paid)
+        if (type(company) is not int or company!=env.company.id or type(customer) is not int or not isinstance(lines,list)
+                or not 1<=len(lines)<=100 or not invoice_amount(discount) or not invoice_amount(paid)
                 or method not in ('cash','credit','partial') or not isinstance(note,str) or len(note)>500
                 or not isinstance(token,str) or not re.fullmatch('[0-9a-f]{32}',token)):
             raise UserError('تحقق من بيانات الفاتورة')
@@ -89,35 +202,10 @@ class MobileSale(http.Controller):
         moves=env['account.move'].with_company(env.company)
         old=moves.search([('ref','=',ref),('company_id','=',company),('move_type','=','out_invoice')],limit=1)
         if old:
-            return dict(id=old.id,total=old.amount_total)
-        partner=env['res.partner'].search([('id','=',customer),('company_id','in',[False,company])],limit=1)
-        if not partner:
-            raise UserError('اختر العميل')
-        values=[]
-        subtotal=0
-        counts={}
-        for row in lines:
-            qty=row['qty']
-            if not amount(qty) or not qty or type(row['gift']) is not bool or type(row['id']) is not int:
-                raise UserError('كمية غير صالحة')
-            p=products(env).search([('id','=',row['id']),('sale_ok','=',True),('company_id','in',[False,company])],limit=1)
-            if not p:
-                raise UserError('الصنف غير متاح')
-            u=p.uom_id
-            if row['unit']!=u.id:
-                u=p.uom_ids.filtered(lambda x:x.id==row['unit']) if 'uom_ids' in p._fields else False
-                if not u:
-                    raise UserError('وحدة غير متاحة')
-            counts[p.id]=counts.get(p.id,0)+u._compute_quantity(qty,p.uom_id,round=False)
-            if 'free_qty' in p._fields and p.is_storable and counts[p.id]>p.free_qty:
-                raise UserError('الكمية غير متاحة')
-            price=p.uom_id._compute_price(p.lst_price,u)
-            if price!=row['price'] or price<0:
-                raise UserError('تغير السعر، أعد تحميل الأصناف')
-            if not row['gift']:
-                subtotal+=qty*price
-            values.append(dict(product_id=p.id,product_uom_id=u.id,quantity=qty,price_unit=price,
-                               discount=100 if row['gift'] else 0))
+            return dict(id=old.id,total=old.amount_total,company_id=old.company_id.id,
+                customer=old.partner_id.id,currency=old.currency_id.name)
+        partner=invoice_partner(env,customer)
+        values,_,subtotal,_=prepare_invoice_lines(env,partner,lines,verify_prices=True)
         if discount>subtotal or (method=='partial' and not 0<paid<subtotal-discount):
             raise UserError('راجع الخصم والمقدم')
         for v in values:
@@ -127,7 +215,8 @@ class MobileSale(http.Controller):
             currency_id=env.company.currency_id.id,invoice_line_ids=[Command.create(v) for v in values]))
         from markupsafe import escape
         move.narration=escape(f'{note} | طريقة الدفع المقترحة: {method} | مقدم مقترح: {paid} | لم يسجل قبض')
-        return dict(id=move.id,total=move.amount_total)
+        return dict(id=move.id,total=move.amount_total,company_id=move.company_id.id,
+            customer=move.partner_id.id,currency=move.currency_id.name)
 
     @staticmethod
     def _sale_history_row(move):

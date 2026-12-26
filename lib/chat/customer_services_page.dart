@@ -76,7 +76,6 @@ class CustomerStorePicker extends StatelessWidget {
     title:customerServiceTitle(kind),
     load:(_,cursor)async {
       final result=await api.merchantAccounts(before:cursor);
-      final rows=result.rows;
       if(result.next!=null&&(result.next!<=0||(cursor!=null&&result.next!>=cursor)))throw const FormatException();
       return result;
     },

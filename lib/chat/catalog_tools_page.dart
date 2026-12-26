@@ -147,7 +147,7 @@ Widget _lists(OdooDiscuss api,int company)=>ToolPage(title:'قوائم الأس�
         return 'تم حفظ القائمة.';
       });
     },icon:const Icon(Icons.add),label:const Text('قائمة أسعار جديدة')),
-    const ScreenNotice('العروض تطبق بواسطة قائمة أسعار أودو على عروض البيع الأصلية؛ فاتورة البيع السريعة تحتفظ بسعر البيع الأساسي.'),
+    const ScreenNotice('تطبق العروض عند مراجعة أسعار العميل في الفاتورة السريعة وعروض البيع الأصلية. الفاتورة السريعة تدعم قوائم أسعار بعملة الشركة.'),
     s.rows(records(d['rows']),(s,r)=>ListTile(contentPadding:EdgeInsets.zero,title:Text(_s(r,'name')),subtitle:Text(_s(r,'currency')),
       trailing:const Icon(Icons.chevron_left),onTap:()=>s.open(_rules(api,company,r))),next:d['next_before_id'],
       empty:'لا توجد قوائم أسعار خاصة بهذا المتجر.'),
@@ -276,7 +276,7 @@ Widget _assignCustomers(OdooDiscuss api,int company,Map pl)=>ToolPage(title:'ت�
   content:(s,value){
     final p=value as MerchantChatAccountsPage;
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      ScreenNotice('القائمة: ${pl['name']}. يؤثر التعيين في عروض الأسعار الجديدة لهذا العميل في الشركة الحالية.'),
+      ScreenNotice('القائمة: ${pl['name']}. يؤثر التعيين في العروض والفواتير السريعة الجديدة لهذا العميل في الشركة الحالية.'),
       for(final row in p.rows)Card(child:ListTile(title:Text(row.name),trailing:const Icon(Icons.chevron_left),
         onTap:()=>s.open(_assignReview(api,company,pl,row)))),
       if(p.next!=null)OutlinedButton(onPressed:()=>s.reload(cursor:p.next),child:const Text('الصفحة التالية')),
@@ -336,7 +336,7 @@ class _ReorderPageState extends State<_ReorderPage>{
         Row(children:[metric('الموجود','on_hand'),metric('المتوقع','forecast')]),
         const Divider(),
         Row(children:[metric('الحد الأدنى','minimum'),metric('الحد الأعلى','maximum')]),
-        if(shortage)ScreenNotice('مقترح تزويد: ${amount(proposed as num)} ${_s(r,'unit')}'),
+        if(shortage)ScreenNotice('مقترح تزويد: ${amount(proposed)} ${_s(r,'unit')}'),
         if(r['editable']==true)OutlinedButton.icon(onPressed:()=>s.open(_ReorderEditor(widget.api,widget.company,widget.warehouse,rule:r)),icon:const Icon(Icons.edit_outlined),label:const Text('تعديل الحد')),
       ]);
     },next:d['next_before_id'],empty:'لا توجد قواعد مطابقة.'));

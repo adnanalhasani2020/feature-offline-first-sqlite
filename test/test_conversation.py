@@ -37,7 +37,8 @@ class Conversation(unittest.TestCase):
         response.read.return_value = json.dumps({'choices': [{'message': {'content': '{"panel":"orders"}'}}]}).encode()
         with patch.dict(provider._USAGE, {}, clear=True):
             self.assertEqual(chat.compose('التالي', ['panel=stock'], 'demo', 2)['panel'], 'orders')
-            http.assert_called_once_with('127.0.0.1', 18081, timeout=20)
+            # The local phone model is intentionally allowed 90 seconds.
+            http.assert_called_once_with('127.0.0.1', 18081, timeout=90)
             self.assertIn('panel=stock', json.loads(http.return_value.request.call_args.args[2])['messages'][1]['content'])
             response.read.return_value = b'bad'
             self.assertIsNone(chat.compose('x', [], 'demo', 2))
