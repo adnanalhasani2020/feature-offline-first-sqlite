@@ -42,6 +42,7 @@ class ToolPage extends StatefulWidget {
 
 class ToolState extends State<ToolPage> with WidgetsBindingObserver {
   bool active=true,busy=false,uncertain=false;
+  bool _opening=false;
   int epoch=0;
   String query='';
   final searchController=TextEditingController();
@@ -59,14 +60,17 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state){
     active=state==AppLifecycleState.resumed;
     if(!active){epoch++;setState((){busy=false;data=null;});}
-    else{reload();}
+    else if(!_opening){refreshPage();}
   }
-  Future<void> reload({int? cursor,String? term,String? message,bool previous=false}) async {
+  Future<void> refreshPage()=>reload(cursor:currentCursor,keepPosition:true);
+  Future<void> reload({int? cursor,String? term,String? message,bool previous=false,bool keepPosition=false}) async {
     if(!mounted||!active||busy)return;
     final token=++epoch;
+    final offset=keepPosition&&scrollController.hasClients?scrollController.offset:0.0;
     if(term!=null)query=term;
     final target=previous&&previousPages.isNotEmpty?previousPages.last:cursor;
-    if(!previous&&cursor==null){previousPages.clear();currentCursor=null;}
+    final reset=term!=null||(!previous&&cursor==null&&!keepPosition);
+    if(reset){previousPages.clear();currentCursor=null;}
     setState((){busy=true;notice=message;data=null;});
     try{
       final result=await widget.load(query,target);
@@ -74,11 +78,14 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
       if(result==null)throw const FormatException();
       setState((){
         if(previous&&previousPages.isNotEmpty){previousPages.removeLast();}
-        else if(target!=null&&target!=currentCursor){previousPages.add(currentCursor);}
+        else if(!reset&&target!=null&&target!=currentCursor){previousPages.add(currentCursor);}
         currentCursor=target;data=result;uncertain=false;updated=DateTime.now();
       });
-      if(term!=null||cursor!=null||previous)WidgetsBinding.instance.addPostFrameCallback((_){
-        if(mounted&&token==epoch&&scrollController.hasClients)scrollController.jumpTo(0);
+      if(keepPosition||term!=null||cursor!=null||previous)WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted&&token==epoch&&scrollController.hasClients){
+          final max=scrollController.position.maxScrollExtent;
+          scrollController.jumpTo(offset.clamp(0.0,max).toDouble());
+        }
       });
     }catch(e){
       if(mounted&&token==epoch)setState(()=>notice=e is ChatFailure?e.message:'تعذّر تحديث البيانات. تحقق من الاتصال والصلاحيات وتفعيل الإضافة.');
@@ -93,7 +100,7 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
       final message=await submit();
       if(!mounted||token!=epoch)return;
       setState((){busy=false;uncertain=false;});
-      await reload(message:message);
+      await reload(cursor:currentCursor,message:message,keepPosition:true);
     }catch(_){
       if(mounted&&token==epoch)setState((){
         busy=false;data=null;
@@ -102,14 +109,21 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
     }
   }
   Future<void> open(Widget page)async{
-    if(!mounted||busy)return;
-    await Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
-    if(mounted)await reload(cursor:currentCursor);
+    if(!mounted||busy||uncertain||!active||_opening)return;
+    _opening=true;
+    try{
+      await Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
+    }finally{_opening=false;}
+    if(mounted)await refreshPage();
   }
   Widget rows(List<Map> items,EntryBuilder build,{dynamic next,String empty='لا توجد نتائج.'})=>
     Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(items.isEmpty)ScreenEmpty(empty,icon:widget.search==null?Icons.inbox_outlined:Icons.search_off),
       for(final item in items)Card(margin:const EdgeInsets.only(bottom:8),child:Padding(padding:const EdgeInsets.all(12),child:build(this,item))),
+      if(items.isNotEmpty||next is int||previousPages.isNotEmpty)
+        Padding(padding:const EdgeInsets.only(top:4,bottom:6),child:Text(
+          'صفحة ${previousPages.length+1} · ${items.length} نتيجة في هذه الصفحة',
+          textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall)),
       if(next is int)OutlinedButton.icon(onPressed:busy||uncertain?null:()=>reload(cursor:next),icon:const Icon(Icons.chevron_left),label:const Text('الصفحة التالية')),
     ]);
   @override
@@ -120,8 +134,8 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
     }
     return Scaffold(appBar:AppBar(title:Text(widget.title,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
       if(widget.onLogout!=null)IconButton(tooltip:'خروج',icon:const Icon(Icons.logout),onPressed:widget.onLogout),
-      IconButton(tooltip:'تحديث',onPressed:busy?null:()=>reload(),icon:const Icon(Icons.refresh))]),
-      body:SafeArea(child:RefreshIndicator(onRefresh:()=>reload(),child:ListView(
+      IconButton(tooltip:'تحديث',onPressed:busy?null:refreshPage,icon:const Icon(Icons.refresh))]),
+      body:SafeArea(child:RefreshIndicator(onRefresh:refreshPage,child:ListView(
         controller:scrollController,physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.fromLTRB(12,10,12,24),children:[
         if(widget.header!=null)widget.header!(this),
         if(widget.search!=null)Padding(padding:const EdgeInsets.only(bottom:10),child:TextField(
@@ -132,6 +146,10 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
             suffixIcon:searchController.text.isEmpty?null:IconButton(tooltip:'مسح البحث',icon:const Icon(Icons.close),
               onPressed:busy?null:(){searchController.clear();reload(term:'');})),
           onSubmitted:(text)=>reload(term:text.trim()))),
+        if(widget.search!=null&&!busy&&data!=null&&(query.isNotEmpty||searchController.text.trim()!=query))
+          Padding(padding:const EdgeInsets.only(bottom:6),child:Text(
+            searchController.text.trim()!=query?'اضغط بحث لتطبيق النص الجديد.':query.isEmpty?'':'نتائج البحث عن: $query',
+            style:Theme.of(context).textTheme.bodySmall)),
         if(busy)const Padding(padding:EdgeInsets.symmetric(vertical:8),child:LinearProgressIndicator()),
         if(updated!=null&&widget.header==null&&!busy&&data!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Row(children:[
           const Icon(Icons.sync,size:14),const SizedBox(width:5),
@@ -140,7 +158,7 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
         ])),
         if(busy&&uncertain)const ScreenNotice('بانتظار نتيجة الخادم…'),
         if(notice!=null)ScreenNotice(notice!,error:!busy&&data==null),
-        if(!busy&&data==null)OutlinedButton.icon(onPressed:()=>reload(),icon:const Icon(Icons.refresh),label:const Text('تحديث الحالة')),
+        if(!busy&&data==null)OutlinedButton.icon(onPressed:refreshPage,icon:const Icon(Icons.refresh),label:const Text('تحديث الحالة')),
         if(previousPages.isNotEmpty&&!busy&&data!=null)Align(alignment:AlignmentDirectional.centerStart,
           child:OutlinedButton.icon(onPressed:uncertain?null:()=>reload(previous:true),
             icon:const Icon(Icons.chevron_right),label:const Text('الصفحة السابقة'))),

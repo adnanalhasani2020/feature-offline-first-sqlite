@@ -19,13 +19,15 @@ import 'voucher_reporting.dart';
 import 'voucher_service.dart';
 
 Future<Map> loadMerchantToday(OdooDiscuss api,int company) async {
+  if(api.workspace?.id!=company)throw const ChatFailure('تغيرت جهة العمل.');
   final scope={'company_id':company};
   final data=await api.mobile(MobileAction.today,scope);
-  if(data is! Map||data['company_id']!=company)throw const FormatException();
+  if(data is! Map||data['company_id']!=company||api.workspace?.id!=company)throw const FormatException();
   VoucherCounts? counts;
   try{
     counts=parseVoucherCounts(await api.mobile(MobileAction.voucherTotals,scope));
   }catch(_){ /* An optional service must not hide order and stock queues. */ }
+  if(api.workspace?.id!=company)throw const ChatFailure('تغيرت جهة العمل.');
   return {...data,'vouchers':counts};
 }
 
@@ -40,14 +42,17 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
   content:(s,data){
   final orders=data['orders'];
   final counts=data['vouchers'] as VoucherCounts?;
+  final manager=api.workspace?.id==company&&api.workspace?.manager==true;
+  int? count(Object? value)=>value is int&&value>=0?value:null;
   Widget item(IconData icon,String name,int? number,VoidCallback open) {
     final pending = number != null && number > 0;
-    return Card(child: InkWell(onTap: open, borderRadius: BorderRadius.circular(18),
-      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12,vertical: 14),
+    final colors=Theme.of(s.context).colorScheme;
+    return Card(margin:const EdgeInsets.only(bottom:6),child: InkWell(onTap: open, borderRadius: BorderRadius.circular(14),
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10,vertical: 9),
         child: Row(children: [
-          CircleAvatar(radius: 19,
-            backgroundColor: pending ? const Color(0xffffefd5) : const Color(0xffe6f4ef),
-            child: Icon(icon,size: 21,color: pending ? const Color(0xff8a500c) : const Color(0xff116753))),
+          CircleAvatar(radius: 17,
+            backgroundColor: pending ? colors.tertiaryContainer : colors.primaryContainer,
+            child: Icon(icon,size: 19,color: pending ? colors.onTertiaryContainer : colors.onPrimaryContainer)),
           const SizedBox(width: 10),
           Expanded(child: Text(name,style: const TextStyle(fontWeight: FontWeight.w600))),
           if(number!=null) ...[
@@ -55,12 +60,26 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(s.context).width * .24),
               child: FittedBox(fit: BoxFit.scaleDown,child: Text(amount(number),
-                style: Theme.of(s.context).textTheme.titleLarge))),
+                style: Theme.of(s.context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.bold,color:pending?colors.primary:colors.onSurfaceVariant)))),
           ],
-          const Icon(Icons.chevron_left,color: Color(0xff6b8883)),
+          Icon(Icons.chevron_left,color: colors.onSurfaceVariant,size:19),
         ]))));
   }
   Widget section(String name) => ScreenSection(name);
+  Widget managementShortcuts(List<Widget> children)=>LayoutBuilder(builder:(context,box){
+    final wide=box.maxWidth>=300*MediaQuery.textScalerOf(context).scale(14)/14;
+    final width=wide?(box.maxWidth-8)/2:box.maxWidth;
+    return Wrap(spacing:8,runSpacing:8,children:[
+      for(final child in children)SizedBox(width:width,child:child),
+    ]);
+  });
+  Widget shortcut(IconData icon,String label,VoidCallback action)=>Card(
+    margin:EdgeInsets.zero,child:InkWell(borderRadius:BorderRadius.circular(14),onTap:action,
+      child:Padding(padding:const EdgeInsets.all(12),child:Row(children:[
+        Icon(icon,size:21,color:Theme.of(s.context).colorScheme.primary),const SizedBox(width:8),
+        Expanded(child:Text(label,style:Theme.of(s.context).textTheme.labelLarge)),
+        const Icon(Icons.chevron_left,size:16),
+      ]))));
   Future<void> showOrders(String stage)async{
     await inbox(stage);
     if(s.mounted)await s.reload();
@@ -73,11 +92,11 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
     ],
     section('طلبات العملاء'),
     if(orders is Map)...[
-      item(Icons.shopping_bag_outlined,'طلبات جديدة',orders['requested']??0,()=>showOrders('requested')),
-      item(Icons.task_alt,'وافق عليها العميل',orders['accepted']??0,()=>showOrders('accepted')),
+      item(Icons.shopping_bag_outlined,'طلبات جديدة',count(orders['requested']),()=>showOrders('requested')),
+      item(Icons.task_alt,'وافق عليها العميل',count(orders['accepted']),()=>showOrders('accepted')),
       item(Icons.receipt_long_outlined,'كل الطلبات المفتوحة',null,()=>showOrders('open')),
     ],
-    item(Icons.person_add_alt,'طلبات فتح حساب واردة',data['incoming'] as int,
+    item(Icons.person_add_alt,'طلبات فتح حساب واردة',count(data['incoming']),
       ()=>s.open(accountRequests(api,company:company))),
     item(Icons.store_mall_directory_outlined,'طلبات التجار الشركاء',null,()=>s.open(supplierInbox(api,company))),
     section('السندات'),
@@ -85,19 +104,24 @@ Widget today(OdooDiscuss api,int company,Future<void> Function(String) inbox,
       item(Icons.article_outlined,'سندات تحتاج ردك',counts.review,()=>s.open(voucherQueue(api,company,false))),
       item(Icons.payments_outlined,'بانتظار المحاسب',counts.accounting,()=>s.open(voucherQueue(api,company,true))),
     ]else const ScreenNotice('تعذّر تحديث عدّاد السندات.'),
-    if(api.workspace?.id==company&&api.workspace?.manager==true)...[
+    if(manager)...[
       section('الشؤون المالية'),
       item(Icons.dashboard_customize_outlined,'إدارة المشتريات والمحاسبة والتقارير',null,()=>s.open(merchantOperations(api,company))),
-      item(Icons.local_offer_outlined,'العروض والباركود وحدود المخزون',null,()=>s.open(catalogTools(api,company))),
       item(Icons.account_balance_wallet_outlined,'مديونيات العملاء',null,()=>s.open(Scaffold(appBar:AppBar(title:const Text('مديونيات العملاء')),body:SafeArea(child:ReceivablesDashboardPanel(service:api,company:company))))),
       item(Icons.insights_outlined,'ملخص الأرباح',null,()=>s.open(Scaffold(appBar:AppBar(title:const Text('ملخص الأرباح')),body:SafeArea(child:ProfitSummaryPanel(service:api,company:company))))),
     ],
-    if(data['stock']==true||data['catalog']==true)section('إدارة المتجر'),
+    if(manager||data['stock']==true||data['catalog']==true)section('إدارة المتجر'),
     if(data['stock']==true)item(Icons.inventory_2_outlined,
       data['expiry']==null?'المخزون والاستلام':'أرصدة تتطلب مراجعة الصلاحية خلال 30 يومًا',
-      data['expiry'] as int?,()=>s.open(StockAdminPanel(service:api,company:company))),
-    if(data['catalog']==true)item(Icons.sell_outlined,'الأصناف والأسعار',null,
-      ()=>s.open(CatalogAdminPanel(service:api,company:company))),
+      count(data['expiry']),()=>s.open(StockAdminPanel(service:api,company:company))),
+    managementShortcuts([
+      if(data['catalog']==true)shortcut(Icons.sell_outlined,'الأصناف والأسعار',()=>s.open(CatalogAdminPanel(service:api,company:company))),
+      if(manager)...[
+        shortcut(Icons.local_offer_outlined,'العروض والخصومات',()=>s.open(catalogOffers(api,company))),
+        shortcut(Icons.qr_code_scanner,'الباركود',()=>s.open(catalogBarcodes(api,company))),
+        shortcut(Icons.inventory_2_outlined,'حدود المخزون',()=>s.open(catalogStockLimits(api,company))),
+      ],
+    ]),
   ]);
 });
 

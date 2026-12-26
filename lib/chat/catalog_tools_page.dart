@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../ui/screen_parts.dart';
 import 'mobile_tools.dart';
 import 'odoo_discuss.dart';
@@ -9,7 +10,9 @@ import 'statement_service.dart' show statementDate;
 
 Future<dynamic> _call(OdooDiscuss api,int company,MobileAction action,Params data)async{
   if(api.workspace?.id!=company||api.workspace?.manager!=true)throw const ChatFailure('تغيرت جهة العمل أو الصلاحيات.');
-  return api.mobile(action,{'company':company,...data});
+  final result=await api.mobile(action,{'company':company,...data});
+  if(api.workspace?.id!=company||api.workspace?.manager!=true)throw const ChatFailure('تغيرت جهة العمل أو الصلاحيات.');
+  return result;
 }
 bool _id(Object? x)=>x is int&&x>0;
 Map toolPageData(Object? value,int company,int? before,{String? scope,int? scopeId}){
@@ -29,12 +32,16 @@ String _s(Map row,String key)=>row[key]?.toString()??'';
 String _err(Object e)=>e is ChatFailure?e.message:'تعذر تأكيد العملية. تحقق من أودو والصلاحيات.';
 num? _num(String s,{num max=1000000000,bool zero=true})=>parseOdooQuantity(s,6,maximum:max,allowZero:zero);
 
+Widget catalogOffers(OdooDiscuss api,int company)=>_lists(api,company);
+Widget catalogBarcodes(OdooDiscuss api,int company)=>_BarcodePage(api,company);
+Widget catalogStockLimits(OdooDiscuss api,int company)=>_warehouses(api,company);
+
 Widget catalogTools(OdooDiscuss api,int company)=>Scaffold(appBar:AppBar(title:const Text('الأصناف والعروض')),body:SafeArea(child:Builder(builder:(context){
   Widget tile(String title,String detail,IconData icon,Widget page)=>Card(child:ListTile(leading:CircleAvatar(child:Icon(icon)),title:Text(title),
     subtitle:Text(detail),trailing:const Icon(Icons.chevron_left),onTap:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>page))));
   return ListView(padding:const EdgeInsets.all(12),children:[
     tile('قوائم الأسعار والعروض','أسعار ثابتة وخصومات مؤقتة وقواعد حسب الكمية',Icons.local_offer_outlined,_lists(api,company)),
-    tile('الباركود ورموز الأصناف','قراءة وتعديل باركود الأصناف المملوكة للمتجر',Icons.qr_code_scanner,_barcodes(api,company)),
+    tile('الباركود ورموز الأصناف','قراءة وتعديل باركود الأصناف المملوكة للمتجر',Icons.qr_code_scanner,catalogBarcodes(api,company)),
     tile('حدود المخزون وإعادة التزويد','متابعة الحد الأدنى والأعلى والمخزون المتوقع',Icons.inventory_2_outlined,_warehouses(api,company)),
   ]);
 })));
@@ -46,18 +53,47 @@ Future<Map?> _chooseProduct(BuildContext context,OdooDiscuss api,int company,Str
       subtitle:Text('${_s(r,'code')} · ${_s(r,'unit')}'),trailing:const Icon(Icons.chevron_left),onTap:()=>Navigator.pop(s.context,r)),
       next:d['next_before_id'],empty:'لا توجد أصناف مطابقة.'))));
 
-Widget _barcodes(OdooDiscuss api,int company)=>ToolPage(title:'الباركود ورموز الأصناف',search:'الاسم أو الرمز أو الباركود',
-  header:(s)=>OutlinedButton.icon(onPressed:s.busy?null:()async{
-    final result=await scanCatalogBarcode(s.context);
-    if(s.mounted&&result!=null){s.searchController.text=result;await s.reload(term:result);}
-  },icon:const Icon(Icons.qr_code_scanner),label:const Text('مسح باركود للبحث')),
-  load:(q,c)async=>toolPageData(await _call(api,company,MobileAction.toolsProducts,{'kind':'barcode','query':q,if(c!=null)'before_id':c}),company,c),
-  content:(s,d)=>s.rows(records(d['rows']),(state,r)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    Text(_s(r,'name'),style:Theme.of(state.context).textTheme.titleMedium),
-    Text('الرمز الداخلي: ${_s(r,'code')}'),
-    Text('الباركود: ${_s(r,'barcode').isEmpty?"غير محدد":_s(r,'barcode')}'),
-    if(r['editable']==true)OutlinedButton.icon(onPressed:()=>state.open(_BarcodeEditor(api,company,r)),icon:const Icon(Icons.edit_outlined),label:const Text('تعديل الرموز')),
-  ]),next:d['next_before_id'],empty:'لا توجد أصناف مملوكة مطابقة.'));
+class _BarcodePage extends StatefulWidget {
+  final OdooDiscuss api;
+  final int company;
+  const _BarcodePage(this.api,this.company);
+  @override State<_BarcodePage> createState()=>_BarcodePageState();
+}
+class _BarcodePageState extends State<_BarcodePage>{
+  bool missing=false;
+  @override Widget build(BuildContext context)=>ToolPage(key:ValueKey(missing),
+    title:'الباركود ورموز الأصناف',search:'الاسم أو الرمز أو الباركود',
+    header:(s)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Wrap(spacing:8,children:[
+        ChoiceChip(label:const Text('كل الأصناف'),selected:!missing,onSelected:s.busy?null:(v){if(v&&missing)setState(()=>missing=false);}),
+        ChoiceChip(label:const Text('بدون باركود'),selected:missing,onSelected:s.busy?null:(v){if(v&&!missing)setState(()=>missing=true);}),
+      ]),
+      if(!missing)OutlinedButton.icon(onPressed:s.busy?null:()async{
+        final result=await scanCatalogBarcode(s.context);
+        if(s.mounted&&result!=null){s.searchController.text=result;await s.reload(term:result);}
+      },icon:const Icon(Icons.qr_code_scanner),label:const Text('مسح باركود للبحث')),
+    ]),
+    load:(q,c)async=>toolPageData(await _call(widget.api,widget.company,MobileAction.toolsProducts,
+      {'kind':'barcode','query':q,'missing_barcode':missing,if(c!=null)'before_id':c}),widget.company,c),
+    content:(s,d)=>s.rows(records(d['rows']),(state,r){
+      final barcode=_s(r,'barcode'),code=_s(r,'code');
+      final theme=Theme.of(state.context);
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Text(_s(r,'name'),style:theme.textTheme.titleMedium),
+        if(code.isNotEmpty)Text('الرمز الداخلي: $code',style:theme.textTheme.bodySmall),
+        if(barcode.isEmpty)Align(alignment:AlignmentDirectional.centerStart,child:ScreenPill('بدون باركود',color:theme.colorScheme.error))
+        else Row(children:[
+          Expanded(child:SelectableText(barcode,textDirection:TextDirection.ltr)),
+          IconButton(tooltip:'نسخ الباركود',icon:const Icon(Icons.copy_outlined),onPressed:()async{
+            await Clipboard.setData(ClipboardData(text:barcode));
+            if(state.mounted)ScaffoldMessenger.of(state.context).showSnackBar(const SnackBar(content:Text('تم نسخ الباركود')));
+          }),
+        ]),
+        if(r['editable']==true)OutlinedButton.icon(onPressed:()=>state.open(_BarcodeEditor(widget.api,widget.company,r)),
+          icon:const Icon(Icons.edit_outlined),label:const Text('تعديل الرموز')),
+      ]);
+    },next:d['next_before_id'],empty:missing?'لا توجد أصناف بدون باركود مطابقة.':'لا توجد أصناف مملوكة مطابقة.'));
+}
 
 class _BarcodeEditor extends StatefulWidget{
   final OdooDiscuss api;
@@ -129,7 +165,8 @@ Widget _rules(OdooDiscuss api,int company,Map pl)=>ToolPage(title:_s(pl,'name'),
     ],
     s.rows(records(d['rows']),(state,r)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[Expanded(child:Text(_s(r,'product'),style:Theme.of(state.context).textTheme.titleMedium)),
-        ScreenPill(r['active_now']==true?'ضمن الفترة':'خارج الفترة')]),
+        ScreenPill(r['period_status']=='upcoming'?'قادم':r['period_status']=='expired'?'منتهي':r['active_now']==true?'ضمن الفترة':'خارج الفترة',
+          color:r['active_now']==true?null:Theme.of(state.context).colorScheme.onSurfaceVariant)]),
       Text(_s(r,'price_label')),Text('الحد الأدنى: ${_s(r,'minimum')}'),
       Text('${_s(r,'start').isEmpty?"دون بداية":_s(r,'start')} - ${_s(r,'end').isEmpty?"دون نهاية":_s(r,'end')}'),
       if(r['editable']==true&&d['enabled']==true)OutlinedButton.icon(onPressed:()=>state.open(_OfferEditor(api,company,pl,rule:r)),
@@ -159,6 +196,7 @@ class _OfferEditorState extends State<_OfferEditor>{
   Future<void> choose()async{final r=await _chooseProduct(context,widget.api,widget.company,'sale');if(mounted&&r!=null)setState((){product=r['id'] as int;productName=_s(r,'name');});}
   Future<void> save()async{
     final v=mode=='discount'?parseOdooQuantity(value.text,2,maximum:100,allowZero:true):_num(value.text),m=_num(minimum.text);
+    if(busy)return;
     if(product==null||v==null||m==null){setState(()=>error='اختر صنفاً وأدخل قيمة العرض والكمية.');return;}
     if(!await approve(context,'حفظ قاعدة السعر','تطبق على القائمة المحددة وفق الفترة والكمية. لن تعيد تسعير مستندات البيع المؤكدة.')||!mounted)return;
     setState((){busy=true;error=null;});
@@ -195,11 +233,12 @@ class _PricePreviewState extends State<_PricePreview>{
   @override void dispose(){qty.dispose();super.dispose();}
   Future<void> preview()async{
     final q=_num(qty.text,zero:false);
-    if(product==null||q==null)return;
+    if(busy)return;
+    if(product==null||q==null){setState((){result=null;error='اختر الصنف وأدخل كمية أكبر من صفر.';});return;}
     setState((){busy=true;error=null;result=null;});
     try{
       final r=await _call(widget.api,widget.company,MobileAction.toolsPricePreview,{'pricelist_id':widget.pl['id'],'product_id':product!['id'],'quantity':q,'day_value':day});
-      if(r is! Map||r['company_id']!=widget.company||r['pricelist_id']!=widget.pl['id']||r['product_id']!=product!['id']||r['price'] is! num)throw const FormatException();
+      if(r is! Map||r['company_id']!=widget.company||r['pricelist_id']!=widget.pl['id']||r['product_id']!=product!['id']||r['price'] is! num||!(r['price'] as num).isFinite||r['quantity']!=q||r['day']!=day||r['subtotal'] is! num||!(r['subtotal'] as num).isFinite)throw const FormatException();
       if(mounted)setState(()=>result=r);
     }catch(e){if(mounted)setState(()=>error=_err(e));}finally{if(mounted)setState(()=>busy=false);}
   }
@@ -207,14 +246,24 @@ class _PricePreviewState extends State<_PricePreview>{
     Card(child:ListTile(title:const Text('الصنف'),subtitle:Text(product==null?'اختر':_s(product!,'name')),trailing:const Icon(Icons.search),onTap:busy?null:()async{
       final r=await _chooseProduct(context,widget.api,widget.company,'sale');if(mounted&&r!=null)setState((){product=r;result=null;});
     })),
-    TextField(controller:qty,enabled:!busy,onChanged:(_)=>setState(()=>result=null),keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'الكمية')),
+    TextField(controller:qty,enabled:!busy,onChanged:(_)=>setState((){result=null;error=null;}),keyboardType:const TextInputType.numberWithOptions(decimal:true),decoration:const InputDecoration(labelText:'الكمية')),
     ListTile(title:Text(day),trailing:const Icon(Icons.calendar_today),onTap:busy?null:()async{
       final r=await showDatePicker(context:context,initialDate:DateTime.parse(day),firstDate:DateTime(1900),lastDate:DateTime(2100,12,31));
       if(mounted&&r!=null)setState((){day=statementDate(r);result=null;});
     }),
     FilledButton(onPressed:busy||product==null?null:preview,child:const Text('احتساب السعر')),
     if(busy)const LinearProgressIndicator(),if(error!=null)ScreenNotice(error!,error:true),
-    if(result!=null)Card(child:ListTile(title:const Text('سعر الوحدة قبل الضريبة'),subtitle:Text(_s(result!,'unit')),trailing:Text('${amount(result!['price'] as num)} ${result!['currency']}'))),
+    if(result!=null)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Text('إجمالي الكمية قبل الضريبة',style:Theme.of(context).textTheme.titleSmall),
+      Text('${amount(result!['subtotal'] as num)} ${result!['currency']}',style:Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.bold)),
+      const Divider(),
+      Text('الكمية: ${amount(result!['quantity'] as num)} ${_s(result!,'unit')}'),
+      Text('سعر الوحدة: ${amount(result!['price'] as num)} ${result!['currency']}'),
+      Text('التاريخ: ${result!['day']}'),
+      Align(alignment:AlignmentDirectional.centerStart,child:ScreenPill(result!['rule_id']==null?'السعر الافتراضي':'تم تطبيق قاعدة سعر')),
+      const SizedBox(height:4),
+      Text('المعاينة عند منتصف اليوم حسب توقيت مستخدم أودو، دون إنشاء مستند.',style:Theme.of(context).textTheme.bodySmall),
+    ]))),
   ])));
 }
 
@@ -270,14 +319,27 @@ class _ReorderPageState extends State<_ReorderPage>{
     ]),
     load:(q,c)async=>toolPageData(await _call(widget.api,widget.company,MobileAction.toolsReorder,
       {'warehouse_id':widget.warehouse['id'],'query':q,'low':low,if(c!=null)'before_id':c}),widget.company,c,scope:'warehouse_id',scopeId:widget.warehouse['id'] as int),
-    content:(s,d)=>s.rows(records(d['rows']),(s,r)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Row(children:[Expanded(child:Text(_s(r,'name'),style:Theme.of(s.context).textTheme.titleMedium)),ScreenPill(r['active']!=true?'معطلة':r['trigger']=='manual'?'يدوية':'تلقائية')]),
-      Text('${_s(r,'location')} · ${_s(r,'unit')}'),
-      Text('الموجود: ${_s(r,'on_hand')} · المتوقع: ${_s(r,'forecast')}'),
-      Text('الحد الأدنى: ${_s(r,'minimum')} · الأعلى: ${_s(r,'maximum')}'),
-      if((r['to_order'] as num)>0)ScreenNotice('مقترح أودو للتزويد: ${_s(r,'to_order')} ${_s(r,'unit')}'),
-      if(r['editable']==true)OutlinedButton.icon(onPressed:()=>s.open(_ReorderEditor(widget.api,widget.company,widget.warehouse,rule:r)),icon:const Icon(Icons.edit_outlined),label:const Text('تعديل الحد')),
-    ]),next:d['next_before_id'],empty:'لا توجد قواعد مطابقة.'));
+    content:(s,d)=>s.rows(records(d['rows']),(s,r){
+      final theme=Theme.of(s.context);
+      final active=r['active']==true;
+      final proposed=r['to_order'];
+      final shortage=active&&proposed is num&&proposed.isFinite&&proposed>0;
+      Widget metric(String title,String key)=>Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(title,style:theme.textTheme.bodySmall),
+        Text(r[key] is num?amount(r[key] as num):'—',style:theme.textTheme.titleMedium),
+      ]));
+      return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        Row(children:[Expanded(child:Text(_s(r,'name'),style:theme.textTheme.titleMedium)),
+          ScreenPill(!active?'معطلة':r['trigger']=='manual'?'يدوية':'تلقائية')]),
+        Text('${_s(r,'location')} · ${_s(r,'unit')}',style:theme.textTheme.bodySmall),
+        const SizedBox(height:10),
+        Row(children:[metric('الموجود','on_hand'),metric('المتوقع','forecast')]),
+        const Divider(),
+        Row(children:[metric('الحد الأدنى','minimum'),metric('الحد الأعلى','maximum')]),
+        if(shortage)ScreenNotice('مقترح تزويد: ${amount(proposed as num)} ${_s(r,'unit')}'),
+        if(r['editable']==true)OutlinedButton.icon(onPressed:()=>s.open(_ReorderEditor(widget.api,widget.company,widget.warehouse,rule:r)),icon:const Icon(Icons.edit_outlined),label:const Text('تعديل الحد')),
+      ]);
+    },next:d['next_before_id'],empty:'لا توجد قواعد مطابقة.'));
 }
 
 class _ReorderEditor extends StatefulWidget{
@@ -293,6 +355,7 @@ class _ReorderEditorState extends State<_ReorderEditor>{
   @override void dispose(){minimum.dispose();maximum.dispose();super.dispose();}
   Future<void> save()async{
     final a=_num(minimum.text),b=_num(maximum.text);
+    if(busy)return;
     if(product==null||a==null||b==null||b<a){setState(()=>error='حدد الصنف وحداً أعلى لا يقل عن الحد الأدنى.');return;}
     if(!await approve(context,'حفظ قاعدة تزويد يدوية','تعرض القاعدة اقتراحات أودو دون تشغيل شراء تلقائي.')||!mounted)return;
     setState((){busy=true;error=null;});

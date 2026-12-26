@@ -62,3 +62,57 @@ class CatalogTests(TestCase):
         domain=model.search.call_args.args[0]
         self.assertIn(('company_id','=',7),domain)
         self.assertIn(('active','=',True),domain)
+
+    def test_missing_barcode_filter_keeps_owned_company_scope(self):
+        with mock.patch.object(tools,'company_env',return_value=object()), \
+             mock.patch.object(tools,'query_args',return_value=''), \
+             mock.patch.object(tools,'reader'), \
+             mock.patch.object(tools,'page',return_value=([],None)) as page:
+            data=tools.CatalogTools().products(7,kind='barcode',missing_barcode=True)
+            self.assertEqual(data['company_id'],7)
+            self.assertEqual(page.call_args.args[1],[('company_id','=',7),('barcode','=',False)])
+            with self.assertRaises(UserError):
+                tools.CatalogTools().products(7,kind='sale',missing_barcode=True)
+            with self.assertRaises(UserError):
+                tools.CatalogTools().products(7,kind='barcode',missing_barcode='true')
+
+    def test_preview_uses_native_price_currency_rounding_and_requested_quantity(self):
+        pl=mock.Mock()
+        pl.id=8
+        pl.currency_id.name='YER'
+        pl.currency_id.round.side_effect=lambda total:round(total,2)
+        pl._get_product_price_rule.return_value=(9.125,2)
+        product=SimpleNamespace(id=3,uom_id=SimpleNamespace(name='حبة'))
+        env=SimpleNamespace(user=SimpleNamespace(tz='Asia/Aden'))
+        with mock.patch.object(tools,'company_env',return_value=env), \
+             mock.patch.object(tools,'pricelist',return_value=pl), \
+             mock.patch.object(tools,'product_record',return_value=product), \
+             mock.patch.object(tools,'numeric',side_effect=lambda value,**kwargs:value), \
+             mock.patch.object(tools,'unit_quantity',return_value=3) as quantity:
+            result=tools.CatalogTools().preview_price(7,8,3,3,'2026-12-26')
+            quantity.assert_called_once_with(env,3)
+            pl.currency_id.round.assert_called_once_with(27.375)
+            self.assertEqual(result['subtotal'],27.38)
+            self.assertEqual(result['quantity'],3)
+            self.assertEqual(result['day'],'2026-12-26')
+            self.assertEqual(result['rule_id'],2)
+            self.assertEqual(result['company_id'],7)
+
+    def test_period_status_uses_one_server_time_and_keeps_revision_independent(self):
+        env=SimpleNamespace(user=SimpleNamespace(tz='UTC'))
+        item=mock.Mock()
+        item.date_start=datetime(2026,12,26,10)
+        item.date_end=datetime(2026,12,26,20)
+        with mock.patch.object(tools,'editable_rule',return_value=True), \
+             mock.patch.object(tools,'digest',return_value='revision'), \
+             mock.patch.object(tools.fields.Datetime,'now') as clock:
+            for now,status in [(datetime(2026,12,26,9),'upcoming'),
+                               (datetime(2026,12,26,20),'current'),
+                               (datetime(2026,12,26,21),'expired')]:
+                clock.reset_mock()
+                clock.return_value=now
+                result=tools.rule_row(item,env)
+                clock.assert_called_once_with()
+                self.assertEqual(result['period_status'],status)
+                self.assertEqual(result['active_now'],status=='current')
+                self.assertEqual(result['revision'],'revision')

@@ -67,7 +67,9 @@ Widget merchantOperations(OdooDiscuss api,int company)=>ToolPage(title:'إدار
     if(d['purchase']!=true&&d['bills']!=true&&d['suppliers']!=true)
       const ScreenNotice('تحتاج خدمات الموردين إلى الإضافات وصلاحيات القراءة المناسبة.'),
     const ScreenSection('الأصناف والعروض'),
-    _entry('العروض والباركود وحدود المخزون','قواعد أسعار وإعدادات الأصناف والتزويد اليدوي',Icons.local_offer_outlined,()=>s.open(catalogTools(api,company))),
+    _entry('العروض وقوائم الأسعار','الخصومات وقواعد الأسعار وتعيينها للعملاء',Icons.local_offer_outlined,()=>s.open(catalogOffers(api,company))),
+    _entry('الباركود ورمز الصنف','مسح وتحرير الرموز واستكمال الباركود الناقص',Icons.qr_code_scanner,()=>s.open(catalogBarcodes(api,company))),
+    _entry('حدود المخزون','الحدود الدنيا والعليا واقتراح التزويد',Icons.inventory_2_outlined,()=>s.open(catalogStockLimits(api,company))),
     const ScreenSection('المحاسبة'),
     if(d['ledger']==true)...[
       _entry('الإيرادات','حركات الحسابات الإيرادية المرحّلة',Icons.trending_up,()=>s.open(LedgerPage(api,company,'income'))),

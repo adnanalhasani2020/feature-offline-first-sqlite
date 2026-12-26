@@ -98,13 +98,15 @@ def editable_rule(item,env):
 
 
 def rule_row(item,env):
+    now=fields.Datetime.now()
+    status='upcoming' if item.date_start and item.date_start>now else 'expired' if item.date_end and item.date_end<now else 'current'
     data=dict(id=item.id,name=item.name,product_id=item.product_id.id or None,
         product=item.product_id.display_name or item.product_tmpl_id.display_name or item.name,
         mode=item.compute_price,price_label=item.price or '',value=item.fixed_price if item.compute_price=='fixed' else item.price_discount,
         minimum=item.min_quantity,start=day(env,item.date_start),end=day(env,item.date_end),
-        active_now=(not item.date_start or item.date_start<=fields.Datetime.now()) and (not item.date_end or fields.Datetime.now()<=item.date_end),
+        active_now=status=='current',
         editable=editable_rule(item,env))
-    return dict(data,revision=digest(dict(data,active_now=None,dates=(item.date_start,item.date_end))))
+    return dict(data,period_status=status,revision=digest(dict(data,active_now=None,dates=(item.date_start,item.date_end))))
 
 
 def unit_quantity(env,value):
@@ -132,12 +134,16 @@ def stock_row(r):
 
 class CatalogTools(http.Controller):
     @http.route(PREFIX+'products',type='jsonrpc',auth='user',methods=['POST'])
-    def products(self,company,query='',before_id=None,kind='sale'):
+    def products(self,company,query='',before_id=None,kind='sale',missing_barcode=False):
         env=company_env(company)
         query=query_args(query,before_id)
         if kind not in ('sale','stock','barcode'):
             raise UserError('نوع البحث غير صالح')
+        if type(missing_barcode) is not bool or (missing_barcode and kind!='barcode'):
+            raise UserError('مرشح الباركود غير صالح')
         domain=product_domain(company,owned=kind=='barcode',stock=kind=='stock')
+        if missing_barcode:
+            domain.append(('barcode','=',False))
         if query:
             domain+=['|','|',('name','ilike',query),('default_code','ilike',query),('barcode','=',query)]
         rows,next_id=page(reader(env,'product.product'),domain,before_id)
@@ -249,12 +255,13 @@ class CatalogTools(http.Controller):
         env=company_env(company)
         pl=pricelist(env,pricelist_id)
         product=product_record(env,product_id)
-        quantity=numeric(quantity,positive=True)
+        quantity=unit_quantity(env,numeric(quantity,positive=True))
         a,b=boundaries(env,day_value,day_value)
         # Evaluate at local noon; result is native price before taxes.
         price,rule=pl._get_product_price_rule(product,quantity,date=a+(b-a)/2)
         return dict(company_id=company,pricelist_id=pl.id,product_id=product.id,
-            currency=pl.currency_id.name,unit=product.uom_id.name,price=price,rule_id=rule or None)
+            currency=pl.currency_id.name,unit=product.uom_id.name,price=price,rule_id=rule or None,
+            quantity=quantity,day=day_value,subtotal=pl.currency_id.round(price*quantity))
 
     @http.route(PREFIX+'customer/pricelist',type='jsonrpc',auth='user',methods=['POST'])
     def customer_pricelist(self,company,account_id,pricelist_id=None,revision=None,confirmed=False):
