@@ -52,16 +52,22 @@ def send(number, code):
     token = config.get('MATJARI_WA_TOKEN', '')
     sender = config.get('MATJARI_WA_PHONE_ID', '')
     version = config.get('MATJARI_WA_VERSION', '')
+    messaging_account = config.get('MATJARI_WA_MESSAGING_ACCOUNT_ID', '')
     template = config.get('MATJARI_WA_TEMPLATE', 'matjari_login')
     lang = config.get('MATJARI_WA_LANG', 'ar')
     if not (token and re.fullmatch(r'[0-9]{5,25}', sender)
             and re.fullmatch(r'v[0-9]{2}\.0', version)):
+        return 'configuration'
+    if not isinstance(messaging_account, str) or (messaging_account and
+            not re.fullmatch(r'[0-9]{5,25}', messaging_account)):
         return 'configuration'
     params = [dict(type='text', text=code)]
     payload = dict(messaging_product='whatsapp', to=number[1:], type='template',
                    template=dict(name=template, language=dict(code=lang), components=[
                        dict(type='body', parameters=params),
                        dict(type='button', sub_type='url', index='0', parameters=params)]))
+    if messaging_account:
+        payload['messaging_account_id'] = messaging_account
     try:
         response = requests.post(f'https://graph.facebook.com/{version}/{sender}/messages',
             json=payload, headers={'Authorization': 'Bearer ' + token},

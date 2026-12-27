@@ -55,10 +55,28 @@ class WhatsAppTests(unittest.TestCase):
         self.assertEqual(ns['send']('+123456789','012345'), 'sent')
         body = post.call_args.kwargs['json']
         self.assertEqual(body['to'], '123456789')
+        self.assertNotIn('messaging_account_id', body)
         self.assertEqual([c['parameters'][0]['text'] for c in body['template']['components']],
                          ['012345','012345'])
         post.return_value.status_code = 403
         self.assertEqual(ns['send']('+123456789','012345'), 'delivery')
+
+    def test_messaging_account(self):
+        config = ns['os'].environ
+        config.clear()
+        config.update(MATJARI_WA_TOKEN='test', MATJARI_WA_PHONE_ID='123456',
+                      MATJARI_WA_VERSION='v24.0', MATJARI_WA_MESSAGING_ACCOUNT_ID='987654')
+        post = ns['requests'].post
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = {'messages':[{'id':'fake'}]}
+        self.assertEqual(ns['send']('+123456789','012345'), 'sent')
+        self.assertEqual(post.call_args.kwargs['json']['messaging_account_id'], '987654')
+        for invalid in ('wrong', '123', None, 987654):
+            config['MATJARI_WA_MESSAGING_ACCOUNT_ID'] = invalid
+            post.reset_mock()
+            self.assertEqual(ns['send']('+123456789','012345'), 'configuration')
+            post.assert_not_called()
+        config.clear()
 
     def test_purpose(self):
         ns['request'] = SimpleNamespace(db='db', session=SimpleNamespace(uid=None),
