@@ -32,7 +32,7 @@ class _PlatformApi extends OdooDiscuss {
     ], 'next': null};
   }
   @override Future<({List<Conversation> rows, int? next})> searchInboxNative(String query, {String? type, int? before}) async =>
-    (rows: query == 'بعيد' ? [const Conversation(9, 'مستخدم بعيد', 'chat', 0)] : [], next: null);
+    (rows: query == 'بعيد' ? <Conversation>[const Conversation(9, 'مستخدم بعيد', 'chat', 0)] : <Conversation>[], next: null);
   @override Future<Map> inboxActions(String kind, int resource, {int? company}) async {
     expect(kind, 'customer');
     expect(resource, 12);
