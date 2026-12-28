@@ -66,11 +66,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('عميل تجريبي'), findsOneWidget);
     expect(find.text('مستخدم تجريبي'), findsNothing);
-    await tester.tap(find.bySemanticsLabel('معلومات عميل تجريبي'));
+    await tester.tap(find.byKey(const ValueKey('inbox-profile-customer:1:12')));
     await tester.pumpAndSettle();
     expect(find.text('المستحق على العميل'), findsOneWidget);
     expect(find.text('1200 YER'), findsOneWidget);
-    await tester.tapAt(const Offset(8, 8));
+    await tester.tap(find.byTooltip('إغلاق المعلومات'));
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: nav, matching: find.text('المفضلة')));
     await tester.pumpAndSettle();
@@ -89,4 +89,37 @@ void main() {
     expect(find.text('حسابي وهويتي'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  for (final size in [const Size(320, 568), const Size(412, 892)]) {
+    testWidgets('RTL inbox filters and profile reflow at $size', (tester) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      FlutterSecureStorage.setMockInitialValues({});
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(colorSchemeSeed: const Color(0xff00695c), useMaterial3: true),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.25)),
+          child: Directionality(textDirection: TextDirection.rtl, child: child!)),
+        home: Inbox(service: _PlatformApi('responsive'))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('المحادثات')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('inbox-profile-customer:1:12')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final sheet = find.byType(DraggableScrollableSheet);
+      final scroll = find.descendant(of: sheet, matching: find.byType(Scrollable));
+      final expand = find.byKey(const ValueKey('inbox-expand-profile'));
+      await tester.scrollUntilVisible(expand, 100, scrollable: scroll);
+      await tester.pumpAndSettle();
+      // Dragging the sheet to full height can reveal details before pressing the button.
+      if (find.text('توسيع المعلومات').evaluate().isNotEmpty) await tester.tap(expand);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('طي المعلومات'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }

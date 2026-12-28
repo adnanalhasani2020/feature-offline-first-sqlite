@@ -47,6 +47,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   late final _PlatformFavorites shortcuts;
   Future<List<_Workspace>>? workspaces;
   bool opening = false;
+  final inboxKey = GlobalKey<_UnifiedInboxState>();
   bool foreground = true, live = false;
   Timer? fallback, debounce;
   StreamSubscription<BusEvent>? events;
@@ -129,7 +130,8 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   }
   void reloadWorkspaces() {
     if (!mounted || leaving || widget.service is! OdooDiscuss) return;
-    setState(() => workspaces = fetchWorkspaces(widget.service as OdooDiscuss));
+    final next = fetchWorkspaces(widget.service as OdooDiscuss);
+    setState(() { workspaces = next; });
   }
   Future<void> openShortcut(_ScreenShortcut shortcut) async {
     final api = widget.service;
@@ -177,6 +179,16 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     shortcuts.dispose();
     widget.service.close(); super.dispose();
   }
+  Future<void> newConversation() async {
+    final created = await Navigator.of(context).push<Conversation>(MaterialPageRoute(
+      builder: (_) => NewConversation(service: widget.service)));
+    if (!mounted) return;
+    await refresh();
+    if (!mounted || created == null) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChatThread(service: widget.service, conversation: created)));
+    if (mounted) refresh();
+  }
   @override
   Widget build(BuildContext context) {
     final visible = rows.where((r) => r.name.toLowerCase().contains(search.toLowerCase()) &&
@@ -186,7 +198,9 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
       appBar: AppBar(title: Text(platform ? _platformTabs[destination].label : 'المحادثات'), actions: [
         if (showingChats) ...[
         Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
-        IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
+        IconButton(onPressed: busy ? null : () {
+          if (platform) { inboxKey.currentState?.refreshAll(); } else { refresh(); }
+        }, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         ],
         if (!platform) IconButton(onPressed: leaving ? null : logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
         if (platform && !showingChats) IconButton(onPressed: leaving ? null : reloadWorkspaces, tooltip: 'تحديث جهات العمل', icon: const Icon(Icons.refresh)),
@@ -197,21 +211,14 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: _platformTabs,
       ) : null,
-      floatingActionButton: !showingChats ? null : FloatingActionButton.extended(
-        onPressed: leaving || busy ? null : () async {
-          final created = await Navigator.of(context).push<Conversation>(MaterialPageRoute(
-            builder: (_) => NewConversation(service: widget.service)));
-          if (!mounted) return;
-          await refresh();
-          if (!mounted || created == null) return;
-          await Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => ChatThread(service: widget.service, conversation: created)));
-          if (mounted) refresh();
-        },
-        icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
+      floatingActionButton: !showingChats ? null : platform
+        ? FloatingActionButton(tooltip: 'محادثة جديدة', onPressed: leaving || busy ? null : newConversation,
+            child: const Icon(Icons.add_comment_outlined))
+        : FloatingActionButton.extended(onPressed: leaving || busy ? null : newConversation,
+            icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
       body: !showingChats ? _PlatformPanel(state: this, api: widget.service as OdooDiscuss,
           key: ValueKey(destination)) :
-        platform ? _UnifiedInbox(state: this, api: widget.service as OdooDiscuss) :
+        platform ? _UnifiedInbox(key: inboxKey, state: this, api: widget.service as OdooDiscuss) :
         SafeArea(child: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(
           onChanged: (s) => setState(() => search = s),

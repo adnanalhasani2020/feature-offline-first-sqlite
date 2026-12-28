@@ -31,6 +31,8 @@ class _InboxEntry {
     'family' || 'group' => const Color(0xff3273bb), 'agent' => const Color(0xff8064b4),
     _ => const Color(0xff738b87)
   };
+  Color accent(BuildContext context) => Theme.of(context).brightness == Brightness.dark
+    ? Color.lerp(ring, Colors.white, .37)! : ring;
   String get role => switch(kind) {
     'customer' => 'عميل', 'merchant' => 'تاجر', 'supplier' => 'مورد',
     'family' => 'عضوية أسرة', 'agent' => 'وكيل ذكي', 'group' => 'مجموعة',
@@ -61,7 +63,7 @@ class _InboxSource {
 }
 
 class _UnifiedInbox extends StatefulWidget {
-  const _UnifiedInbox({required this.state, required this.api});
+  const _UnifiedInbox({super.key, required this.state, required this.api});
   final _InboxState state;
   final OdooDiscuss api;
   @override State<_UnifiedInbox> createState() => _UnifiedInboxState();
@@ -73,6 +75,8 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
   bool busy = false, workspaceError = false;
   int epoch = 0;
   Timer? timer;
+  final searchController = TextEditingController();
+  final categoryScroll = ScrollController();
   @override void initState() {
     super.initState();
     reload();
@@ -80,11 +84,11 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       if (mounted && widget.state.foreground && ModalRoute.of(context)?.isCurrent == true &&
           !busy && !widget.state.opening) {
         // Refresh automatic previews, preserving already loaded pages.
-        if (sources.every((s) => s.rows.length <= 50) && attention == 'all') reload();
+        if (sources.every((s) => s.rows.length <= 50) && attention == 'all') reload(quiet: true);
       }
     });
   }
-  @override void dispose() { epoch++; timer?.cancel(); super.dispose(); }
+  @override void dispose() { epoch++; timer?.cancel(); searchController.dispose(); categoryScroll.dispose(); super.dispose(); }
   String? get remoteAttention => ['pending', 'due'].contains(attention) ? attention : null;
 
   Future<void> loadSource(_InboxSource source, int requestEpoch, {bool append = false}) async {
@@ -110,9 +114,9 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
     }
   }
 
-  Future<void> reload() async {
+  Future<void> reload({bool quiet = false}) async {
     final requestEpoch = ++epoch;
-    setState(() { busy = true; workspaceError = false; sources = []; });
+    setState(() { busy = true; workspaceError = false; if (!quiet) sources = []; });
     List<_Workspace> workspaces = [];
     try { workspaces = await widget.api.workspaces(); } catch (_) {
       if (mounted && requestEpoch == epoch) workspaceError = true;
@@ -126,14 +130,14 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
         if (remoteAttention == null && (kind == 'all' || kind == 'supplier')) _InboxSource('supplier', w),
       ],
     ];
-    setState(() => sources = next);
+    if (!quiet) setState(() => sources = next);
     // Bounded fan-out on a low-memory local server.
     for (var i = 0; i < next.length; i += 2) {
       if (!mounted || requestEpoch != epoch) return;
       await Future.wait(next.skip(i).take(2).map((s) => loadSource(s, requestEpoch)));
-      if (mounted && requestEpoch == epoch) setState(() {});
+      if (!quiet && mounted && requestEpoch == epoch) setState(() {});
     }
-    if (mounted && requestEpoch == epoch) setState(() => busy = false);
+    if (mounted && requestEpoch == epoch) setState(() { if (quiet) sources = next; busy = false; });
   }
 
   Future<void> more() async {
@@ -176,7 +180,9 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
 
   Future<void> profile(_InboxEntry row) async {
     await showModalBottomSheet<void>(context: context, isScrollControlled: true,
-      useSafeArea: true, showDragHandle: false, backgroundColor: Theme.of(context).colorScheme.surface,
+      useSafeArea: true, showDragHandle: false, constraints: const BoxConstraints(maxWidth: 600),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) => _AccountPreview(entry: row, api: widget.api,
         onOpen: row.kind == 'supplier' ? null : () { Navigator.pop(sheetContext); open(row); },
         onSupplier: row.kind == 'supplier' && row.workspace != null ? () {
@@ -204,35 +210,68 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       final date = b.lastDate.compareTo(a.lastDate);
       return date != 0 ? date : a.name.compareTo(b.name);
     });
-    Widget filters(Map<String,String> values, String selected, ValueChanged<String> change) =>
-      SingleChildScrollView(scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12), child: Row(children: [
-        for (final entry in values.entries) Padding(padding: const EdgeInsetsDirectional.only(end: 6),
-          child: ChoiceChip(label: Text(entry.value), selected: selected == entry.key,
-            onSelected: (_) => change(entry.key))),
-      ]));
+    final colors = Theme.of(context).colorScheme;
     final errors = sources.where((s) => s.failed).toList();
-    return SafeArea(child: Column(children: [
-      Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4), child: TextField(
-        onChanged: (value) => setState(() => search = value.trim()),
-        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'البحث بالاسم أو جهة العمل',
-          isDense: true))),
-      filters(_inboxKinds, kind, (value) {
-        if (value == kind) return;
-        setState(() => kind = value); reload();
-      }),
-      filters(_inboxStates, attention, (value) {
-        if (value == attention) return;
-        final remote = remoteAttention;
-        setState(() => attention = value);
-        if (remote != remoteAttention) reload();
-      }),
+    void selectAttention(String value) {
+      if (value == attention) return;
+      final remote = remoteAttention;
+      setState(() => attention = value);
+      if (remote != remoteAttention) reload();
+    }
+    return SafeArea(top: false, bottom: false, child: Column(children: [
+      Material(color: colors.surface, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 6, 12, 4), child: Row(children: [
+          Expanded(child: TextField(controller: searchController,
+            onChanged: (value) => setState(() => search = value.trim()),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: search.isEmpty ? null : IconButton(tooltip: 'مسح البحث',
+                icon: const Icon(Icons.close_rounded), onPressed: () {
+                  searchController.clear(); setState(() => search = '');
+                }),
+              hintText: 'بحث في المحادثات والحسابات', isDense: true,
+              filled: true, fillColor: colors.surfaceContainerHighest.withValues(alpha: .55),
+              contentPadding: const EdgeInsets.symmetric(vertical: 13, horizontal: 12),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none)))),
+          const SizedBox(width: 6),
+          PopupMenuButton<String>(tooltip: 'تصفية الحالة: ${_inboxStates[attention]}',
+            icon: Badge(isLabelVisible: attention != 'all', child: Icon(Icons.tune_rounded,
+              color: attention == 'all' ? colors.onSurfaceVariant : colors.primary)),
+            onSelected: selectAttention,
+            itemBuilder: (_) => [for (final item in _inboxStates.entries)
+              CheckedPopupMenuItem(value: item.key, checked: attention == item.key, child: Text(item.value))]),
+        ])),
+        SingleChildScrollView(controller: categoryScroll, scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(children: [
+            for (final entry in _inboxKinds.entries)
+              Padding(padding: const EdgeInsetsDirectional.only(end: 6),
+                child: ChoiceChip(label: Text(entry.value), selected: kind == entry.key,
+                  showCheckmark: false, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  side: BorderSide(color: kind == entry.key ? Colors.transparent : colors.outlineVariant),
+                  selectedColor: colors.primaryContainer, backgroundColor: colors.surface,
+                  labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontWeight: kind == entry.key ? FontWeight.w700 : FontWeight.w500,
+                    color: kind == entry.key ? colors.onPrimaryContainer : colors.onSurfaceVariant),
+                  onSelected: (_) { if (entry.key != kind) { setState(() => kind = entry.key); reload(); } })),
+          ])),
+        if (attention != 'all') Align(alignment: AlignmentDirectional.centerStart, child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 16, bottom: 4),
+          child: InputChip(label: Text(_inboxStates[attention]!), avatar: const Icon(Icons.filter_alt_outlined, size: 17),
+            onDeleted: () => selectAttention('all'), deleteButtonTooltipMessage: 'إلغاء تصفية الحالة'))),
+      ])),
       if (busy || widget.state.busy) const LinearProgressIndicator(minHeight: 2),
       if (workspaceError || errors.isNotEmpty || widget.state.error != null)
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Row(children: [
-          const Expanded(child: Text('بعض قوائم الحسابات غير متاحة. حدّث الاتصال والإضافات.')),
-          TextButton(onPressed: busy ? null : refreshAll, child: const Text('إعادة المحاولة')),
-        ])),
+        Padding(padding: const EdgeInsets.fromLTRB(12, 5, 12, 7), child: Material(
+          color: colors.surfaceContainerHigh, borderRadius: BorderRadius.circular(14),
+          child: Padding(padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 4),
+            child: Row(children: [
+              Icon(Icons.cloud_off_outlined, color: colors.onSurfaceVariant, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text('تعذر تحميل بعض الحسابات', style: Theme.of(context).textTheme.bodySmall)),
+              IconButton(tooltip: 'إعادة المحاولة', onPressed: busy ? null : refreshAll,
+                icon: const Icon(Icons.refresh_rounded)),
+            ])))),
+
       Expanded(child: RefreshIndicator(onRefresh: refreshAll, child: ListView.builder(
         physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 84),
         itemCount: items.length + 1,
@@ -242,8 +281,15 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
                 ['all','person','group','channel','om_social'].contains(kind))) {
               return TextButton(onPressed: busy ? null : more, child: const Text('تحميل المزيد'));
             }
-            if (items.isEmpty && !busy) return const Padding(padding: EdgeInsets.all(24),
-              child: Text('لا توجد نتائج مطابقة ضمن الحسابات المتاحة.'));
+            if (items.isEmpty && !busy) return Padding(padding: const EdgeInsets.all(32),
+              child: Column(children: [
+                Icon(Icons.forum_outlined, size: 42, color: colors.outline),
+                const SizedBox(height: 12),
+                const Text('لا توجد نتائج مطابقة', textAlign: TextAlign.center),
+                if (search.isNotEmpty || attention != 'all') TextButton(
+                  onPressed: () { searchController.clear(); setState(() => search = ''); selectAttention('all'); },
+                  child: const Text('مسح عوامل التصفية')),
+              ]));
             return const SizedBox.shrink();
           }
           final row = items[index];
@@ -263,25 +309,28 @@ class _SmartAvatar extends StatelessWidget {
   final bool showUnread;
   @override Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Semantics(button: onTap != null, label: 'معلومات ${row.name}', child: InkWell(
+    final accent = row.accent(context);
+    return Semantics(key: onTap != null ? ValueKey('inbox-profile-${row.key}') : null,
+      button: onTap != null, label: 'معلومات ${row.name}', child: InkWell(
       onTap: onTap, borderRadius: BorderRadius.circular(size),
       child: SizedBox(width: size + 8, height: size + 8, child: Stack(clipBehavior: Clip.none, children: [
         Center(child: Container(width: size, height: size, padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: row.ring, width: 2)),
-          child: CircleAvatar(backgroundColor: row.ring.withValues(alpha: .13),
-            child: Icon(row.icon, color: row.ring, size: size*.43)))),
+          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: accent.withValues(alpha: .85), width: 1.6)),
+          child: CircleAvatar(backgroundColor: accent.withValues(alpha: .12),
+            child: Icon(row.icon, color: accent, size: size*.46)))),
         if (row.presence == 'online') PositionedDirectional(end: 2, bottom: 2, child: Container(
           width: 14, height: 14, decoration: BoxDecoration(color: const Color(0xff23b86c),
             shape: BoxShape.circle, border: Border.all(color: colors.surface, width: 2)))),
         if (showUnread && (row.unread ?? 0) > 0) PositionedDirectional(start: 0, top: 0,
-          child: Badge(backgroundColor: colors.primary, label: Text(row.unread! > 99 ? '99+' : '${row.unread}'))),
+          child: Badge(backgroundColor: colors.primary, textColor: colors.onPrimary, label: Text(row.unread! > 99 ? '99+' : '${row.unread}'))),
       ]))));
   }
 }
 
 String _chatDate(BuildContext context, String value) {
   if (value.isEmpty) return '';
-  final parsed = DateTime.tryParse(value.replaceFirst(' ', 'T') + (value.endsWith('Z') ? '' : 'Z'));
+  final normalized = value.replaceFirst(' ', 'T');
+  final parsed = DateTime.tryParse(normalized + (RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(normalized) ? '' : 'Z'));
   if (parsed == null) return '';
   final local = parsed.toLocal(), now = DateTime.now();
   if (local.year == now.year && local.month == now.month && local.day == now.day) {
@@ -296,30 +345,48 @@ class _InboxRow extends StatelessWidget {
   final VoidCallback onOpen, onProfile;
   final VoidCallback? onFavorite;
   @override Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final last = row.lastText.isNotEmpty ? row.lastText : row.kind == 'supplier' ? 'بيانات المورد · لا توجد قناة دردشة مباشرة' :
-      row.kind == 'agent' ? 'افتح مساعد متجري' : 'لا توجد رسالة معروضة';
-    return Material(color: Theme.of(context).colorScheme.surface, child: Column(children: [
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), child: Row(children: [
-        _SmartAvatar(row: row, onTap: onProfile),
-        const SizedBox(width: 9),
+    final text = Theme.of(context).textTheme, colors = Theme.of(context).colorScheme;
+    final accent = row.accent(context), unread = (row.unread ?? 0) > 0;
+    final date = _chatDate(context, row.lastDate);
+    final last = row.lastText.isNotEmpty ? row.lastText : row.kind == 'supplier' ? 'عرض معلومات المورد' :
+      row.kind == 'agent' ? 'ابدأ محادثة مع المساعد' : 'لا توجد رسالة معروضة';
+    final presence = switch(row.presence) {
+      'online' => 'متصل الآن', 'away' => 'بعيد', 'offline' => 'غير متصل', _ => ''
+    };
+    return Material(color: colors.surface, child: Column(children: [
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2), child: Row(children: [
+        _SmartAvatar(row: row, size: 50, onTap: onProfile),
+        const SizedBox(width: 10),
         Expanded(child: InkWell(onTap: onOpen, onLongPress: onFavorite,
-          child: Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Column(
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Expanded(child: Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700))),
-                if (row.native?.favorite == true) const Icon(Icons.star, size: 15),
-                Text(_chatDate(context,row.lastDate), style: text.bodySmall),
+                  style: text.titleMedium?.copyWith(fontWeight: unread ? FontWeight.w800 : FontWeight.w600))),
+                if (row.native?.favorite == true) Padding(padding: const EdgeInsetsDirectional.only(start: 4),
+                  child: Icon(Icons.star_rounded, color: colors.tertiary, size: 15)),
+                if (date.isNotEmpty) Flexible(child: Padding(padding: const EdgeInsetsDirectional.only(start: 6),
+                  child: Text(date, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: text.labelSmall?.copyWith(color: unread ? colors.primary : colors.onSurfaceVariant)))),
               ]),
-              Text([row.role, if (row.detail.isNotEmpty) row.detail,
-                if (row.presence == 'online') 'متصل الآن'].join(' · '), maxLines: 1,
-                overflow: TextOverflow.ellipsis, style: text.labelSmall?.copyWith(color: row.ring)),
-              Text(last, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodyMedium),
+              const SizedBox(height: 3),
+              Row(children: [
+                Container(width: 6, height: 6, decoration: BoxDecoration(color: accent, shape: BoxShape.circle)),
+                const SizedBox(width: 5),
+                Expanded(child: Text([row.role, if (presence.isNotEmpty) presence,
+                  if (row.detail.isNotEmpty) row.detail].join(' · '), maxLines: 1,
+                  overflow: TextOverflow.ellipsis, style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant))),
+              ]),
+              const SizedBox(height: 4),
+              Text(last, maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: text.bodyMedium?.copyWith(color: unread ? colors.onSurface : colors.onSurfaceVariant,
+                  fontWeight: unread ? FontWeight.w600 : FontWeight.normal)),
             ],
           )))),
       ])),
-      const Divider(height: 1, indent: 80, thickness: .45),
+      Padding(padding: const EdgeInsetsDirectional.only(start: 84, end: 16),
+        child: Divider(height: 1, thickness: .6, color: colors.outlineVariant.withValues(alpha: .6))),
     ]));
   }
 }
@@ -338,10 +405,12 @@ class _AccountPreviewState extends State<_AccountPreview> {
   bool busy = true;
   String? error;
   bool expanded = false;
+  static const compactSize = .68;
+  static const fullSize = .96;
   @override void initState() { super.initState(); load(); controller.addListener(sizeChanged); }
   void sizeChanged() {
-    if (mounted && controller.isAttached && expanded != (controller.size > .7)) {
-      setState(() => expanded = controller.size > .7);
+    if (mounted && controller.isAttached && expanded != (controller.size > .82)) {
+      setState(() => expanded = controller.size > .82);
     }
   }
   Future<void> load() async {
@@ -362,65 +431,94 @@ class _AccountPreviewState extends State<_AccountPreview> {
     if (n is! num || !n.isFinite) return 'غير متاح';
     return '${n.toStringAsFixed(n == n.roundToDouble() ? 0 : 2)} ${data['currency'] ?? ''}';
   }
-  Widget field(String name, String value) => Padding(padding: const EdgeInsets.symmetric(vertical: 8),
-    child: Row(children: [Expanded(child: Text(name)), const SizedBox(width: 12),
-      Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontWeight: FontWeight.w600)))]));
+  Widget field(String name, String value) => LayoutBuilder(builder: (context, box) {
+    final colors = Theme.of(context).colorScheme;
+    final label = Text(name, style: TextStyle(color: colors.onSurfaceVariant));
+    final detail = Text(value, style: const TextStyle(fontWeight: FontWeight.w600));
+    return Padding(padding: const EdgeInsets.symmetric(vertical: 9), child:
+      box.maxWidth < 270 || MediaQuery.textScalerOf(context).scale(14) > 20
+      ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [label, const SizedBox(height: 4), detail])
+      : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: label), const SizedBox(width: 12),
+        Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: detail)),
+      ]));
+  });
   @override Widget build(BuildContext context) {
     final row = widget.entry, colors = Theme.of(context).colorScheme;
     final commercial = ['customer', 'merchant'].contains(row.kind);
     final status = data['presence'] ?? row.presence;
-    return DraggableScrollableSheet(controller: controller, initialChildSize: .60,
-      minChildSize: .36, maxChildSize: .94, expand: false, snap: true, snapSizes: const [.60, .94],
+    return DraggableScrollableSheet(controller: controller, initialChildSize: compactSize,
+      minChildSize: .40, maxChildSize: fullSize, expand: false, snap: true, snapSizes: const [compactSize],
       builder: (context, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(18, 10, 18, 24), children: [
         Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(
           color: colors.outlineVariant, borderRadius: BorderRadius.circular(20)))),
-        const SizedBox(height: 16),
-        Center(child: _SmartAvatar(row: row, size: 82, showUnread: false)),
-        const SizedBox(height: 10),
-        Text(data['name'] is String ? data['name'] : row.name, textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
-        Text([row.role, if (row.detail.isNotEmpty) row.detail].join(' · '), textAlign: TextAlign.center,
-          style: TextStyle(color: row.ring)),
-        if (status == 'online') const Center(child: Text('● متصل الآن', style: TextStyle(color: Color(0xff23a56a))))
-        else if (status == 'away') const Center(child: Text('بعيد عن الجهاز'))
-        else if (status == 'offline') const Center(child: Text('غير متصل'))
-        else if (row.kind != 'agent') const Center(child: Text('حالة الاتصال غير متاحة')),
-        if (data['phone'] is String && (data['phone'] as String).isNotEmpty)
-          SelectableText(data['phone'], textAlign: TextAlign.center, textDirection: TextDirection.ltr),
+        const SizedBox(height: 13),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          _SmartAvatar(row: row, size: 65, showUnread: false),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(data['name'] is String ? data['name'] : row.name,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text([row.role, if (row.detail.isNotEmpty) row.detail].join(' · '),
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(color: row.accent(context))),
+            const SizedBox(height: 4),
+            if (row.kind != 'agent') Text(switch(status) {
+              'online' => '● متصل الآن', 'away' => 'بعيد عن الجهاز', 'offline' => 'غير متصل',
+              _ => 'حالة الاتصال غير متاحة',
+            }, style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: status == 'online' ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xff70e4a2) : const Color(0xff137a47)) : colors.onSurfaceVariant)),
+            if (data['phone'] is String && (data['phone'] as String).isNotEmpty)
+              Padding(padding: const EdgeInsets.only(top: 4), child: SelectableText(data['phone'],
+                textDirection: TextDirection.ltr, style: Theme.of(context).textTheme.bodyMedium)),
+          ])),
+          IconButton(tooltip: 'إغلاق المعلومات', onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.close_rounded), style: IconButton.styleFrom(
+              backgroundColor: colors.surfaceContainerHighest, foregroundColor: colors.onSurfaceVariant)),
+        ]),
+        const SizedBox(height: 12),
         if (busy) const LinearProgressIndicator(),
         if (error != null) Row(children: [Expanded(child: Text(error!)),
           TextButton(onPressed: load, child: const Text('إعادة المحاولة'))]),
         if (commercial) ...[
           const SizedBox(height: 14),
-          Row(children: [
-            Expanded(child: _balanceCard(context, row.kind == 'customer' ? 'المستحق على العميل' : 'المستحق عليّ',
-              money('gross_receivable'), Icons.account_balance_wallet_outlined, colors.errorContainer, colors.onErrorContainer)),
-            const SizedBox(width: 8),
-            Expanded(child: _balanceCard(context, row.kind == 'customer' ? 'الرصيد لصالح العميل' : 'رصيدي الدائن',
-              money('unapplied_credit'), Icons.savings_outlined, colors.primaryContainer, colors.onPrimaryContainer)),
-          ]),
-          if (data['credit_limit'] is num) Card(child: Padding(padding: const EdgeInsets.all(12), child: Column(
+          Text('ملخص الحساب', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          LayoutBuilder(builder: (context, bounds) {
+            final debt = _balanceCard(context, row.kind == 'customer' ? 'المستحق على العميل' : 'المستحق عليّ',
+                money('gross_receivable'), Icons.account_balance_wallet_outlined, colors.errorContainer, colors.onErrorContainer);
+            final credit = _balanceCard(context, row.kind == 'customer' ? 'الرصيد لصالح العميل' : 'رصيدي الدائن',
+                money('unapplied_credit'), Icons.savings_outlined, colors.primaryContainer, colors.onPrimaryContainer);
+            return bounds.maxWidth < 290 || MediaQuery.textScalerOf(context).scale(14) > 20
+              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [debt, const SizedBox(height: 8), credit])
+              : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: debt), const SizedBox(width: 8), Expanded(child: credit),
+              ]);
+          }),
+          if (data['credit_limit'] is num) Padding(padding: const EdgeInsets.only(top: 8), child: Card(margin: EdgeInsets.zero, elevation: 0, color: colors.surfaceContainerLow, child: Padding(padding: const EdgeInsets.all(12), child: Column(
             children: [
               field('سقف الائتمان', money('credit_limit')),
               if (data['net_receivable'] is num && (data['credit_limit'] as num) > 0)
                 LinearProgressIndicator(value: ((data['net_receivable'] as num)/(data['credit_limit'] as num)).clamp(0,1).toDouble()),
               const Text('مؤشر الرصيد الحالي؛ ليس تأكيدًا للأهلية الشرائية.', style: TextStyle(fontSize: 11)),
-            ]))),
+            ])))),
         ],
+        const SizedBox(height: 10),
         if (widget.onOpen != null) FilledButton.icon(onPressed: widget.onOpen,
           icon: const Icon(Icons.forum_outlined), label: const Text('فتح المحادثة')),
         if (widget.onSupplier != null) FilledButton.icon(onPressed: widget.onSupplier,
           icon: const Icon(Icons.receipt_long_outlined), label: const Text('مستندات المورد')),
-        OutlinedButton.icon(onPressed: () {
-          if (controller.isAttached) controller.animateTo(expanded ? .60 : .94,
+        OutlinedButton.icon(key: const ValueKey('inbox-expand-profile'), onPressed: () {
+          if (controller.isAttached) controller.animateTo(expanded ? compactSize : fullSize,
             duration: const Duration(milliseconds: 260), curve: Curves.easeInOut);
         }, icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
           label: Text(expanded ? 'طي المعلومات' : 'توسيع المعلومات')),
         if (expanded) ...[
-          const Divider(),
-          Text('تفاصيل الحساب', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Divider(color: colors.outlineVariant),
+          Text('تفاصيل الحساب', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
           field('نوع العلاقة', row.role),
-          field('رقم الجوال', display('phone')),
+          if (data['phone'] == null || data['phone'].toString().isEmpty) field('رقم الجوال', 'غير متاح'),
           if (row.kind == 'family') ...[
             field('الأسرة', display('family')),
             field('دور الحساب في الأسرة', data['role'] == 'owner' ? 'رب أسرة' : data['role'] == 'member' ? 'فرد من الأسرة' : 'غير متاح'),
@@ -428,7 +526,7 @@ class _AccountPreviewState extends State<_AccountPreview> {
           ],
           if (commercial || row.kind == 'family') field('تاريخ فتح العلاقة', display('joined')),
           if (commercial) ...[
-            field('سقف الحساب', money('credit_limit')),
+            if (data['credit_limit'] is! num) field('سقف الحساب', 'غير متاح'),
             field('صافي الرصيد المستحق', money('net_receivable')),
             if (data['last_order'] is Map)
               field('آخر طلب', '${data['last_order']['number'] ?? ''} · ${data['last_order']['total'] ?? ''} ${data['last_order']['currency'] ?? ''}')
@@ -446,10 +544,12 @@ class _AccountPreviewState extends State<_AccountPreview> {
       ]));
   }
   Widget _balanceCard(BuildContext context, String label, String value, IconData icon, Color bg, Color fg) =>
-    Card(color: bg, child: Padding(padding: const EdgeInsets.all(12), child: Column(
+    Card(margin: EdgeInsets.zero, elevation: 0, color: bg, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)), child: Padding(padding: const EdgeInsets.all(13), child: Column(
       crossAxisAlignment: CrossAxisAlignment.start, children: [
         Icon(icon, size: 19, color: fg), const SizedBox(height: 6),
         Text(label, style: TextStyle(fontSize: 12, color: fg)),
-        Text(value, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: fg)),
+        const SizedBox(height: 5),
+        Text(value, textDirection: value == 'غير متاح' ? TextDirection.rtl : TextDirection.ltr,
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: fg)),
       ])));
 }
