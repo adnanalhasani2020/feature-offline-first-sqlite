@@ -405,12 +405,24 @@ class _AccountPreviewState extends State<_AccountPreview> {
   bool busy = true;
   String? error;
   bool expanded = false;
+  bool explicitDetails = false;
   static const compactSize = .68;
   static const fullSize = .96;
   @override void initState() { super.initState(); load(); controller.addListener(sizeChanged); }
   void sizeChanged() {
-    if (mounted && controller.isAttached && expanded != (controller.size > .82)) {
+    if (mounted && !explicitDetails && controller.isAttached && expanded != (controller.size > .82)) {
       setState(() => expanded = controller.size > .82);
+    }
+  }
+  void toggleDetails() {
+    final next = !expanded;
+    // Content responds immediately even if the sheet cannot resize (for example
+    // when its scroll position or keyboard is controlling the available height).
+    explicitDetails = true;
+    setState(() => expanded = next);
+    if (controller.isAttached) {
+      unawaited(controller.animateTo(next ? fullSize : compactSize,
+        duration: const Duration(milliseconds: 260), curve: Curves.easeInOut));
     }
   }
   Future<void> load() async {
@@ -449,7 +461,12 @@ class _AccountPreviewState extends State<_AccountPreview> {
     final status = data['presence'] ?? row.presence;
     return DraggableScrollableSheet(controller: controller, initialChildSize: compactSize,
       minChildSize: .40, maxChildSize: fullSize, expand: false, snap: true, snapSizes: const [compactSize],
-      builder: (context, scroll) => ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(18, 10, 18, 24), children: [
+      builder: (context, scroll) => NotificationListener<ScrollStartNotification>(
+        onNotification: (event) {
+          if (event.dragDetails != null) explicitDetails = false;
+          return false;
+        },
+        child: ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(18, 10, 18, 24), children: [
         Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(
           color: colors.outlineVariant, borderRadius: BorderRadius.circular(20)))),
         const SizedBox(height: 13),
@@ -508,10 +525,7 @@ class _AccountPreviewState extends State<_AccountPreview> {
           icon: const Icon(Icons.forum_outlined), label: const Text('فتح المحادثة')),
         if (widget.onSupplier != null) FilledButton.icon(onPressed: widget.onSupplier,
           icon: const Icon(Icons.receipt_long_outlined), label: const Text('مستندات المورد')),
-        OutlinedButton.icon(key: const ValueKey('inbox-expand-profile'), onPressed: () {
-          if (controller.isAttached) controller.animateTo(expanded ? compactSize : fullSize,
-            duration: const Duration(milliseconds: 260), curve: Curves.easeInOut);
-        }, icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+        OutlinedButton.icon(key: const ValueKey('inbox-expand-profile'), onPressed: toggleDetails, icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
           label: Text(expanded ? 'طي المعلومات' : 'توسيع المعلومات')),
         if (expanded) ...[
           const SizedBox(height: 6),
@@ -541,7 +555,7 @@ class _AccountPreviewState extends State<_AccountPreview> {
           if (row.kind != 'agent') const Text('تظهر المعلومات التي تسمح بها صلاحيات هذه العلاقة فقط.',
             style: TextStyle(fontSize: 12)),
         ],
-      ]));
+      ])));
   }
   Widget _balanceCard(BuildContext context, String label, String value, IconData icon, Color bg, Color fg) =>
     Card(margin: EdgeInsets.zero, elevation: 0, color: bg, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)), child: Padding(padding: const EdgeInsets.all(13), child: Column(

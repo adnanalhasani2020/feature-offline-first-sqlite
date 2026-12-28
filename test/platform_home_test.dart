@@ -115,7 +115,10 @@ void main() {
       await tester.scrollUntilVisible(expand, 100, scrollable: scroll);
       await tester.pumpAndSettle();
       // Dragging the sheet to full height can reveal details before pressing the button.
-      if (find.text('توسيع المعلومات').evaluate().isNotEmpty) await tester.tap(expand);
+      if (find.text('توسيع المعلومات').evaluate().isNotEmpty) {
+        await tester.tap(expand);
+        await tester.pump(const Duration(milliseconds: 400));
+      }
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('طي المعلومات'), findsOneWidget);
