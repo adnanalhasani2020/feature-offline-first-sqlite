@@ -1,10 +1,11 @@
 """Scoped, read-only directory and summary; only receipt cursors are written."""
 from odoo import http, fields, models
 from odoo.http import request
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, ValidationError, UserError
 from odoo.tools import html2plaintext
 
 from .operations import Operations, company_env, reader
+from .mobile_sale import invoice_partner
 
 
 class InboxReceipt(models.Model):
@@ -204,6 +205,82 @@ class Inbox(http.Controller):
             DO UPDATE SET last_id = GREATEST(matjari_inbox_receipt.last_id, EXCLUDED.last_id)''',
             (env.uid, kind, resource, company or 0, last_id))
         return True
+
+    @http.route('/matjari_router/v1/inbox/actions', type='jsonrpc', auth='user', methods=['POST'])
+    def actions(self, kind, resource, company=None):
+        """Discover only read/review actions for the authenticated relationship."""
+        env = request.env
+        ident(resource)
+        actions = []
+        result = dict(kind=kind, resource=resource, company=company, actions=actions)
+        if kind == 'native':
+            if company is not None:
+                raise AccessError('Invalid scope')
+            native_channel(env, resource)
+            return result
+        if kind == 'supplier':
+            scoped = company_env(ident(company))
+            supplier = reader(scoped, 'res.partner').search([
+                ('id', '=', resource), ('supplier_rank', '>', 0),
+                ('company_id', 'in', (False, company))], limit=1)
+            if not supplier:
+                raise AccessError('Supplier unavailable')
+            caps = Operations().capabilities(company)
+            if caps['purchase']:
+                actions.append('purchase')
+            if caps['bills']:
+                actions.append('bills')
+            return result
+        model, account = relationship(env, kind, resource, company)
+        def installed(name):
+            return bool(env['ir.module.module'].sudo().search_count([
+                ('name', '=', name), ('state', '=', 'installed')]))
+        if kind == 'family':
+            if installed('matjari_family_commerce'):
+                actions.append('family_grants')
+                result['family_id'] = account.family_id.id
+                result['family_owner'] = account.family_id.owner_id.id == env.uid
+            return result
+        if hasattr(model, '_remote_account'):
+            try:
+                model._remote_account(resource, company, active=False)
+                actions.append('orders')
+                if kind == 'merchant':
+                    model._remote_account(resource, company)
+                    actions.append('shopping')
+            except (AccessError, UserError):
+                pass
+        if hasattr(model, '_legacy_account'):
+            try:
+                finance = model._legacy_account(resource, company)
+                finance._statement_partners()
+                if hasattr(model, '_statement'):
+                    actions.append('statement')
+                if hasattr(model, '_invoices') and hasattr(model, '_invoice_detail'):
+                    actions.append('invoices')
+                if hasattr(model, '_payments'):
+                    actions.append('payments')
+                if hasattr(model, '_credit_get'):
+                    model._credit_get(resource, company)
+                    actions.append('credit')
+            except (AccessError, UserError):
+                pass
+        if kind == 'customer':
+            try:
+                scoped = company_env(company)
+                if scoped['account.move'].has_access('create'):
+                    # Resolve the accounting contact from the authorized relationship,
+                    # never from a client-supplied customer record ID.
+                    partner = invoice_partner(scoped, account.partner_id.id)
+                    result['invoice_partner'] = partner.id
+                    actions.append('new_invoice')
+            except (AccessError, UserError):
+                pass
+        # Voucher list is itself checked by the client against its existing native
+        # endpoint before showing the action, including the exact relationship.
+        if installed('matjari_vouchers'):
+            actions.append('voucher_candidate')
+        return result
 
     @http.route('/matjari_router/v1/inbox/profile', type='jsonrpc', auth='user', methods=['POST'])
     def profile(self, kind, resource, company=None):

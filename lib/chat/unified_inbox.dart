@@ -71,6 +71,7 @@ class _UnifiedInbox extends StatefulWidget {
 
 class _UnifiedInboxState extends State<_UnifiedInbox> {
   String kind = 'all', attention = 'all', search = '';
+  String? activeActionKey;
   List<_InboxSource> sources = [];
   bool busy = false, workspaceError = false;
   int epoch = 0;
@@ -193,6 +194,107 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
         } : null));
   }
 
+  Future<Map> permittedActions(_InboxEntry row) async {
+    if (row.kind == 'agent' || row.native != null) return {'actions': <String>[]};
+    final result = await widget.api.inboxActions(row.kind, row.id, company: row.company);
+    final allowed = switch(row.kind) {
+      'customer' => {'new_invoice','orders','statement','invoices','payments','credit','voucher_candidate'},
+      'merchant' => {'shopping','orders','statement','invoices','payments','credit','voucher_candidate'},
+      'supplier' => {'purchase','bills'},
+      'family' => {'family_grants'},
+      _ => <String>{},
+    };
+    final actions = (result['actions'] as List).whereType<String>().toSet().intersection(allowed);
+    if (actions.remove('voucher_candidate')) {
+      try {
+        await widget.api.vouchers(row.id, row.company);
+        actions.add('voucher');
+      } catch (_) { /* Never advertise an unverified voucher capability. */ }
+    }
+    if (row.kind != 'customer' || row.workspace?.invoice != true || result['invoice_partner'] is! int ||
+        result['invoice_partner'] <= 0) actions.remove('new_invoice');
+    if (result['family_id'] != row.familyId || result['family_owner'] is! bool) actions.remove('family_grants');
+    return {...result, 'actions': actions.toList()};
+  }
+
+  Future<void> showActions(_InboxEntry row, BuildContext buttonContext) async {
+    if (activeActionKey != null || widget.state.opening) return;
+    final overlay = Navigator.of(context, rootNavigator: true).overlay?.context.findRenderObject();
+    final button = buttonContext.findRenderObject();
+    if (overlay is! RenderBox || button is! RenderBox || !button.hasSize) return;
+    final point = button.localToGlobal(Offset.zero, ancestor: overlay);
+    final media = MediaQuery.of(context);
+    final anchor = (point - Offset(media.padding.left, media.padding.top)) & button.size;
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(HapticFeedback.selectionClick());
+    setState(() => activeActionKey = row.key);
+    String? action;
+    try {
+      action = await showGeneralDialog<String>(context: context, barrierDismissible: true,
+        barrierLabel: 'إغلاق قائمة الإجراءات', barrierColor: Colors.black.withValues(alpha: .30),
+        transitionDuration: media.disableAnimations ? Duration.zero : const Duration(milliseconds: 220),
+        transitionBuilder: (_, animation, secondary, child) => child,
+        pageBuilder: (ctx, animation, _) => SafeArea(child: CustomSingleChildLayout(
+          delegate: _AccountActionPosition(anchor), child: _AccountActionMenu(row: row,
+            animation: animation, load: () async => ((await permittedActions(row))['actions'] as List).whereType<String>().toSet()))));
+    } finally { if (mounted) setState(() => activeActionKey = null); }
+    if (mounted && action != null) await runAction(row, action);
+  }
+
+  Future<void> runAction(_InboxEntry row, String action) async {
+    if (action == 'profile') { await profile(row); return; }
+    if (action == 'chat') { await open(row); return; }
+    if (action == 'favorite' && row.native != null) { await widget.state.favorite(row.native!); return; }
+    try {
+      // Verify the capability again after the menu closes. Every actual read
+      // and write is also checked by its original backend route.
+      final verified = await permittedActions(row);
+      if (!mounted || !(verified['actions'] as List).contains(action)) throw const ChatFailure('لم يعد الإجراء متاحًا لهذا الحساب.');
+      final api = widget.api;
+      Widget page(String title, Widget Function(BuildContext) child) => Scaffold(
+        appBar: AppBar(title: Text(title)), body: SafeArea(child: Builder(builder: child)));
+      final finance = api.inboxFinance(row.id, row.company);
+      final Widget Function()? target = switch(action) {
+        'new_invoice' => () => MobileInvoice(api, initialCustomerId: verified['invoice_partner'] as int),
+        'shopping' => () => page('التسوق · ${row.name}', (ctx) => RemoteCatalogPanel(
+          service: api, account: row.id, autoLoad: true, standalone: true, keepUnconfirmedOpen: true, close: () => Navigator.pop(ctx))),
+        'orders' => () => page('طلبات ${row.name}', (ctx) => QuotePanel(service: api, account: row.id, company: row.company,
+          standalone: true, close: () => Navigator.pop(ctx), draft: (text) async {
+            final agreed = await showDialog<bool>(context: ctx, builder: (d) => AlertDialog(
+              title: const Text('طلب تعديل الكمية'), content: const Text('انسخ نص الطلب وافتح المحادثة لإرساله بنفسك.'),
+              actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('إلغاء')),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('نسخ وفتح المحادثة'))]));
+            if (agreed != true || !ctx.mounted) return;
+            await Clipboard.setData(ClipboardData(text: text));
+            if (!ctx.mounted) return;
+            await Navigator.push(ctx, MaterialPageRoute(builder: (_) => MerchantAccountThread(service: api,
+              account: MerchantChatAccount(row.id, row.merchantCompany ?? row.company ?? 0, row.name), company: row.company)));
+          })),
+        'voucher' => () => page('سندات ${row.name}', (ctx) => VoucherPanel(service: api, account: row.id,
+          company: row.company, standalone: true, close: () => Navigator.pop(ctx))),
+        'statement' => () => page('كشف حساب ${row.name}', (ctx) => StatementPanel(service: finance, account: row.id,
+          standalone: true, close: () => Navigator.pop(ctx))),
+        'invoices' || 'payments' => () => page(action == 'payments' ? 'مدفوعات ${row.name}' : 'فواتير ${row.name}',
+          (ctx) => FinancialDocumentsPanel(service: finance, account: row.id, autoLoad: true, initialPayments: action == 'payments',
+            standalone: true, close: () => Navigator.pop(ctx))),
+        'credit' => () => _InboxCreditPage(api, row),
+        'purchase' || 'bills' when row.company != null => () => PurchaseDocumentsPage(api, row.company!,
+          action == 'purchase' ? 'purchase' : 'bill', supplier: row.id, supplierName: row.name),
+        'family_grants' when verified['family_id'] is int && verified['family_id'] == row.familyId &&
+          verified['family_owner'] is bool => () => grantList(api, row.familyId!, {'id': row.id, 'name': row.name}, verified['family_owner']),
+        _ => null,
+      };
+      if (target == null) throw const ChatFailure('الإجراء غير متاح.');
+      final label = _quickActions.firstWhere((a) => a.id == action);
+      await widget.state.openShortcut(_ScreenShortcut('inbox:${row.key}:$action', label.title, label.icon, target,
+        company: row.workspace, requiresInvoice: action == 'new_invoice'));
+      if (mounted) await refreshAll();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        e is ChatFailure ? e.message : 'تعذر التحقق من الإجراء. حاول مجددًا.')));
+    }
+  }
+
   @override Widget build(BuildContext context) {
     final native = remoteAttention != null ? <_InboxEntry>[] :
       widget.state.rows.map(_InboxEntry.fromNative).toList();
@@ -294,7 +396,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
           }
           final row = items[index];
           return _InboxRow(key: ValueKey(row.key), row: row, onOpen: () => open(row),
-            onProfile: () => profile(row), onFavorite: row.native == null ? null : () => widget.state.favorite(row.native!));
+            onProfile: () => profile(row), onActions: (ctx) => showActions(row, ctx), highlighted: activeActionKey == row.key, onFavorite: row.native == null ? null : () => widget.state.favorite(row.native!));
         },
       ))),
     ]));
@@ -340,9 +442,11 @@ String _chatDate(BuildContext context, String value) {
 }
 
 class _InboxRow extends StatelessWidget {
-  const _InboxRow({super.key, required this.row, required this.onOpen, required this.onProfile, this.onFavorite});
+  const _InboxRow({super.key, required this.row, required this.onOpen, required this.onProfile, required this.onActions, this.highlighted = false, this.onFavorite});
   final _InboxEntry row;
   final VoidCallback onOpen, onProfile;
+  final ValueChanged<BuildContext> onActions;
+  final bool highlighted;
   final VoidCallback? onFavorite;
   @override Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme, colors = Theme.of(context).colorScheme;
@@ -353,8 +457,8 @@ class _InboxRow extends StatelessWidget {
     final presence = switch(row.presence) {
       'online' => 'متصل الآن', 'away' => 'بعيد', 'offline' => 'غير متصل', _ => ''
     };
-    return Material(color: colors.surface, child: Column(children: [
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2), child: Row(children: [
+    return AnimatedContainer(duration: const Duration(milliseconds: 170), color: highlighted ? colors.primaryContainer : colors.surface, child: Material(color: Colors.transparent, child: Column(children: [
+      Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2), child: Row(children: [
         _SmartAvatar(row: row, size: 50, onTap: onProfile),
         const SizedBox(width: 10),
         Expanded(child: InkWell(onTap: onOpen, onLongPress: onFavorite,
@@ -384,10 +488,18 @@ class _InboxRow extends StatelessWidget {
                   fontWeight: unread ? FontWeight.w600 : FontWeight.normal)),
             ],
           )))),
+        const SizedBox(width: 7),
+        Builder(builder: (buttonContext) => SizedBox.square(dimension: 48, child: IconButton(
+          key: ValueKey('inbox-actions-${row.key}'), tooltip: 'إجراءات ${row.name}',
+          onPressed: () => onActions(buttonContext),
+          style: IconButton.styleFrom(backgroundColor: highlighted ? colors.primary : colors.surfaceContainerHighest,
+            foregroundColor: highlighted ? colors.onPrimary : colors.primary,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+          icon: const Icon(Icons.more_horiz_rounded, size: 26)))),
       ])),
       Padding(padding: const EdgeInsetsDirectional.only(start: 84, end: 16),
         child: Divider(height: 1, thickness: .6, color: colors.outlineVariant.withValues(alpha: .6))),
-    ]));
+    ])));
   }
 }
 
@@ -466,7 +578,8 @@ class _AccountPreviewState extends State<_AccountPreview> {
           if (event.dragDetails != null) explicitDetails = false;
           return false;
         },
-        child: ListView(controller: scroll, padding: const EdgeInsets.fromLTRB(18, 10, 18, 24), children: [
+        child: SingleChildScrollView(controller: scroll, padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(
           color: colors.outlineVariant, borderRadius: BorderRadius.circular(20)))),
         const SizedBox(height: 13),
@@ -555,7 +668,7 @@ class _AccountPreviewState extends State<_AccountPreview> {
           if (row.kind != 'agent') const Text('تظهر المعلومات التي تسمح بها صلاحيات هذه العلاقة فقط.',
             style: TextStyle(fontSize: 12)),
         ],
-      ])));
+      ]))));
   }
   Widget _balanceCard(BuildContext context, String label, String value, IconData icon, Color bg, Color fg) =>
     Card(margin: EdgeInsets.zero, elevation: 0, color: bg, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)), child: Padding(padding: const EdgeInsets.all(13), child: Column(

@@ -27,6 +27,13 @@ class _PlatformApi extends OdooDiscuss {
     ],
     'next': null,
   };
+  @override Future<Map> inboxActions(String kind, int resource, {int? company}) async {
+    expect(kind, 'customer');
+    expect(resource, 12);
+    expect(company, 1);
+    return {'kind': kind, 'resource': resource, 'company': company,
+      'actions': ['new_invoice', 'statement'], 'invoice_partner': 601};
+  }
   @override Future<Map> inboxProfile(String kind, int resource, {int? company}) async {
     expect(kind, 'customer');
     expect(resource, 12);
@@ -106,13 +113,29 @@ void main() {
       expect(tester.takeException(), isNull);
       await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('inbox-profile-customer:1:12')));
+      final button = find.byKey(const ValueKey('inbox-actions-customer:1:12'));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey('inbox-action-menu'));
+      expect(menu, findsOneWidget);
+      expect(find.text('إنشاء فاتورة بيع'), findsOneWidget);
+      expect(find.text('كشف الحساب'), findsOneWidget);
+      expect(find.text('فواتير المورد'), findsNothing);
+      expect(find.text('السندات وطلبات القبض والصرف'), findsNothing);
+      final bounds = tester.getRect(menu);
+      expect(bounds.left, greaterThanOrEqualTo(0));
+      expect(bounds.top, greaterThanOrEqualTo(0));
+      expect(bounds.right, lessThanOrEqualTo(size.width));
+      expect(bounds.bottom, lessThanOrEqualTo(size.height));
+      await tester.tap(find.byKey(const ValueKey('inbox-action-profile')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final sheet = find.byType(DraggableScrollableSheet);
       final scroll = find.descendant(of: sheet, matching: find.byType(Scrollable));
       final expand = find.byKey(const ValueKey('inbox-expand-profile'));
       await tester.scrollUntilVisible(expand, 100, scrollable: scroll);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(expand);
       await tester.pumpAndSettle();
       // Dragging the sheet to full height can reveal details before pressing the button.
       if (find.text('توسيع المعلومات').evaluate().isNotEmpty) {

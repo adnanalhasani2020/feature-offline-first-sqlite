@@ -26,7 +26,8 @@ List<Map> validateInvoicePrices(Map data,int company,int customer,String currenc
 
 class MobileInvoice extends StatefulWidget {
   final OdooDiscuss api;
-  const MobileInvoice(this.api,{super.key});
+  final int? initialCustomerId;
+  const MobileInvoice(this.api,{super.key,this.initialCustomerId});
   @override State<MobileInvoice> createState()=>_InvoiceState();
 }
 
@@ -97,7 +98,12 @@ class _InvoiceState extends State<MobileInvoice>{
           if(page['more']!=true)break;
         }
       }
-    }catch(e){message('تعذر تحميل بيانات أودو: $e');}
+      if (mounted && widget.initialCustomerId != null) {
+        final match = clients.where((p) => p['id'] == widget.initialCustomerId).firstOrNull;
+        setState(() { customer = match; resetPricing(); });
+        if (match == null) message('لم يعد العميل المحدد متاحًا في هذه الجهة.');
+      }
+    }catch(e){if (mounted && widget.initialCustomerId != null) setState(() => customer = null); message('تعذر تحميل بيانات أودو: $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
   Future<bool> confirm(String title,String body,String yes)async=>
@@ -105,6 +111,7 @@ class _InvoiceState extends State<MobileInvoice>{
       TextButton(onPressed:()=>Navigator.pop(c),child:const Text('تراجع')),
       FilledButton(onPressed:()=>Navigator.pop(c,true),child:Text(yes))]))??false;
   Future<void> chooseCustomer()async{
+    if (widget.initialCustomerId != null) { message('هذه الفاتورة مرتبطة بالعميل المحدد من قائمة المحادثات.'); return; }
     String q='';
     final result=await showDialog<Map>(context:context,builder:(c)=>StatefulBuilder(builder:(c,update){
       final rows=clients.where((p)=>normalize(p['name']).contains(normalize(q))||p['id'].toString().contains(q)).toList();
@@ -243,7 +250,7 @@ class _InvoiceState extends State<MobileInvoice>{
           result['id'] is! int||(result['id'] as int)<=0||result['total'] is! num||!(result['total'] as num).isFinite)throw const FormatException();
       invoice='#${result["id"]}';
       message('حُفظت مسودة $invoice · إجمالي أودو ${result["total"]} $currency');
-      pending=null;shown.clear();startPoint=null;cart.clear();reviewedPriceList=null;status="";discount.clear();note.clear();customer=null;
+      pending=null;shown.clear();startPoint=null;cart.clear();reviewedPriceList=null;status="";discount.clear();note.clear();customer=widget.initialCustomerId==null?null:clients.where((p)=>p['id']==widget.initialCustomerId).firstOrNull;
     }catch(e){message('تحقق من المسودات قبل إعادة المحاولة بنفس الرقم. $e');}
     finally{if(mounted)setState(()=>busy=false);}
   }
@@ -1243,3 +1250,4 @@ class _QuantityChart extends CustomPainter {
   @override
   bool shouldRepaint(covariant _QuantityChart oldDelegate) => true;
 }
+

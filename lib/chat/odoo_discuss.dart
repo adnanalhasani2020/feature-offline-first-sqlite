@@ -1680,6 +1680,35 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     return value;
   }
 
+  Future<Map> inboxActions(String kind, int resource, {int? company}) async {
+    final data = await _rpc('/matjari_router/v1/inbox/actions', {'kind': kind,
+      'resource': resource, if (company != null) 'company': company});
+    if (data is! Map || data['kind'] != kind || data['resource'] != resource ||
+        data['company'] != company || data['actions'] is! List) {
+      throw const ChatFailure('تعذر التحقق من إجراءات الحساب.');
+    }
+    return data;
+  }
+
+  ScopedInboxFinance inboxFinance(int account, int? company) => ScopedInboxFinance(this, account, company);
+
+  Future<Map> inboxCredit(int account, int? company) async {
+    final data = await _rpc('/merchant/v1/accounts/credit', {'account_id': account,
+      if (company != null) 'company_id': company});
+    if (data is! Map || data['configured'] is! bool || data['revision'] is! int ||
+        data['currency'] is! String) throw const ChatFailure('تعذر قراءة سياسة الائتمان.');
+    return data;
+  }
+
+  Future<void> inboxCreditUpdate(int account, int company, int revision, num limit, int term) async {
+    final data = await _rpc('/merchant/v1/accounts/credit/configure', {
+      'account_id': account, 'company_id': company, 'revision': revision,
+      'enabled': true, 'limit': limit, 'payment_term_id': term});
+    if (data is! Map || data['configured'] != true || data['revision'] == revision) {
+      throw const ChatFailure('لم يتأكد التحديث. حدّث سياسة الائتمان.');
+    }
+  }
+
   Future<Map> inboxProfile(String kind, int resource, {int? company}) async {
     final value = await _rpc('/matjari_router/v1/inbox/profile', {'kind': kind,
       'resource': resource, if (company != null) 'company': company});
@@ -2111,6 +2140,47 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     _partner = null;
     _database = null;
     _http.close(force: true);
+  }
+}
+
+/// Fixed relationship adapter: the existing read-only financial panels can be
+/// reused for a merchant without changing the personal chat finance API.
+class ScopedInboxFinance implements StatementService, FinancialDocumentService {
+  const ScopedInboxFinance(this.api, this.account, this.company);
+  final OdooDiscuss api;
+  final int account;
+  final int? company;
+  Map<String,dynamic> scope(int requested) {
+    if (requested != account || account <= 0 || (company != null && company! <= 0)) {
+      throw const ChatFailure('نطاق الحساب غير صالح.');
+    }
+    return {'account_id': account, if (company != null) 'company_id': company};
+  }
+  @override
+  Future<StatementPage> statement(int requested, String start, String end, {StatementCursor? after}) async {
+    if (!validStatementPeriod(start, end) || (after != null && (after.id <= 0 ||
+        parseStatementDate(after.date) == null || after.date.compareTo(start) < 0 || after.date.compareTo(end) > 0))) {
+      throw const ChatFailure('تحقق من الفترة.');
+    }
+    final raw = await api._rpc('/merchant/v1/accounts/statement', {
+      ...scope(requested), 'start_date': start, 'end_date': end,
+      if (after != null) 'after_date': after.date, if (after != null) 'after_id': after.id});
+    final result = parseStatement(raw, start, end, after: after);
+    if (company != null && result.company != company) throw const ChatFailure('تغير نطاق الشركة.');
+    return result;
+  }
+  @override
+  Future<FinancialDocumentPage> financialDocuments(int requested, {required bool payments, int? before}) async {
+    if (before != null && before <= 0) throw const ChatFailure('صفحة غير صالحة.');
+    final raw = await api._rpc(payments ? '/merchant/v1/accounts/payments' : '/merchant/v1/accounts/invoices',
+      {...scope(requested), if (before != null) 'before_id': before});
+    return parseFinancialDocuments(raw, payments: payments, before: before);
+  }
+  @override
+  Future<NativeInvoice> financialInvoice(int requested, int invoice, {int after = 0}) async {
+    if (invoice <= 0 || after < 0 || after > 2147483647) throw const ChatFailure('فاتورة غير صالحة.');
+    return parseNativeInvoice(await api._rpc('/merchant/v1/accounts/invoice',
+      {...scope(requested), 'invoice_id': invoice, 'after_line_id': after}), invoice, after: after);
   }
 }
 

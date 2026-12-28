@@ -11,6 +11,12 @@ import 'stock_admin_panel.dart';
 import '../setup/store_setup_page.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'statement_panel.dart';
+import 'financial_documents_panel.dart';
+import 'remote_catalog_panel.dart';
+import 'quote_panel.dart';
+import 'voucher_panel.dart';
 import 'odoo_discuss.dart';
 import 'odoo_bus.dart';
 import 'chat_media.dart';
@@ -27,6 +33,7 @@ export '../auth/login_page.dart' show DiscussLogin;
 
 part 'platform_home.dart';
 part 'unified_inbox.dart';
+part 'inbox_actions.dart';
 
 class Inbox extends StatefulWidget {
   final DiscussService service;

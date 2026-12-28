@@ -2,6 +2,7 @@
 import ast
 import pathlib
 import unittest
+from types import SimpleNamespace
 
 class AccessError(Exception): pass
 class ValidationError(Exception): pass
@@ -34,5 +35,38 @@ class InboxScopeTest(unittest.TestCase):
     def test_invalid_ids(self):
         for value in [True, None, 0, -1, '1', 2147483648]:
             with self.assertRaises(ValidationError): ns['ident'](value)
+
+class InboxActionScopeTest(unittest.TestCase):
+    def setUp(self):
+        controller = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'Inbox')
+        action = next(node for node in controller.body if isinstance(node, ast.FunctionDef) and node.name == 'actions')
+        action.decorator_list = []
+        self.ctx = dict(ns, request=SimpleNamespace(env={}), UserError=ValidationError)
+        exec(compile(ast.Module(body=[action], type_ignores=[]), str(path), 'exec'), self.ctx)
+    def test_relationship_checked_before_optional_actions(self):
+        called = []
+        def deny(env, kind, resource, company):
+            called.append((kind, resource, company))
+            raise AccessError()
+        self.ctx['relationship'] = deny
+        with self.assertRaises(AccessError):
+            self.ctx['actions'](None, 'customer', 9, 3)
+        self.assertEqual(called, [('customer', 9, 3)])
+    def test_native_company_rejected(self):
+        with self.assertRaises(AccessError):
+            self.ctx['actions'](None, 'native', 9, 3)
+    def test_invoice_partner_comes_from_relationship(self):
+        class Installed:
+            def sudo(self): return self
+            def search_count(self, domain): return 0
+        class Moves:
+            def has_access(self, mode): return mode == 'create'
+        self.ctx['request'].env = {'ir.module.module': Installed()}
+        self.ctx['relationship'] = lambda *args: (object(), SimpleNamespace(partner_id=SimpleNamespace(id=48)))
+        self.ctx['company_env'] = lambda company: {'account.move': Moves()}
+        self.ctx['invoice_partner'] = lambda scoped, pid: SimpleNamespace(id=pid)
+        result = self.ctx['actions'](None, 'customer', 9, 3)
+        self.assertEqual(result['invoice_partner'], 48)
+        self.assertEqual(result['actions'], ['new_invoice'])
 
 if __name__ == '__main__': unittest.main()
