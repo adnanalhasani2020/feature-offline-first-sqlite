@@ -9,7 +9,7 @@ import 'odoo_discuss.dart';
 import '../auth/identity_page.dart';
 import 'remote_catalog_panel.dart' show parseOdooQuantity;
 
-Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسرتي',load:(_,cursor)=>api.mobile(MobileAction.families),
+Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسري',load:(_,cursor)=>api.mobile(MobileAction.families),
   header:(s)=>s.notice==null?const SizedBox.shrink():OutlinedButton.icon(
     icon:const Icon(Icons.verified_user_outlined),label:const Text('مراجعة توثيق رقم الجوال'),
     onPressed:s.busy?null:()=>s.open(IdentityPage.forApi(api))),
@@ -24,10 +24,10 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسرتي',load:(_,cursor)=
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Card(child:Padding(padding:const EdgeInsets.all(14),child:Row(children:[
         CircleAvatar(backgroundColor:Theme.of(s.context).colorScheme.primaryContainer,child:const Icon(Icons.family_restroom)),
-        const SizedBox(width:10),Expanded(child:info('إدارة الأسرة','${activeFamilies.length} أسرة تديرها · $pending دعوات تنتظر ردك')),
+        const SizedBox(width:10),Expanded(child:info('إدارة الأسر','${activeFamilies.length} أسرة تديرها · $pending دعوات تنتظر ردك')),
       ]))),
       if(activeFamilies.isEmpty&&joined.isEmpty)const ScreenNotice('أنشئ أسرة باسم تختاره، ثم ادعُ أفرادها برقم جوال مسجل وموثق.'),
-      FilledButton.icon(icon:const Icon(Icons.group_add_outlined),label:const Text('إنشاء أسرة'),onPressed:()async{
+      FilledButton.icon(icon:const Icon(Icons.group_add_outlined),label:Text(activeFamilies.isEmpty?'إنشاء أسرة':'إنشاء أسرة أخرى'),onPressed:()async{
         final name=await ask(s.context,'اسم الأسرة');
         if(name!=null)await s.run('إنشاء أسرة',name,()async{
           final value=await api.mobile(MobileAction.createFamily,{'name':name});
@@ -221,4 +221,5 @@ class _GrantEditorState extends State<GrantEditor>{
       FilledButton(onPressed:save,child:const Text('مراجعة وحفظ')),
     ]))));
 }
+
 

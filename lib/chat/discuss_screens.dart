@@ -3,6 +3,12 @@ import 'team_page.dart';
 import 'mobile_invoice.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'data_editors.dart' show PersonalAddressPage;
+import 'catalog_admin_panel.dart';
+import 'stock_admin_panel.dart';
+import '../setup/store_setup_page.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'odoo_discuss.dart';
@@ -19,6 +25,8 @@ import 'merchant_operations_page.dart';
 import '../auth/identity_page.dart';
 export '../auth/login_page.dart' show DiscussLogin;
 
+part 'platform_home.dart';
+
 class Inbox extends StatefulWidget {
   final DiscussService service;
   final VoidCallback? onSignedOut;
@@ -32,7 +40,12 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   String? error;
   bool busy = false, more = true, leaving = false;
   int offset = 0;
-  bool stores=false;
+  int destination = 0;
+  bool get platform => widget.service is OdooDiscuss;
+  bool get showingChats => !platform || destination == 3;
+  late final _PlatformFavorites shortcuts;
+  Future<List<_Workspace>>? workspaces;
+  bool opening = false;
   bool foreground = true, live = false;
   Timer? fallback, debounce;
   StreamSubscription<BusEvent>? events;
@@ -41,7 +54,13 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    stores=widget.service is OdooDiscuss;
+    final api = widget.service;
+    shortcuts = _PlatformFavorites(api is OdooDiscuss ? api.navigationPreferenceKey : null);
+    if (api is OdooDiscuss) {
+      api.workspace = null;
+      shortcuts.load();
+      workspaces = fetchWorkspaces(api);
+    }
     live = widget.service.busConnected;
     events = widget.service.busEvents.listen((event) {
       if (event.refresh) scheduleRefresh();
@@ -52,10 +71,10 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     });
     widget.service.resumeBus();
     fallback = Timer.periodic(const Duration(seconds: 30), (_) => scheduleRefresh());
-    if(!stores)refresh();
+    if(showingChats)refresh();
   }
   void scheduleRefresh() {
-    if (!mounted || stores || !foreground || leaving) return;
+    if (!mounted || !showingChats || !foreground || leaving) return;
     debounce ??= Timer(const Duration(milliseconds: 700), () {
       debounce = null;
       if (!mounted || !foreground || ModalRoute.of(context)?.isCurrent != true) return;
@@ -95,22 +114,48 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     } finally {if (mounted) setState(() => busy = false);}
     if (mounted) await refresh();
   }
-  Future<void> navigate(int destination)async{
-    final api=widget.service;
-    if(api is! OdooDiscuss||leaving)return;
-    if(destination<2){
-      if(stores==(destination==1))return;
-      setState(()=>stores=destination==1);
-      if(!stores)await refresh();
-      return;
+  Future<void> navigate(int index) async {
+    if (!platform || leaving || opening || index == destination) return;
+    setState(() => destination = index);
+    if (index == 3) await refresh();
+    if (index == 1 || index == 4) reloadWorkspaces();
+  }
+  Future<List<_Workspace>> fetchWorkspaces(OdooDiscuss api) {
+    final result = api.workspaces();
+    // The user may remain on a personal tab without a FutureBuilder attached.
+    unawaited(result.then<void>((_) {}, onError: (Object _, StackTrace __) {}));
+    return result;
+  }
+  void reloadWorkspaces() {
+    if (!mounted || leaving || widget.service is! OdooDiscuss) return;
+    setState(() => workspaces = fetchWorkspaces(widget.service as OdooDiscuss));
+  }
+  Future<void> openShortcut(_ScreenShortcut shortcut) async {
+    final api = widget.service;
+    if (api is! OdooDiscuss || leaving || opening) return;
+    opening = true;
+    try {
+      if (shortcut.company != null) {
+        final allowed = await api.workspaces();
+        final match = allowed.where((w) => w.id == shortcut.company!.id).firstOrNull;
+        if (match == null || (shortcut.company!.manager && !match.manager) ||
+            (shortcut.requiresInvoice && !match.invoice)) {
+          throw const ChatFailure('لم تعد هذه الشاشة متاحة لصلاحيات حسابك.');
+        }
+        api.workspace = match;
+      } else {
+        api.workspace = null;
+      }
+      if (!mounted || leaving) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => shortcut.page()));
+    } catch (e) {
+      if (mounted && !leaving) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(e is ChatFailure ? e.message : 'تعذر فتح الشاشة. تحقق من الاتصال والصلاحيات.')));
+    } finally {
+      api.workspace = null;
+      opening = false;
+      if (mounted && showingChats && !leaving) unawaited(refresh());
     }
-    final page=switch(destination){
-      2=>familyPage(api),
-      3=>creditAccounts(api),
-      _=>AssistantChatPage(service:api),
-    };
-    await Navigator.push(context,MaterialPageRoute(builder:(_)=>page));
-    if(mounted&&!stores)await refresh();
   }
   Future<void> logout() async {
     if (leaving) return;
@@ -128,6 +173,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     fallback?.cancel(); debounce?.cancel();
     unawaited(events?.cancel()); unawaited(status?.cancel());
+    shortcuts.dispose();
     widget.service.close(); super.dispose();
   }
   @override
@@ -136,25 +182,21 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
       (filter == 'all' || (filter == 'unread' ? r.unread > 0 : filter == 'favorite' ? r.favorite : r.type == filter))).toList();
     final ordered = [...visible.where((r) => r.favorite), ...visible.where((r) => !r.favorite)];
     return Scaffold(
-      appBar: stores?null:AppBar(title: const Text('المحادثات'), actions: [
+      appBar: AppBar(title: Text(platform ? _platformTabs[destination].label : 'المحادثات'), actions: [
+        if (showingChats) ...[
         Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
         IconButton(onPressed: busy ? null : () => refresh(), tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
-        if(widget.service is OdooDiscuss)IconButton(tooltip:'حسابي وهويتي',icon:const Icon(Icons.manage_accounts_outlined),
-          onPressed:leaving?null:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>IdentityPage.forApi(widget.service as OdooDiscuss)))),
-        IconButton(onPressed: leaving ? null : logout, tooltip: 'خروج', icon: const Icon(Icons.logout))
+        ],
+        if (!platform) IconButton(onPressed: leaving ? null : logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
+        if (platform && !showingChats) IconButton(onPressed: leaving ? null : reloadWorkspaces, tooltip: 'تحديث جهات العمل', icon: const Icon(Icons.refresh)),
       ]),
-      bottomNavigationBar:widget.service is OdooDiscuss?NavigationBar(
-        selectedIndex:stores?1:0,onDestinationSelected:navigate,
-        labelBehavior:MediaQuery.sizeOf(context).width<350?NavigationDestinationLabelBehavior.onlyShowSelected:
-          NavigationDestinationLabelBehavior.alwaysShow,
-        destinations:const [
-          NavigationDestination(icon:Icon(Icons.forum_outlined),label:'الدردشة'),
-          NavigationDestination(icon:Icon(Icons.store_outlined),label:'المتاجر'),
-          NavigationDestination(icon:Icon(Icons.family_restroom),label:'الأسرة'),
-          NavigationDestination(icon:Icon(Icons.account_balance_wallet_outlined),label:'ائتماني'),
-          NavigationDestination(icon:Icon(Icons.auto_awesome_outlined),label:'المساعد'),
-        ]):null,
-      floatingActionButton: stores?null:FloatingActionButton.extended(
+      drawer: platform ? _PlatformDrawer(state: this, api: widget.service as OdooDiscuss) : null,
+      bottomNavigationBar: platform ? NavigationBar(
+        selectedIndex: destination, onDestinationSelected: navigate,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        destinations: _platformTabs,
+      ) : null,
+      floatingActionButton: !showingChats ? null : FloatingActionButton.extended(
         onPressed: leaving || busy ? null : () async {
           final created = await Navigator.of(context).push<Conversation>(MaterialPageRoute(
             builder: (_) => NewConversation(service: widget.service)));
@@ -166,8 +208,10 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
           if (mounted) refresh();
         },
         icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
-      body: stores?WorkHome(widget.service as OdooDiscuss, logout):
+      body: !showingChats ? _PlatformPanel(state: this, api: widget.service as OdooDiscuss,
+          key: ValueKey(destination)) :
         SafeArea(child: Column(children: [
+        if (platform) _ChatShortcuts(state: this, api: widget.service as OdooDiscuss),
         Padding(padding: const EdgeInsets.all(12), child: TextField(
           onChanged: (s) => setState(() => search = s),
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'بحث في المحادثات المحملة', border: OutlineInputBorder()))),
@@ -953,3 +997,4 @@ class _WorkHomeState extends State<WorkHome> {
     },
   );
 }
+

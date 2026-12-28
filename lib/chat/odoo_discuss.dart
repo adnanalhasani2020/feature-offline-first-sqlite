@@ -828,6 +828,12 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
 
   final _voucherJournal = const VoucherJournal(SecureVoucherJournalStore());
   String? _database;
+  // A preference namespace, never a session cookie. Separate accounts and servers.
+  String? get navigationPreferenceKey {
+    final history = assistantHistory;
+    return history == null ? null : 'matjari.navigation.v1.${history.key}';
+  }
+
   AssistantHistory? get assistantHistory {
     final db=_database,uid=_uid,partner=_partner;
     if(db==null||uid==null||partner==null||_session==null||_ending||_closed)return null;
@@ -2135,3 +2141,4 @@ extension MobileTools on OdooDiscuss {
   Future<dynamic> mobile(MobileAction action, [Map<String,dynamic> params=const {}]) =>
       _rpc(action.path, params);
 }
+

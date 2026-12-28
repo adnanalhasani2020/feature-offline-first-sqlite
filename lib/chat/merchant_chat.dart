@@ -24,8 +24,10 @@ import 'voucher_proof_panel.dart';
 class MerchantChatDirectory extends StatefulWidget {
   final MerchantChatService service;
   final bool familyMode;
+  final bool initialMerchant;
+  final bool showDashboard;
   final VoidCallback? onLogout;
-  const MerchantChatDirectory({super.key, required this.service, this.onLogout,this.familyMode = false});
+  const MerchantChatDirectory({super.key, required this.service, this.onLogout,this.familyMode = false, this.initialMerchant = false, this.showDashboard = false});
   @override
   State<MerchantChatDirectory> createState() => _MerchantChatDirectoryState();
 }
@@ -44,13 +46,17 @@ class _MerchantChatDirectoryState extends State<MerchantChatDirectory> {
     if(!mounted)return;
     setState((){
       starting=false;
-      dashboard=widget.onLogout!=null&&company!=null;
-      merchant=dashboard;
+      dashboard=(widget.onLogout!=null||widget.showDashboard)&&company!=null;
+      merchant=dashboard || (widget.initialMerchant && company != null);
     });
+    if ((widget.initialMerchant || widget.showDashboard) && company == null) {
+      setState(() => error = 'تعذر تأكيد صلاحيات عملاء المتجر.');
+      return;
+    }
     if(!dashboard)await load();
   }
   Future<void> load({bool append = false}) async {
-    if (busy) return;
+    if (busy || ((widget.initialMerchant || widget.showDashboard) && company == null)) return;
     setState(() {busy = true; error = null;});
     try {
       final data = await widget.service.merchantAccounts(companyId: merchant ? company : null, before: append ? next : null);
@@ -387,3 +393,4 @@ class _MerchantAccountThreadState extends State<MerchantAccountThread> with Widg
       ])),
     ])));
 }
+
