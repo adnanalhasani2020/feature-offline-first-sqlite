@@ -17,11 +17,29 @@ class _PlatformApi extends OdooDiscuss {
     expect(companyId, isNull);
     return const MerchantChatAccountsPage([MerchantChatAccount(24, 9, 'متجر أتسوق منه')], null);
   }
-  @override Future<List<Conversation>> conversations({int offset = 0}) async => [];
+  @override Future<List<Conversation>> conversations({int offset = 0}) async => [
+    const Conversation(7, 'مستخدم تجريبي', 'chat', 3, presence: 'online', lastText: 'رسالة تجريبية'),
+  ];
+  @override Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention}) async => {
+    'rows': [
+      if (kind == 'customer' && company == 1)
+        {'id': 12, 'kind': kind, 'company': company, 'name': 'عميل تجريبي', 'unread': 2},
+    ],
+    'next': null,
+  };
+  @override Future<Map> inboxProfile(String kind, int resource, {int? company}) async {
+    expect(kind, 'customer');
+    expect(resource, 12);
+    expect(company, 1);
+    return {'name': 'عميل تجريبي', 'gross_receivable': 1200, 'unapplied_credit': 50,
+      'currency': 'YER', 'credit_limit': 5000, 'net_receivable': 1150};
+  }
 }
 
 void main() {
   testWidgets('five destinations, separate owned work and shopping, chat shortcuts and persisted favorites', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     FlutterSecureStorage.setMockInitialValues({});
     await tester.pumpWidget(MaterialApp(home: Inbox(service: _PlatformApi('first'))));
     await tester.pumpAndSettle();
@@ -42,8 +60,18 @@ void main() {
     expect(find.text('استكشاف المتاجر'), findsOneWidget);
     await tester.tap(find.descendant(of: nav, matching: find.text('المحادثات')));
     await tester.pumpAndSettle();
-    expect(find.text('الذكاء الاصطناعي'), findsOneWidget);
-    expect(find.text('محادثات التجار'), findsOneWidget);
+    expect(find.text('مساعد متجري'), findsOneWidget);
+    expect(find.text('عميل تجريبي'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
+    await tester.pumpAndSettle();
+    expect(find.text('عميل تجريبي'), findsOneWidget);
+    expect(find.text('مستخدم تجريبي'), findsNothing);
+    await tester.tap(find.bySemanticsLabel('معلومات عميل تجريبي'));
+    await tester.pumpAndSettle();
+    expect(find.text('المستحق على العميل'), findsOneWidget);
+    expect(find.text('1200 YER'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: nav, matching: find.text('المفضلة')));
     await tester.pumpAndSettle();
     expect(find.text('حسابي وهويتي'), findsOneWidget);

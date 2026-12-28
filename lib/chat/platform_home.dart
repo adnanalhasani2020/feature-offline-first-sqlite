@@ -302,39 +302,6 @@ class _MarketPanelState extends State<_MarketPanel> {
   }
 }
 
-class _ChatShortcuts extends StatelessWidget {
-  const _ChatShortcuts({required this.state, required this.api});
-  final _InboxState state;
-  final OdooDiscuss api;
-  @override Widget build(BuildContext context) {
-    final items = _personalScreens(api).where((s) => ['assistant','merchant-chat','family-chat'].contains(s.id)).toList();
-    return SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Row(children: [
-        for (final item in items) Padding(padding: const EdgeInsetsDirectional.only(end: 6),
-          child: ActionChip(avatar: Icon(item.icon, size: 18), label: Text(item.title), onPressed: () => state.openShortcut(item))),
-        ActionChip(avatar: const Icon(Icons.support_agent, size: 18), label: const Text('العملاء'),
-          onPressed: () async {
-            try {
-              final rows = (await api.workspaces()).where((w) => w.manager).toList();
-              if (!context.mounted) return;
-              final chosen = await showModalBottomSheet<_Workspace>(context: context, builder: (ctx) =>
-                SafeArea(child: ListView(shrinkWrap: true, children: [
-                  const ListTile(title: Text('اختر متجرًا لعرض عملائه')),
-                  if (rows.isEmpty) const ListTile(title: Text('لا توجد متاجر تديرها')),
-                  for (final row in rows) ListTile(leading: const Icon(Icons.storefront_outlined),
-                    title: Text(row.name), onTap: () => Navigator.pop(ctx, row)),
-                ])));
-              if (chosen != null && context.mounted) {
-                await state.openShortcut(_companyScreens(api, chosen).firstWhere((s) => s.id.endsWith(':customers')));
-              }
-            } catch (_) {
-              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر تحميل المتاجر.')));
-            }
-          }),
-      ]));
-  }
-}
-
 class _PlatformDrawer extends StatelessWidget {
   const _PlatformDrawer({required this.state, required this.api});
   final _InboxState state;

@@ -56,7 +56,9 @@ class Conversation {
   final int id, unread;
   final String name, type;
   final bool favorite;
-  const Conversation(this.id, this.name, this.type, this.unread, {this.favorite = false});
+  final String lastText, lastDate, presence;
+  const Conversation(this.id, this.name, this.type, this.unread, {this.favorite = false,
+    this.lastText = '', this.lastDate = '', this.presence = ''});
 }
 
 const chatEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -295,12 +297,15 @@ class FamilyChatAdapter implements MerchantChatService {
       'membership_id': account, if (before != null) 'before_id': before
     });
     if (data is! Map || data['rows'] is! List) throw const ChatFailure('تعذر فتح محادثة الأسرة.');
-    return [
+    final messages = <ChatMessage>[
       for (final row in data['rows'] as List)
         if (row is Map && row['id'] is int && row['mine'] is bool)
           ChatMessage(row['id'] as int, row['author'].toString(), plainBody(row['body']),
             row['date'].toString(), row['mine'] as bool, 0)
     ];
+    if (before == null && messages.isNotEmpty) unawaited(session.inboxRead( 'family' , account,
+      messages.map((m) => m.id).reduce(max), company: companyId));
+    return messages;
   }
   @override
   Future<void> merchantSend(int account, String text, String requestKey, {int? companyId}) async {
@@ -1667,6 +1672,28 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     return result is Map && result['tool'] is String ? result['tool'] as String : null;
   }
 
+  Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention}) async {
+    final value = await _rpc('/matjari_router/v1/inbox/list', {'kind': kind,
+      if (company != null) 'company': company, if (before != null) 'before': before,
+      if (attention != null) 'attention': attention});
+    if (value is! Map || value['rows'] is! List) throw const ChatFailure('تعذر تحميل قائمة الحسابات.');
+    return value;
+  }
+
+  Future<Map> inboxProfile(String kind, int resource, {int? company}) async {
+    final value = await _rpc('/matjari_router/v1/inbox/profile', {'kind': kind,
+      'resource': resource, if (company != null) 'company': company});
+    if (value is! Map || value['name'] is! String) throw const ChatFailure('تعذر تحميل معلومات الحساب.');
+    return value;
+  }
+
+  Future<void> inboxRead(String kind, int resource, int lastId, {int? company}) async {
+    try {
+      await _rpc('/matjari_router/v1/inbox/read', {'kind': kind, 'resource': resource,
+        'last_id': lastId, if (company != null) 'company': company});
+    } catch (_) { /* A failed optional receipt must not prevent reading messages. */ }
+  }
+
   ({int id, String name, bool manager, bool invoice})? workspace;
 
   Future<List<({int id, String name, bool manager, bool invoice})>> workspaces() async {
@@ -1716,12 +1743,15 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       if (before != null) 'before_id': before
     });
     if (data is! Map || data['rows'] is! List) throw const ChatFailure('تعذر فتح المحادثة التجارية.');
-    return [
+    final messages = <ChatMessage>[
       for (final row in data['rows'] as List)
         if (row is Map && row['id'] is int && row['mine'] is bool)
           ChatMessage(row['id'] as int, row['author'].toString(), plainBody(row['body']),
             row['date'].toString(), row['mine'] as bool, 0)
     ];
+    if (before == null && messages.isNotEmpty) unawaited(this.inboxRead( companyId == null ? 'merchant' : 'customer' , account,
+      messages.map((m) => m.id).reduce(max), company: companyId));
+    return messages;
   }
 
   @override
@@ -1889,13 +1919,25 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     final records = await _read('discuss.channel', [['id', 'in', ids]],
         ['name', 'channel_type'], limit: 50);
     final byId = {for (final row in records) row['id']: row};
+    Map meta = {};
+    try {
+      final data = await _rpc('/matjari_router/v1/inbox/native', {'ids': ids});
+      if (data is Map) meta = data;
+    } catch (_) { /* Native messaging stays accessible without the optional metadata router. */ }
+    String value(int? id, String field) {
+      final row = meta[id.toString()];
+      return row is Map && row[field] is String ? row[field] as String : '';
+    }
     return [
       for (final m in members)
         if (byId.containsKey(_relationId(m['channel_id'])))
           Conversation(_relationId(m['channel_id'])!,
             byId[_relationId(m['channel_id'])]!['name'].toString(),
             byId[_relationId(m['channel_id'])]!['channel_type'].toString(),
-            (m['message_unread_counter'] as num?)?.toInt() ?? 0, favorite: m['is_favorite'] == true)
+            (m['message_unread_counter'] as num?)?.toInt() ?? 0, favorite: m['is_favorite'] == true,
+            lastText: value(_relationId(m['channel_id']), 'last_text'),
+            lastDate: value(_relationId(m['channel_id']), 'last_date'),
+            presence: value(_relationId(m['channel_id']), 'presence'))
     ];
   }
 

@@ -26,6 +26,7 @@ import '../auth/identity_page.dart';
 export '../auth/login_page.dart' show DiscussLogin;
 
 part 'platform_home.dart';
+part 'unified_inbox.dart';
 
 class Inbox extends StatefulWidget {
   final DiscussService service;
@@ -210,8 +211,8 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
         icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
       body: !showingChats ? _PlatformPanel(state: this, api: widget.service as OdooDiscuss,
           key: ValueKey(destination)) :
+        platform ? _UnifiedInbox(state: this, api: widget.service as OdooDiscuss) :
         SafeArea(child: Column(children: [
-        if (platform) _ChatShortcuts(state: this, api: widget.service as OdooDiscuss),
         Padding(padding: const EdgeInsets.all(12), child: TextField(
           onChanged: (s) => setState(() => search = s),
           decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'بحث في المحادثات المحملة', border: OutlineInputBorder()))),

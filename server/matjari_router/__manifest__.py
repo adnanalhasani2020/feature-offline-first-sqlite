@@ -1,6 +1,6 @@
 {
     'name': 'Matjari optional tool router',
-    'version': '20.0.1.2.1',
+    'version': '20.0.1.2.2',
     'author': 'Matjari',
     'license': 'LGPL-3',
     'depends': ['base', 'account', 'matjari_phone_identity'],
@@ -8,3 +8,4 @@
     'installable': True,
     'auto_install': False,
 }
+
