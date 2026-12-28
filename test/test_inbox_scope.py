@@ -69,4 +69,43 @@ class InboxActionScopeTest(unittest.TestCase):
         self.assertEqual(result['invoice_partner'], 48)
         self.assertEqual(result['actions'], ['new_invoice'])
 
+class InboxDirectorySearchTest(unittest.TestCase):
+    def setUp(self):
+        controller = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == 'Inbox')
+        method = next(node for node in controller.body if isinstance(node, ast.FunctionDef) and node.name == 'directory')
+        method.decorator_list = []
+        self.ctx = dict(ns, request=SimpleNamespace(env={}))
+        exec(compile(ast.Module(body=[method], type_ignores=[]), str(path), 'exec'), self.ctx)
+
+    def test_query_validation(self):
+        for query in (None, 1, 'x'*101):
+            with self.assertRaises(ValidationError):
+                self.ctx['directory'](None, 'supplier', 4, query=query)
+
+    def test_supplier_search_uses_scoped_operation(self):
+        calls = []
+        class Operations:
+            def suppliers(self, company, **kwargs):
+                calls.append((company, kwargs))
+                return {'rows': [{'id': 9, 'name': 'supplier', 'phone': 'private'}], 'next_before_id': 8}
+        self.ctx['Operations'] = Operations
+        result = self.ctx['directory'](None, 'supplier', 4, 10, query=' test ')
+        self.assertEqual(calls, [(4, {'query': 'test', 'before_id': 10})])
+        self.assertNotIn('phone', result['rows'][0])
+        self.assertEqual(result['next'], 8)
+
+    def test_customer_search_checks_relationship(self):
+        calls = []
+        class Accounts:
+            def with_context(self, ctx): return self
+            def _list(self, **kwargs):
+                calls.append(kwargs)
+                return {'rows': [{'id': 9, 'customer': 'private'}], 'next_before_id': None}
+        self.ctx['request'].env = {'matjari.merchant.account': Accounts()}
+        def deny(*args): raise AccessError()
+        self.ctx['relationship'] = deny
+        result = self.ctx['directory'](None, 'customer', 4, query=' test ')
+        self.assertEqual(calls, [{'company_id': 4, 'before_id': None, 'state': 'active', 'query': 'test'}])
+        self.assertEqual(result['rows'], [])
+
 if __name__ == '__main__': unittest.main()

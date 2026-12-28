@@ -1672,10 +1672,10 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     return result is Map && result['tool'] is String ? result['tool'] as String : null;
   }
 
-  Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention}) async {
+  Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention, String query = ''}) async {
     final value = await _rpc('/matjari_router/v1/inbox/list', {'kind': kind,
       if (company != null) 'company': company, if (before != null) 'before': before,
-      if (attention != null) 'attention': attention});
+      if (attention != null) 'attention': attention, if (query.isNotEmpty) 'query': query});
     if (value is! Map || value['rows'] is! List) throw const ChatFailure('تعذر تحميل قائمة الحسابات.');
     return value;
   }
@@ -1941,8 +1941,36 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
   }
 
   @override
-  Future<List<Conversation>> conversations({int offset = 0}) async {
-    final members = await _members(offset: offset);
+  Future<List<Conversation>> conversations({int offset = 0}) async =>
+    _inboxConversations(await _members(offset: offset));
+
+  /// Search the authenticated user's channel memberships, using a stable
+  /// membership-ID cursor independently of the recent-conversation list.
+  Future<({List<Conversation> rows, int? next})> searchInboxNative(String query, {String? type, int? before}) async {
+    if (_partner == null || query.trim().isEmpty || query.length > 100 ||
+        (before != null && before <= 0) ||
+        (type != null && !['chat','group','channel','om_social'].contains(type))) {
+      throw const ChatFailure('بحث المحادثات غير صالح.');
+    }
+    final members = await _read('discuss.channel.member', [
+      ['partner_id', '=', _partner], ['channel_id.active', '=', true],
+      ['channel_id.name', 'ilike', query.trim()],
+      if (type != null) ['channel_id.channel_type', '=', type],
+      if (before != null) ['id', '<', before],
+    ], ['id','channel_id','message_unread_counter','is_favorite'], limit: 51, order: 'id desc');
+    var last = before;
+    for (final member in members) {
+      final id = member['id'];
+      if (id is! int || id <= 0 || (last != null && id >= last)) {
+        throw const ChatFailure('تعذر التحقق من صفحة المحادثات.');
+      }
+      last = id;
+    }
+    final page = members.take(50).toList();
+    return (rows: await _inboxConversations(page), next: members.length > 50 ? page.last['id'] as int : null);
+  }
+
+  Future<List<Conversation>> _inboxConversations(List<Map<String, dynamic>> members) async {
     final ids = members.map((m) => _relationId(m['channel_id'])).whereType<int>().toList();
     if (ids.isEmpty) return [];
     final records = await _read('discuss.channel', [['id', 'in', ids]],

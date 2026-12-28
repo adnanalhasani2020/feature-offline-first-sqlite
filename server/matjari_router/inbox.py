@@ -132,19 +132,22 @@ def needs_attention(env, model, record, kind, company, attention):
 
 class Inbox(http.Controller):
     @http.route('/matjari_router/v1/inbox/list', type='jsonrpc', auth='user', methods=['POST'])
-    def directory(self, kind, company=None, before=None, attention=None):
+    def directory(self, kind, company=None, before=None, attention=None, query=""):
         env = request.env
         if before is not None:
             ident(before)
+        if not isinstance(query, str) or len(query) > 100:
+            raise ValidationError('Invalid search')
+        query = query.strip()
         if attention not in (None, 'due', 'pending'):
             raise ValidationError('Invalid attention filter')
         if kind == 'supplier':
             if attention is not None:
                 return dict(rows=[], next=None)
             ident(company)
-            page = Operations().suppliers(company, before_id=before)
+            page = Operations().suppliers(company, query=query, before_id=before)
             return dict(rows=[dict(id=row['id'], name=row['name'], company=company,
-                kind=kind, phone=row.get('phone'), last_text='', unread=None) for row in page['rows']],
+                kind=kind, last_text='', unread=None) for row in page['rows']],
                 next=page['next_before_id'])
         if kind == 'family':
             if company is not None:
@@ -157,13 +160,18 @@ class Inbox(http.Controller):
             elif company is not None:
                 raise AccessError('Invalid scope')
             model = env['matjari.merchant.account'].with_context({})
-            page = model._list(company_id=company, before_id=before, state='active')
+            page = model._list(company_id=company, before_id=before, state='active', query=query)
         else:
             raise ValidationError('Invalid directory')
         rows = []
         for row in page['rows']:
             try:
                 checked, record = relationship(env, kind, row['id'], company)
+                # The family add-on already scopes the page to active owner/member
+                # conversations. Match the permitted names only, before message reads.
+                if kind == 'family' and query and query.casefold() not in (
+                        str(row.get('name', '')) + ' ' + str(row.get('family', ''))).casefold():
+                    continue
                 if attention and not needs_attention(env, checked, record, kind, company, attention):
                     continue
                 name = row['name'] if kind == 'family' else row['customer' if kind == 'customer' else 'merchant']

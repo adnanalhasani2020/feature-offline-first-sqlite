@@ -5,8 +5,9 @@ import 'package:matjari_merchant/chat/discuss_screens.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
 
 class _PlatformApi extends OdooDiscuss {
-  _PlatformApi(this.account) : super('http://127.0.0.1:8070');
+  _PlatformApi(this.account, {this.manyActions = false}) : super('http://127.0.0.1:8070');
   final String account;
+  final bool manyActions;
   @override String? get navigationPreferenceKey => 'navigation-test-$account';
   @override Future<List<({int id, String name, bool manager, bool invoice})>> workspaces() async => [
     (id: 1, name: 'متجري الأول', manager: true, invoice: true),
@@ -20,19 +21,24 @@ class _PlatformApi extends OdooDiscuss {
   @override Future<List<Conversation>> conversations({int offset = 0}) async => [
     const Conversation(7, 'مستخدم تجريبي', 'chat', 3, presence: 'online', lastText: 'رسالة تجريبية'),
   ];
-  @override Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention}) async => {
-    'rows': [
-      if (kind == 'customer' && company == 1)
+  final queries = <String>[];
+  @override Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention, String query = ''}) async {
+    if (kind == 'customer' && company == 1) queries.add(query);
+    return {'rows': [
+      if (kind == 'customer' && company == 1 && query.isEmpty)
         {'id': 12, 'kind': kind, 'company': company, 'name': 'عميل تجريبي', 'unread': 2},
-    ],
-    'next': null,
-  };
+      if (kind == 'customer' && company == 1 && query == 'بعيد')
+        {'id': 53, 'kind': kind, 'company': company, 'name': 'عميل بعيد', 'unread': 0},
+    ], 'next': null};
+  }
+  @override Future<({List<Conversation> rows, int? next})> searchInboxNative(String query, {String? type, int? before}) async =>
+    (rows: query == 'بعيد' ? [const Conversation(9, 'مستخدم بعيد', 'chat', 0)] : [], next: null);
   @override Future<Map> inboxActions(String kind, int resource, {int? company}) async {
     expect(kind, 'customer');
     expect(resource, 12);
     expect(company, 1);
     return {'kind': kind, 'resource': resource, 'company': company,
-      'actions': ['new_invoice', 'statement'], 'invoice_partner': 601};
+      'actions': ['new_invoice', 'statement', if (manyActions) ...['orders','invoices','payments','credit']], 'invoice_partner': 601};
   }
   @override Future<Map> inboxProfile(String kind, int resource, {int? company}) async {
     expect(kind, 'customer');
@@ -148,4 +154,59 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
+  testWidgets('search queries scoped server directories and native memberships, with debounce', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = _PlatformApi('search');
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('المحادثات')));
+    await tester.pumpAndSettle();
+    expect(find.text('عميل بعيد'), findsNothing);
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'ب');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.enterText(field, 'بعيد');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(api.queries, contains('بعيد'));
+    expect(api.queries, isNot(contains('ب')));
+    expect(find.text('عميل بعيد'), findsOneWidget);
+    expect(find.text('مستخدم بعيد'), findsOneWidget);
+    expect(find.text('عميل تجريبي'), findsNothing);
+    await tester.tap(find.byTooltip('مسح البحث'));
+    await tester.pumpAndSettle();
+    expect(find.text('عميل تجريبي'), findsOneWidget);
+    expect(find.text('عميل بعيد'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('long action menu keeps account header visible while scrolling', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: _PlatformApi('long', manyActions: true))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('المحادثات')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('inbox-actions-customer:1:12')));
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const ValueKey('inbox-action-menu'));
+    final close = find.byTooltip('إغلاق الإجراءات');
+    final previous = tester.getCenter(close);
+    expect(find.text('العمليات'), findsOneWidget);
+    expect(find.text('الحساب والمال'), findsOneWidget);
+    final scroll = find.descendant(of: menu, matching: find.byType(Scrollable));
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('inbox-action-profile')), 200, scrollable: scroll);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(close), previous);
+    expect(tester.takeException(), isNull);
+    await tester.tap(close);
+    await tester.pumpAndSettle();
+    expect(menu, findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

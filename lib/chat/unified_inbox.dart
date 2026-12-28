@@ -59,6 +59,7 @@ class _InboxSource {
   final _Workspace? workspace;
   int? cursor;
   bool failed = false;
+  int pages = 0;
   List<_InboxEntry> rows = [];
 }
 
@@ -71,11 +72,11 @@ class _UnifiedInbox extends StatefulWidget {
 
 class _UnifiedInboxState extends State<_UnifiedInbox> {
   String kind = 'all', attention = 'all', search = '';
-  String? activeActionKey;
+  String? activeActionKey, verifyingActionKey;
   List<_InboxSource> sources = [];
   bool busy = false, workspaceError = false;
   int epoch = 0;
-  Timer? timer;
+  Timer? timer, searchDebounce;
   final searchController = TextEditingController();
   final categoryScroll = ScrollController();
   @override void initState() {
@@ -85,30 +86,64 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       if (mounted && widget.state.foreground && ModalRoute.of(context)?.isCurrent == true &&
           !busy && !widget.state.opening) {
         // Refresh automatic previews, preserving already loaded pages.
-        if (sources.every((s) => s.rows.length <= 50) && attention == 'all') reload(quiet: true);
+        if (search.isEmpty && sources.every((s) => s.pages <= 1) && attention == 'all') reload(quiet: true);
       }
     });
   }
-  @override void dispose() { epoch++; timer?.cancel(); searchController.dispose(); categoryScroll.dispose(); super.dispose(); }
+  @override void dispose() { epoch++; timer?.cancel(); searchDebounce?.cancel(); searchController.dispose(); categoryScroll.dispose(); super.dispose(); }
   String? get remoteAttention => ['pending', 'due'].contains(attention) ? attention : null;
+
+  bool get nativeKind => ['all','person','group','channel','om_social'].contains(kind);
+
+  void changeSearch(String value) {
+    final term = value.trim();
+    if (term == search) return;
+    searchDebounce?.cancel();
+    epoch++; // Ignore any previous request immediately, not after the delay.
+    setState(() { search = term; busy = true; sources = []; workspaceError = false; });
+    if (term.isEmpty) {
+      unawaited(reload());
+      unawaited(widget.state.refresh());
+    } else {
+      searchDebounce = Timer(const Duration(milliseconds: 350), () {
+        if (mounted) unawaited(reload());
+      });
+    }
+  }
 
   Future<void> loadSource(_InboxSource source, int requestEpoch, {bool append = false}) async {
     try {
-      final page = await widget.api.inboxDirectory(source.kind, company: source.workspace?.id,
-        before: append ? source.cursor : null, attention: remoteAttention);
+      List<_InboxEntry> result;
+      int? next;
+      if (source.kind == 'native') {
+        final page = await widget.api.searchInboxNative(search,
+          type: kind == 'all' ? null : kind == 'person' ? 'chat' : kind,
+          before: append ? source.cursor : null);
+        result = page.rows.map(_InboxEntry.fromNative).toList();
+        next = page.next;
+      } else {
+        // A matching workspace name means all of that workspace's authorized
+        // accounts are relevant, not only contacts whose names match it.
+        final term = source.workspace?.name.toLowerCase().contains(search.toLowerCase()) == true ? '' : search;
+        final page = await widget.api.inboxDirectory(source.kind, company: source.workspace?.id,
+          before: append ? source.cursor : null, attention: remoteAttention, query: term);
+        result = <_InboxEntry>[
+          for (final row in page['rows'] as List)
+            if (row is Map)
+              ...[_InboxEntry.fromMap(row, source.kind, source.workspace)].whereType<_InboxEntry>(),
+        ];
+        final cursor = page['next'];
+        if (cursor != null && cursor is! int) throw const FormatException();
+        next = cursor as int?;
+      }
       if (!mounted || requestEpoch != epoch) return;
-      final result = <_InboxEntry>[
-        for (final row in page['rows'] as List)
-          if (row is Map)
-            ...[_InboxEntry.fromMap(row, source.kind, source.workspace)].whereType<_InboxEntry>(),
-      ];
-      final cursor = page['next'];
-      if (cursor != null && (cursor is! int || cursor <= 0 || (append && cursor >= (source.cursor ?? 0)))) {
+      if (next != null && (next <= 0 || (append && next >= (source.cursor ?? 0)))) {
         throw const FormatException();
       }
-      source.rows = [if (append) ...source.rows, ...result
-        .where((r) => !append || !source.rows.any((old) => old.key == r.key))];
-      source.cursor = cursor as int?;
+      source.rows = [...<String,_InboxEntry>{if (append) for (final old in source.rows) old.key: old,
+        for (final row in result) row.key: row}.values];
+      source.cursor = next;
+      source.pages = append ? source.pages + 1 : 1;
       source.failed = false;
     } catch (_) {
       if (mounted && requestEpoch == epoch) { source.failed = true; }
@@ -116,14 +151,16 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
   }
 
   Future<void> reload({bool quiet = false}) async {
+    searchDebounce?.cancel();
     final requestEpoch = ++epoch;
     setState(() { busy = true; workspaceError = false; if (!quiet) sources = []; });
     List<_Workspace> workspaces = [];
-    try { workspaces = await widget.api.workspaces(); } catch (_) {
+    try { if (['all','customer','supplier'].contains(kind)) workspaces = await widget.api.workspaces(); } catch (_) {
       if (mounted && requestEpoch == epoch) workspaceError = true;
     }
     if (!mounted || requestEpoch != epoch) return;
     final next = <_InboxSource>[
+      if (search.isNotEmpty && remoteAttention == null && nativeKind) _InboxSource('native'),
       if (kind == 'all' || kind == 'merchant') _InboxSource('merchant'),
       if (remoteAttention == null && (kind == 'all' || kind == 'family')) _InboxSource('family'),
       for (final w in workspaces.where((w) => w.manager)) ...[
@@ -149,14 +186,21 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       if (!mounted || token != epoch) return;
       await loadSource(source, token, append: true);
     }
-    if (widget.state.more && remoteAttention == null && ['all','person','group','channel','om_social'].contains(kind)) {
+    if (search.isEmpty && widget.state.more && remoteAttention == null && nativeKind) {
       await widget.state.refresh(append: true);
     }
     if (mounted && token == epoch) setState(() => busy = false);
   }
 
   Future<void> refreshAll() async {
+    if (search.isNotEmpty) { await reload(); return; }
     await Future.wait([reload(), widget.state.refresh()]);
+  }
+
+  Future<void> favorite(_InboxEntry row) async {
+    if (row.native == null) return;
+    await widget.state.favorite(row.native!);
+    if (mounted && search.isNotEmpty) await reload();
   }
 
   Future<void> open(_InboxEntry row) async {
@@ -207,7 +251,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
     final actions = (result['actions'] as List).whereType<String>().toSet().intersection(allowed);
     if (actions.remove('voucher_candidate')) {
       try {
-        await widget.api.vouchers(row.id, row.company);
+        await widget.api.voucherCounts(row.id, row.company);
         actions.add('voucher');
       } catch (_) { /* Never advertise an unverified voucher capability. */ }
     }
@@ -218,7 +262,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
   }
 
   Future<void> showActions(_InboxEntry row, BuildContext buttonContext) async {
-    if (activeActionKey != null || widget.state.opening) return;
+    if (activeActionKey != null || verifyingActionKey != null || widget.state.opening) return;
     final overlay = Navigator.of(context, rootNavigator: true).overlay?.context.findRenderObject();
     final button = buttonContext.findRenderObject();
     if (overlay is! RenderBox || button is! RenderBox || !button.hasSize) return;
@@ -244,7 +288,9 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
   Future<void> runAction(_InboxEntry row, String action) async {
     if (action == 'profile') { await profile(row); return; }
     if (action == 'chat') { await open(row); return; }
-    if (action == 'favorite' && row.native != null) { await widget.state.favorite(row.native!); return; }
+    if (action == 'favorite' && row.native != null) { await favorite(row); return; }
+    if (verifyingActionKey != null) return;
+    setState(() => verifyingActionKey = row.key);
     try {
       // Verify the capability again after the menu closes. Every actual read
       // and write is also checked by its original backend route.
@@ -292,18 +338,25 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
         e is ChatFailure ? e.message : 'تعذر التحقق من الإجراء. حاول مجددًا.')));
-    }
+    } finally { if (mounted) setState(() => verifyingActionKey = null); }
   }
 
   @override Widget build(BuildContext context) {
-    final native = remoteAttention != null ? <_InboxEntry>[] :
-      widget.state.rows.map(_InboxEntry.fromNative).toList();
-    final items = [
-      ...native, ...sources.expand((s) => s.rows),
-      if (remoteAttention == null) const _InboxEntry(0, 'agent', 'مساعد متجري', detail: 'الذكاء الاصطناعي'),
-    ].where((row) =>
+    bool localMatch(_InboxEntry row) => search.isEmpty ||
+      '${row.name} ${row.detail}'.toLowerCase().contains(search.toLowerCase());
+    final searchedNative = search.isNotEmpty && sources.any((s) => s.kind == 'native' && s.pages > 0 && !s.failed);
+    final native = remoteAttention != null || searchedNative ? <_InboxEntry>[] :
+      widget.state.rows.map(_InboxEntry.fromNative).where(localMatch).toList();
+    final agent = const _InboxEntry(0, 'agent', 'مساعد متجري', detail: 'الذكاء الاصطناعي');
+    // Full-search results are already filtered in their authorized server
+    // scope. Keep immediate local native matches until that search returns.
+    final candidates = <String,_InboxEntry>{
+      for (final row in native) row.key: row,
+      for (final source in sources) for (final row in source.rows) row.key: row,
+      if (remoteAttention == null && localMatch(agent)) agent.key: agent,
+    };
+    final items = candidates.values.where((row) =>
       (kind == 'all' || row.kind == kind) &&
-      (search.isEmpty || '${row.name} ${row.detail}'.toLowerCase().contains(search.toLowerCase())) &&
       (attention != 'unread' || (row.unread ?? 0) > 0) &&
       (attention != 'online' || row.presence == 'online') &&
       (attention != 'favorite' || row.native?.favorite == true)).toList();
@@ -324,14 +377,14 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       Material(color: colors.surface, child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 6, 12, 4), child: Row(children: [
           Expanded(child: TextField(controller: searchController,
-            onChanged: (value) => setState(() => search = value.trim()),
+            onChanged: changeSearch, maxLength: 100,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded),
               suffixIcon: search.isEmpty ? null : IconButton(tooltip: 'مسح البحث',
                 icon: const Icon(Icons.close_rounded), onPressed: () {
-                  searchController.clear(); setState(() => search = '');
+                  searchController.clear(); changeSearch('');
                 }),
-              hintText: 'بحث في المحادثات والحسابات', isDense: true,
+              hintText: 'بحث في المحادثات والحسابات', counterText: '', isDense: true,
               filled: true, fillColor: colors.surfaceContainerHighest.withValues(alpha: .55),
               contentPadding: const EdgeInsets.symmetric(vertical: 13, horizontal: 12),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none)))),
@@ -379,9 +432,8 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
         itemCount: items.length + 1,
         itemBuilder: (ctx,index) {
           if (index == items.length) {
-            if (sources.any((s) => s.cursor != null) || (widget.state.more && remoteAttention == null &&
-                ['all','person','group','channel','om_social'].contains(kind))) {
-              return TextButton(onPressed: busy ? null : more, child: const Text('تحميل المزيد'));
+            if (sources.any((s) => s.cursor != null && !s.failed) || (search.isEmpty && widget.state.more && remoteAttention == null && nativeKind)) {
+              return TextButton(onPressed: busy ? null : more, child: Text(search.isEmpty ? 'تحميل المزيد' : 'تحميل المزيد من النتائج'));
             }
             if (items.isEmpty && !busy) return Padding(padding: const EdgeInsets.all(32),
               child: Column(children: [
@@ -389,14 +441,19 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
                 const SizedBox(height: 12),
                 const Text('لا توجد نتائج مطابقة', textAlign: TextAlign.center),
                 if (search.isNotEmpty || attention != 'all') TextButton(
-                  onPressed: () { searchController.clear(); setState(() => search = ''); selectAttention('all'); },
+                  onPressed: () {
+                    searchController.clear(); searchDebounce?.cancel();
+                    setState(() { search = ''; attention = 'all'; });
+                    reload(); widget.state.refresh();
+                  },
                   child: const Text('مسح عوامل التصفية')),
               ]));
             return const SizedBox.shrink();
           }
           final row = items[index];
           return _InboxRow(key: ValueKey(row.key), row: row, onOpen: () => open(row),
-            onProfile: () => profile(row), onActions: (ctx) => showActions(row, ctx), highlighted: activeActionKey == row.key, onFavorite: row.native == null ? null : () => widget.state.favorite(row.native!));
+            onProfile: () => profile(row), onActions: (ctx) => showActions(row, ctx), highlighted: activeActionKey == row.key,
+            actionBusy: verifyingActionKey == row.key, onFavorite: row.native == null ? null : () => favorite(row));
         },
       ))),
     ]));
@@ -442,11 +499,11 @@ String _chatDate(BuildContext context, String value) {
 }
 
 class _InboxRow extends StatelessWidget {
-  const _InboxRow({super.key, required this.row, required this.onOpen, required this.onProfile, required this.onActions, this.highlighted = false, this.onFavorite});
+  const _InboxRow({super.key, required this.row, required this.onOpen, required this.onProfile, required this.onActions, this.highlighted = false, this.actionBusy = false, this.onFavorite});
   final _InboxEntry row;
   final VoidCallback onOpen, onProfile;
   final ValueChanged<BuildContext> onActions;
-  final bool highlighted;
+  final bool highlighted, actionBusy;
   final VoidCallback? onFavorite;
   @override Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme, colors = Theme.of(context).colorScheme;
@@ -491,11 +548,11 @@ class _InboxRow extends StatelessWidget {
         const SizedBox(width: 7),
         Builder(builder: (buttonContext) => SizedBox.square(dimension: 48, child: IconButton(
           key: ValueKey('inbox-actions-${row.key}'), tooltip: 'إجراءات ${row.name}',
-          onPressed: () => onActions(buttonContext),
+          onPressed: actionBusy ? null : () => onActions(buttonContext),
           style: IconButton.styleFrom(backgroundColor: highlighted ? colors.primary : colors.surfaceContainerHighest,
             foregroundColor: highlighted ? colors.onPrimary : colors.primary,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
-          icon: const Icon(Icons.more_horiz_rounded, size: 26)))),
+          icon: actionBusy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.more_horiz_rounded, size: 26)))),
       ])),
       Padding(padding: const EdgeInsetsDirectional.only(start: 84, end: 16),
         child: Divider(height: 1, thickness: .6, color: colors.outlineVariant.withValues(alpha: .6))),

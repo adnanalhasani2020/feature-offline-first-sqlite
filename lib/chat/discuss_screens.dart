@@ -88,6 +88,9 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
       debounce = null;
       if (!mounted || !foreground || ModalRoute.of(context)?.isCurrent != true) return;
       if (busy) {scheduleRefresh(); return;}
+      // Do not silently discard pages the user explicitly loaded. Manual
+      // refresh still refreshes the selected inbox when requested.
+      if (platform && (offset > 50 || inboxKey.currentState?.search.isNotEmpty == true)) return;
       unawaited(refresh());
     });
   }

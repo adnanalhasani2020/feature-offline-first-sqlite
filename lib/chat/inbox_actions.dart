@@ -58,7 +58,9 @@ class _AccountActionMenu extends StatefulWidget {
 
 class _AccountActionMenuState extends State<_AccountActionMenu> {
   late Future<Set<String>> available;
+  final scroll = ScrollController();
   @override void initState() { super.initState(); available = widget.load(); }
+  @override void dispose() { scroll.dispose(); super.dispose(); }
   @override Widget build(BuildContext context) {
     final row = widget.row, colors = Theme.of(context).colorScheme;
     final reduced = MediaQuery.disableAnimationsOf(context);
@@ -69,7 +71,8 @@ class _AccountActionMenuState extends State<_AccountActionMenu> {
         elevation: 12, shadowColor: colors.shadow.withValues(alpha: .30),
         borderRadius: BorderRadius.circular(22), clipBehavior: Clip.antiAlias,
         child: FutureBuilder<Set<String>>(future: available, builder: (context, snapshot) {
-          final permitted = snapshot.data ?? const <String>{};
+          final permitted = snapshot.connectionState == ConnectionState.done && !snapshot.hasError
+            ? snapshot.data ?? const <String>{} : const <String>{};
           final actions = <_InboxAction>[
             if (row.kind == 'agent') const _InboxAction('chat', 'فتح المساعد الذكي', Icons.smart_toy_outlined, Color(0xff8064b4)),
             for (final action in _quickActions) if (permitted.contains(action.id)) action,
@@ -78,8 +81,7 @@ class _AccountActionMenuState extends State<_AccountActionMenu> {
               row.native!.favorite ? Icons.star_rounded : Icons.star_outline_rounded, const Color(0xffad792e)),
             if (row.kind != 'agent') _accountInfoAction,
           ];
-          return SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(color: colors.surfaceContainerLow, padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+          final header = Container(color: colors.surfaceContainerLow, padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
               child: Row(children: [
                 _SmartAvatar(row: row, size: 42, showUnread: false),
                 const SizedBox(width: 8),
@@ -92,7 +94,33 @@ class _AccountActionMenuState extends State<_AccountActionMenu> {
                 ])),
                 IconButton(tooltip: 'إغلاق الإجراءات', onPressed: () => Navigator.pop(context),
                   icon: const Icon(Icons.close_rounded)),
-              ])),
+              ]));
+          Widget actionTile(_InboxAction item, int i) => TweenAnimationBuilder<double>(key: ValueKey(item.id),
+                duration: Duration(milliseconds: reduced ? 0 : 130 + i * 22),
+                tween: Tween(begin: 0, end: 1), builder: (context, value, child) =>
+                  Opacity(opacity: value, child: Transform.translate(offset: Offset(0, (1-value)*5), child: child)),
+                child: ListTile(key: ValueKey('inbox-action-${item.id}'),
+                  contentPadding: const EdgeInsetsDirectional.fromSTEB(12, 1, 12, 1),
+                  minVerticalPadding: 8,
+                  leading: Container(width: 38, height: 38, decoration: BoxDecoration(
+                    color: item.color.withValues(alpha: .13), borderRadius: BorderRadius.circular(11)),
+                    child: Icon(item.icon, size: 21,
+                      color: Theme.of(context).brightness == Brightness.dark ?
+                        Color.lerp(item.color, Colors.white, .35) : item.color)),
+                  title: Text(item.title, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  trailing: Icon(Icons.chevron_right_rounded, textDirection: Directionality.of(context),
+                    color: colors.outline, size: 19),
+                  onTap: () => Navigator.pop(context, item.id)));
+          final operations = actions.where((a) => ['new_invoice','shopping','orders','purchase','bills','family_grants'].contains(a.id)).toList();
+          final finance = actions.where((a) => ['voucher','statement','invoices','payments','credit'].contains(a.id)).toList();
+          final account = actions.where((a) => !operations.contains(a) && !finance.contains(a)).toList();
+          final groups = [
+            if (operations.isNotEmpty) ('العمليات', operations),
+            if (finance.isNotEmpty) ('الحساب والمال', finance),
+            if (account.isNotEmpty) ('التواصل والحساب', account),
+          ];
+          final grouped = actions.length > 4 && groups.length > 1;
+          final contents = Column(mainAxisSize: MainAxisSize.min, children: [
             if (snapshot.connectionState != ConnectionState.done)
               const LinearProgressIndicator(minHeight: 2),
             if (snapshot.hasError) Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
@@ -101,25 +129,30 @@ class _AccountActionMenuState extends State<_AccountActionMenu> {
                 IconButton(tooltip: 'إعادة تحميل الإجراءات', onPressed: () => setState(() { available = widget.load(); }),
                   icon: const Icon(Icons.refresh_rounded)),
               ])),
-            for (var i = 0; i < actions.length; i++)
-              TweenAnimationBuilder<double>(key: ValueKey(actions[i].id),
-                duration: Duration(milliseconds: reduced ? 0 : 130 + i * 22),
-                tween: Tween(begin: 0, end: 1), builder: (context, value, child) =>
-                  Opacity(opacity: value, child: Transform.translate(offset: Offset(0, (1-value)*5), child: child)),
-                child: ListTile(key: ValueKey('inbox-action-${actions[i].id}'),
-                  contentPadding: const EdgeInsetsDirectional.fromSTEB(12, 1, 12, 1),
-                  minVerticalPadding: 8,
-                  leading: Container(width: 38, height: 38, decoration: BoxDecoration(
-                    color: actions[i].color.withValues(alpha: .13), borderRadius: BorderRadius.circular(11)),
-                    child: Icon(actions[i].icon, size: 21,
-                      color: Theme.of(context).brightness == Brightness.dark ?
-                        Color.lerp(actions[i].color, Colors.white, .35) : actions[i].color)),
-                  title: Text(actions[i].title, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                  trailing: Icon(Icons.chevron_right_rounded, textDirection: Directionality.of(context),
-                    color: colors.outline, size: 19),
-                  onTap: () => Navigator.pop(context, actions[i].id))),
+            if (grouped) ...[
+              for (final group in groups) ...[
+                if (group != groups.first) Divider(height: 9, color: colors.outlineVariant),
+                Align(alignment: AlignmentDirectional.centerStart, child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(14, 8, 12, 3),
+                  child: Text(group.$1, style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700, color: colors.onSurfaceVariant)))),
+                for (final action in group.$2) actionTile(action, actions.indexOf(action)),
+              ],
+            ] else ...[for (var i = 0; i < actions.length; i++) actionTile(actions[i], i)],
             const SizedBox(height: 5),
-          ]));
+          ]);
+          // Keep close/name visible while actions scroll. At very low heights
+          // or large accessibility text sizes, scroll the whole menu instead.
+          return LayoutBuilder(builder: (context, bounds) {
+            final compact = bounds.maxHeight < 240 || MediaQuery.textScalerOf(context).scale(14) > 25;
+            if (compact) return SingleChildScrollView(controller: scroll, child: Column(
+              mainAxisSize: MainAxisSize.min, children: [header, contents]));
+            return Column(mainAxisSize: MainAxisSize.min, children: [
+              header,
+              Flexible(child: Scrollbar(controller: scroll, child: SingleChildScrollView(
+                controller: scroll, child: contents))),
+            ]);
+          });
         }),
       ),
     ));
