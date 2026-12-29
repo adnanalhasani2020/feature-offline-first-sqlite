@@ -223,7 +223,7 @@ class _CreateProjectDialogState extends State<_CreateProjectDialog> {
       const SizedBox(height: 14),
       TextField(controller: name, enabled: !attempted, autofocus: true, maxLength: 100,
         textInputAction: TextInputAction.done, decoration: const InputDecoration(labelText: 'اسم المشروع'),
-        onChanged: (_) => setState(() {})),
+        onChanged: (_) => setState(() {}), onSubmitted: (_) { if (!attempted) unawaited(submit()); }),
       DropdownButtonFormField<String>(initialValue: activity, isExpanded: true,
         decoration: const InputDecoration(labelText: 'نوع النشاط'),
         items: _projectActivities.entries.map((entry) => DropdownMenuItem(value: entry.key, child: Text(entry.value))).toList(),

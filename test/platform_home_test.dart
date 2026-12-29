@@ -228,10 +228,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('new-personal-project')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), name);
+      // Wait for onChanged to rebuild the initially disabled submit button.
+      await tester.pumpAndSettle();
       await tester.tap(find.text('إنشاء المشروع'));
       await tester.pumpAndSettle();
     }
     await create('مشروعي الجديد');
+    expect(api.projectTokens.length, 1);
     expect(find.text('إعادة المحاولة'), findsOneWidget);
     await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
