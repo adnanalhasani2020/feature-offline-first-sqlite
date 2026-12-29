@@ -3,6 +3,7 @@ import 'mobile_tools.dart' show ToolState;
 import 'team_page.dart';
 import 'mobile_invoice.dart';
 import 'dart:async';
+import 'dart:math' show Random;
 import 'dart:io';
 import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -33,6 +34,7 @@ import '../auth/identity_page.dart';
 export '../auth/login_page.dart' show DiscussLogin;
 
 part 'platform_home.dart';
+part 'project_onboarding.dart';
 part 'unified_inbox.dart';
 part 'inbox_actions.dart';
 
@@ -52,6 +54,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   int destination = 0;
   final visitedTabs = <int>{0};
   final marketKey = GlobalKey<_MarketPanelState>();
+  final projectsKey = GlobalKey<_ProjectOnboardingState>();
   bool get platform => widget.service is OdooDiscuss;
   bool get showingChats => !platform || destination == 3;
   late final _PlatformFavorites shortcuts;
@@ -224,7 +227,10 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
         if (platform && !showingChats && destination != 0) IconButton(
           onPressed: leaving ? null : () {
             if (destination == 2) { marketKey.currentState?.refresh(); }
-            else { reloadWorkspaces(); }
+            else {
+              reloadWorkspaces();
+              if (destination == 1) projectsKey.currentState?.load();
+            }
           }, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
       ]),
       drawer: platform ? _PlatformDrawer(state: this, api: widget.service as OdooDiscuss) : null,

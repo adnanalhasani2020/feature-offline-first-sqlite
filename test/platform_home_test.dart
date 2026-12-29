@@ -11,11 +11,44 @@ class _PlatformApi extends OdooDiscuss {
   bool failMarket = false;
   int accountLoads = 0;
   final families = <Map<String,dynamic>>[];
+  final projects = <Map<String,dynamic>>[];
+  final projectTokens = <String>[];
+  bool verified = true;
+  bool uncertainProject = false;
+  bool canReview = false;
   final mobileCalls = <MobileAction>[];
   @override String? get accountName => 'صاحب الحساب';
   @override Future<dynamic> mobile(MobileAction action, [Map<String,dynamic> params = const {}]) async {
     mobileCalls.add(action);
     switch (action) {
+      case MobileAction.projects:
+        return {'rows': projects.reversed.toList(), 'next': null, 'verified': verified, 'can_review': canReview};
+      case MobileAction.projectCreate:
+        final token = params['request_key'] as String;
+        projectTokens.add(token);
+        final existing = projects.where((p) => p['request_key'] == token).firstOrNull;
+        if (existing != null) return existing;
+        final project = <String,dynamic>{'id': projects.length + 1, 'name': params['name'],
+          'activity': params['activity'], 'state': 'pending', 'company_id': null, 'request_key': token};
+        projects.add(project);
+        if (uncertainProject) {
+          uncertainProject = false;
+          throw const ChatFailure('فقد الاتصال بعد الحفظ');
+        }
+        return project;
+      case MobileAction.projectCancel:
+        final project = projects.firstWhere((p) => p['id'] == params['project']);
+        project['state'] = 'cancelled';
+        return project;
+      case MobileAction.projectReview:
+        return {'rows': projects.where((p) => p['state'] == 'pending').map((p) => {...p, 'owner': 'المالك'}).toList(), 'next': null};
+      case MobileAction.projectCandidates:
+        return {'rows': [{'id': 2, 'name': 'منشأة مجهزة'}]};
+      case MobileAction.projectDecision:
+        final project = projects.firstWhere((p) => p['id'] == params['project']);
+        project['state'] = params['decision'] == 'link' ? 'linked' : 'rejected';
+        project['company_id'] = params['company'];
+        return project;
       case MobileAction.families:
         return {'owned': families, 'memberships': []};
       case MobileAction.createFamily:
@@ -178,6 +211,78 @@ void main() {
     expect(api.mobileCalls.where((a) => a == MobileAction.createFamily).length, 2);
     expect(api.mobileCalls.every((a) => a == MobileAction.families || a == MobileAction.createFamily), isTrue);
     expect(find.text('توثيق الحساب الحالي'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('one account opens two projects and retry preserves request identity', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = _PlatformApi('projects')..uncertainProject = true;
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('مشاريعي')));
+    await tester.pumpAndSettle();
+    Future<void> create(String name) async {
+      await tester.tap(find.byKey(const ValueKey('new-personal-project')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), name);
+      await tester.tap(find.text('إنشاء المشروع'));
+      await tester.pumpAndSettle();
+    }
+    await create('مشروعي الجديد');
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
+    await tester.tap(find.text('إعادة المحاولة'));
+    await tester.pumpAndSettle();
+    expect(api.projects.length, 1);
+    expect(api.projectTokens[0], api.projectTokens[1]);
+    expect(find.text('مشروعي الجديد'), findsOneWidget);
+    await create('مشروعي الثاني');
+    expect(api.projects.length, 2);
+    expect(api.projectTokens[2], isNot(api.projectTokens[0]));
+    expect(find.text('مشروعي الثاني'), findsOneWidget);
+    expect(find.text('قيد التجهيز'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('unverified account keeps its session and project creation is gated', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = _PlatformApi('unverified')..verified = false;
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('مشاريعي')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('new-personal-project'))).onPressed, isNull);
+    expect(find.text('وثّق حسابك الحالي مرة واحدة'), findsOneWidget);
+    expect(api.mobileCalls, isNot(contains(MobileAction.projectCreate)));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('review explicitly links only a listed provisioned company', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = _PlatformApi('review')..canReview = true;
+    api.projects.add({'id': 1, 'name': 'متجر جديد', 'activity': 'grocery', 'state': 'pending', 'company_id': null});
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('مشاريعي')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مراجعة طلبات المشاريع'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ربط المنشأة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('منشأة مجهزة'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تأكيد'));
+    await tester.pumpAndSettle();
+    expect(api.projects.single['state'], 'linked');
+    expect(api.projects.single['company_id'], 2);
+    expect(find.text('لا توجد طلبات معلقة'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -1,6 +1,6 @@
 {
     'name': 'Matjari optional tool router',
-    'version': '20.0.1.2.4',
+    'version': '20.0.1.2.5',
     'author': 'Matjari',
     'license': 'LGPL-3',
     'depends': ['base', 'account', 'matjari_phone_identity'],

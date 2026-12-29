@@ -277,11 +277,11 @@ class _PlatformPanel extends StatelessWidget {
       if (destination == 1) _WorkspaceList(state, (rows) {
         final managed = rows.where((w) => w.manager).toList();
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (managed.isEmpty) _PlatformEmpty(icon: Icons.storefront_outlined,
-            title: 'لا توجد مشاريع تديرها', detail: 'تظهر جهات العمل التي تديرها هنا. جهات توظيفك في القائمة الجانبية.'),
+          _ProjectOnboarding(key: state.projectsKey, state: state, api: api, workspaces: rows),
+          if (managed.isNotEmpty) section('المشاريع المتاحة للإدارة'),
           for (final w in managed) _ProjectCard(key: ValueKey(w.id), state: state, workspace: w, api: api),
         ]);
-      }),
+      }, showPersonalOnError: true),
       if (destination == 4) ValueListenableBuilder<Set<String>>(
         valueListenable: state.shortcuts,
         builder: (context, saved, _) => _WorkspaceList(state, (rows) {
