@@ -257,6 +257,7 @@ class _PlatformPanel extends StatelessWidget {
         section('الحسابات والخدمات'),
         items(['credit', 'services', 'invitations', 'account-requests']),
         section('إعدادات التطبيق'),
+        const AppearanceSetting(),
         Card(child: ExpansionTile(
           leading: const Icon(Icons.settings_outlined), title: const Text('الاتصال المتقدم'),
           children: [ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('عنوان الخادم'),

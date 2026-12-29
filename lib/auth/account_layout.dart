@@ -1,3 +1,4 @@
+import '../ui/appearance.dart';
 import 'package:flutter/material.dart';
 
 /// The form scrolls as a unit, including when the keyboard consumes most of
@@ -17,12 +18,12 @@ class AccountLayout extends StatelessWidget {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     final inset = compact ? 14.0 : 20.0;
     return Scaffold(
-      backgroundColor: const Color(0xfff0f5f3),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(child: Center(child: SingleChildScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 18, vertical: keyboard ? 6 : 12),
         child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 474),
-          child: Material(color: Colors.white, borderRadius: BorderRadius.circular(26),
+          child: Material(color: Theme.of(context).colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(26),
             clipBehavior: Clip.antiAlias, elevation: 2, shadowColor: const Color(0x330f4543),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               ClipRRect(borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
@@ -42,7 +43,8 @@ class AccountLayout extends StatelessWidget {
                           const SizedBox(width: 10),
                           const Expanded(child: Text('متجري', style: TextStyle(color: Colors.white,
                             fontSize: 21, fontWeight: FontWeight.w800))),
-                          if (back) const BackButton(color: Colors.white),
+                          if (back) const BackButton(color: Colors.white)
+                          else const AppearanceSetting(compact: true),
                         ]),
                         SizedBox(height: keyboard?4:10),
                         Text(title,style:TextStyle(color:Colors.white,fontSize:compact?21:24,
@@ -78,14 +80,18 @@ class AccountNotice extends StatelessWidget {
   final bool error;
   const AccountNotice(this.text, {super.key, this.error = true});
   @override
-  Widget build(BuildContext context) => Semantics(liveRegion: true, child: Container(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final ink = error ? colors.onErrorContainer : colors.onPrimaryContainer;
+    return Semantics(liveRegion: true, child: Container(
     margin: const EdgeInsets.only(bottom: 14), padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: error ? const Color(0xffffeee8) : const Color(0xffe3f5ee),
+    decoration: BoxDecoration(color: error ? colors.errorContainer : colors.primaryContainer,
       borderRadius: BorderRadius.circular(14)),
     child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Icon(error?Icons.error_outline:Icons.info_outline,size:19,color:error?const Color(0xff862e1b):const Color(0xff105849)),
-      const SizedBox(width:8),Expanded(child:Text(text,style:TextStyle(color:error?const Color(0xff862e1b):const Color(0xff105849),height:1.4))),
+      Icon(error?Icons.error_outline:Icons.info_outline,size:19,color:ink),
+      const SizedBox(width:8),Expanded(child:Text(text,style:TextStyle(color:ink,height:1.4))),
     ])));
+  }
 }
 
 class SecretField extends StatefulWidget {

@@ -718,6 +718,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('إنشاء حساب'), findsOneWidget);
     expect(find.text('عنوان الخادم HTTPS'), findsOneWidget);
+    expect(find.text('دخول برمز واتساب'), findsOneWidget);
+    await tester.tap(find.text('كلمة المرور'));
+    await tester.pumpAndSettle();
     expect(find.text('دخول'), findsOneWidget);
   });
 }

@@ -1,3 +1,4 @@
+import '../ui/appearance.dart';
 import 'work_page.dart';
 import 'mobile_tools.dart' show ToolState;
 import 'team_page.dart';
@@ -923,7 +924,7 @@ class _WorkHomeState extends State<WorkHome> {
               return ListTile(
                 leading: CircleAvatar(child: Icon(icon)),
                 title: Text(title), subtitle: Text(role),
-                selected: selected, selectedTileColor: const Color(0xffe7f7f1),
+                selected: selected, selectedTileColor: Theme.of(context).colorScheme.primaryContainer,
                 trailing: selected ? const Icon(Icons.check_circle) : null,
                 onTap: () => Navigator.pop(ctx, id),
               );

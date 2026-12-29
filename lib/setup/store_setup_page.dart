@@ -1,3 +1,4 @@
+import '../ui/tool_directory.dart';
 import 'package:flutter/material.dart';
 import '../ui/screen_parts.dart';
 import '../chat/catalog_admin_panel.dart';
@@ -19,17 +20,8 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
       final city = store.text('city');
       final place = [city, store.country].where((s) => s.isNotEmpty).join('، ');
       final theme = Theme.of(state.context);
-      Widget tile(IconData icon, String title, String detail, Widget Function() page) =>
-        Card(elevation: 0, child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          leading: CircleAvatar(backgroundColor: theme.colorScheme.primaryContainer,
-            child: Icon(icon, color: theme.colorScheme.onPrimaryContainer)),
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
-          subtitle: Text(detail),
-          trailing: const Icon(Icons.chevron_left),
-          onTap: () => state.open(page()),
-        ));
-      Widget heading(String label) => ScreenSection(label);
+      StoreTool tile(IconData icon, String title, String detail, Widget Function() page) =>
+          StoreTool(title, detail, icon, () => state.open(page()));
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Container(
           margin: const EdgeInsets.only(top: 4),
@@ -55,48 +47,51 @@ Widget storeSetupPage(OdooDiscuss api, int company) {
           ]),
           if(store.admin&&!store.listed)TextButton.icon(onPressed:()=>state.open(StoreEditor(setup:setup,store:store,directory:true)),icon:const Icon(Icons.storefront_outlined),label:const Text('إتاحة المتجر للعملاء')),
         ]))),
-        heading('بيانات المنشأة'),
-        tile(Icons.verified_user_outlined, 'حسابي وهويتي', 'توثيق رقم الجوال أو تغييره',
-          () => IdentityPage.forApi(api)),
-        tile(Icons.business_outlined, 'الاسم والعنوان والتواصل',
-          store.text('phone').isEmpty ? 'لم يُسجّل هاتف للمنشأة' : store.text('phone'),
-          () => StoreEditor(setup: setup, store: store)),
-        if (store.admin)
-          tile(Icons.manage_search, 'دليل المتاجر وطلبات الحسابات',
-            '${store.activity} · ${store.listed ? "ظاهر في الدليل" : "مخفي عن الدليل"}',
-            () => StoreEditor(setup: setup, store: store, directory: true))
-        else
-          const ScreenNotice('تعديل المنشأة وإعدادات الدليل متاح لمسؤول إعدادات أودو.'),
-        heading('الأصناف والمخزون'),
-        tile(Icons.category_outlined, 'مجموعات الأصناف', 'تصنيف الأصناف وربطها بالمجموعات',
-          () => preparationPage(setup,store,SetupKind.categories)),
-        tile(Icons.straighten_outlined, 'الوحدات والعبوات', 'الوحدات الأساسية ومعاملات التحويل',
-          () => preparationPage(setup,store,SetupKind.units)),
-        tile(Icons.warehouse_outlined, 'المستودعات', 'مراجعة المستودعات وإضافة مستودع',
-          () => warehousePage(setup, store)),
-        tile(Icons.sell_outlined, 'الأصناف والأسعار', 'إضافة صنف وتحديد وحدته وسعره',
-          () => CatalogAdminPanel(service: api, company: company)),
-        tile(Icons.inventory_2_outlined, 'المخزون والجرد', 'اختيار المستودع ثم مراجعة الكميات والاستلام',
-          () => StockAdminPanel(service: api, company: company)),
-        tile(Icons.local_shipping_outlined, 'الموردون', 'إضافة الموردين وبيانات التواصل',
-          () => preparationPage(setup,store,SetupKind.suppliers)),
-        if(store.admin)...[
-          heading('البيع عن بُعد'),
-          tile(Icons.shopping_cart_checkout, 'الطلبات والدفع والتوصيل', 'استقبال الطلبات وخيارات الدفع والاستلام',
-            () => orderSettingsPage(setup,()=>CatalogAdminPanel(service:api,company:company))),
-        ],
-        heading('التجهيز المالي'),
-        tile(Icons.account_balance_wallet_outlined, 'الصناديق والبنوك واليوميات',
-          'إنشاء يوميات القبض والصرف ومراجعتها', () => journalPage(setup, store)),
-        tile(Icons.currency_exchange, 'العملات وأسعار الصرف', 'مراجعة العملات وتنشيطها وتسجيل سعر بتاريخ',
-          () => preparationPage(setup,store,SetupKind.currencies)),
-        tile(Icons.calculate_outlined, 'الأرصدة الافتتاحية', 'مراجعة الأرصدة وإعداد مسودة القيد',
-          () => preparationPage(setup,store,SetupKind.opening)),
-        if(store.admin)...[
-          heading('إدارة المنشأة'),
-          tile(Icons.manage_accounts_outlined, 'الموظفون والصلاحيات', 'تفويض إدارة حسابات المتجر',
-            () => preparationPage(setup,store,SetupKind.staff)),
-        ],
+        ToolDirectory(sections: [
+          ToolSection('بيانات المنشأة', [
+            tile(Icons.verified_user_outlined, 'حسابي وهويتي', 'توثيق رقم الجوال أو تغييره',
+              () => IdentityPage.forApi(api)),
+            tile(Icons.business_outlined, 'الاسم والعنوان والتواصل',
+              store.text('phone').isEmpty ? 'لم يُسجّل هاتف للمنشأة' : store.text('phone'),
+              () => StoreEditor(setup: setup, store: store)),
+            if (store.admin)
+              tile(Icons.manage_search, 'دليل المتاجر وطلبات الحسابات',
+                '${store.activity} · ${store.listed ? "ظاهر في الدليل" : "مخفي عن الدليل"}',
+                () => StoreEditor(setup: setup, store: store, directory: true)),
+          ], notice: store.admin ? null : 'تعديل المنشأة وإعدادات الدليل متاح لمسؤول إعدادات أودو.'),
+          ToolSection('الأصناف والمخزون', [
+            tile(Icons.category_outlined, 'مجموعات الأصناف', 'تصنيف الأصناف وربطها بالمجموعات',
+              () => preparationPage(setup,store,SetupKind.categories)),
+            tile(Icons.straighten_outlined, 'الوحدات والعبوات', 'الوحدات الأساسية ومعاملات التحويل',
+              () => preparationPage(setup,store,SetupKind.units)),
+            tile(Icons.warehouse_outlined, 'المستودعات', 'مراجعة المستودعات وإضافة مستودع',
+              () => warehousePage(setup, store)),
+            tile(Icons.sell_outlined, 'الأصناف والأسعار', 'إضافة صنف وتحديد وحدته وسعره',
+              () => CatalogAdminPanel(service: api, company: company)),
+            tile(Icons.inventory_2_outlined, 'المخزون والجرد', 'اختيار المستودع ثم مراجعة الكميات والاستلام',
+              () => StockAdminPanel(service: api, company: company)),
+            tile(Icons.local_shipping_outlined, 'الموردون', 'إضافة الموردين وبيانات التواصل',
+              () => preparationPage(setup,store,SetupKind.suppliers)),
+          ]),
+          if (store.admin)
+            ToolSection('البيع عن بُعد', [
+              tile(Icons.shopping_cart_checkout, 'الطلبات والدفع والتوصيل', 'استقبال الطلبات وخيارات الدفع والاستلام',
+                () => orderSettingsPage(setup,()=>CatalogAdminPanel(service:api,company:company))),
+            ]),
+          ToolSection('التجهيز المالي', [
+            tile(Icons.account_balance_wallet_outlined, 'الصناديق والبنوك واليوميات',
+              'إنشاء يوميات القبض والصرف ومراجعتها', () => journalPage(setup, store)),
+            tile(Icons.currency_exchange, 'العملات وأسعار الصرف', 'مراجعة العملات وتنشيطها وتسجيل سعر بتاريخ',
+              () => preparationPage(setup,store,SetupKind.currencies)),
+            tile(Icons.calculate_outlined, 'الأرصدة الافتتاحية', 'مراجعة الأرصدة وإعداد مسودة القيد',
+              () => preparationPage(setup,store,SetupKind.opening)),
+          ]),
+          if (store.admin)
+            ToolSection('إدارة المنشأة', [
+              tile(Icons.manage_accounts_outlined, 'الموظفون والصلاحيات', 'تفويض إدارة حسابات المتجر',
+                () => preparationPage(setup,store,SetupKind.staff)),
+            ]),
+        ]),
         const Padding(padding: EdgeInsets.all(10),
           child: Text('تظهر البيانات المتاحة لحسابك في أودو. لكل عملية صلاحياتها.')),
       ]);

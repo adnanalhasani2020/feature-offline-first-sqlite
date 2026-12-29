@@ -19,7 +19,7 @@ class _DiscussLoginState extends State<DiscussLogin> {
   OdooDiscuss? active, pending;
   bool busy = false, restoring = true, remember = true, retry = false;
   String? error, notice;
-  bool storageFailed = false, byPassword = false;
+  bool storageFailed = false, byPassword = false, dialogOpen = false;
 
   @override
   void initState() {
@@ -156,13 +156,14 @@ class _DiscussLoginState extends State<DiscussLogin> {
   Future<void> byWhatsApp(String purpose) async {
     if (busy || !connectionReady()) return;
     password.clear();
-    setState(() {busy = true; error = notice = null;});
+    setState(() {busy = true; dialogOpen = true; error = notice = null;});
     try {
       final client = service();
       final ok = await showDialog<bool>(context: context, barrierDismissible: false,
         builder: (_) => WhatsAppDialog(client, purpose, database: db.text.trim(),
           initial: login.text.trim().startsWith('+') ? login.text.trim() : ''));
       if (!mounted || ok != true) return;
+      setState(() => dialogOpen = false);
       if (remember) await client.rememberWith(widget.store);
       enter(client);
     } catch (e) {
@@ -170,7 +171,7 @@ class _DiscussLoginState extends State<DiscussLogin> {
     } finally {
       pending?.close();
       pending = null;
-      if (mounted) setState(() => busy = false);
+      if (mounted) setState(() {busy = false; dialogOpen = false;});
     }
   }
 
@@ -216,9 +217,9 @@ class _DiscussLoginState extends State<DiscussLogin> {
           value: remember, onChanged: busy ? null : (v) => setState(() => remember = v == true)),
         if (error != null) AccountNotice(error!),
         FilledButton.icon(onPressed: busy ? null : byPassword ? connect : () => byWhatsApp("login"),
-          icon: busy ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(
+          icon: busy && !dialogOpen ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(
             color: Colors.white, strokeWidth: 2)) : const Icon(Icons.login_rounded),
-          label: Text(busy ? 'جارٍ الاتصال…' : byPassword ? 'دخول' : 'دخول برمز واتساب')),
+          label: Text(busy && !dialogOpen ? 'جارٍ الاتصال…' : byPassword ? 'دخول' : 'دخول برمز واتساب')),
         const SizedBox(height: 10),
         OutlinedButton.icon(onPressed: busy ? null : () => byWhatsApp('signup'),
           icon: const Icon(Icons.person_add_alt_1_outlined), label: const Text('إنشاء حساب')),

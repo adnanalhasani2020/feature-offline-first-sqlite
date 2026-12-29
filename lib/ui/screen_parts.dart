@@ -71,6 +71,13 @@ class ScreenSection extends StatelessWidget {
   );
 }
 
+Color screenTone(BuildContext context, Color color) {
+  if (Theme.of(context).brightness == Brightness.light || color.computeLuminance() >= .42) {
+    return color;
+  }
+  return Color.lerp(color, Colors.white, .62)!;
+}
+
 class ScreenPill extends StatelessWidget {
   final String label;
   final Color? color;
@@ -78,7 +85,7 @@ class ScreenPill extends StatelessWidget {
   const ScreenPill(this.label, {super.key, this.color, this.icon});
   @override
   Widget build(BuildContext context) {
-    final tone = color ?? Theme.of(context).colorScheme.primary;
+    final tone = color == null ? Theme.of(context).colorScheme.primary : screenTone(context, color!);
     return DecoratedBox(
       decoration: BoxDecoration(color: tone.withAlpha(26),
         borderRadius: BorderRadius.circular(20)),

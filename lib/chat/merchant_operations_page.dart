@@ -1,3 +1,4 @@
+import '../ui/tool_directory.dart';
 import 'package:flutter/material.dart';
 import '../ui/screen_parts.dart';
 import 'mobile_tools.dart';
@@ -54,32 +55,35 @@ Widget merchantOperations(OdooDiscuss api,int company)=>ToolPage(title:'إدار
         ['purchase','bills','suppliers','ledger','cash','sales'].any((k)=>data[k] is! bool))throw const FormatException();
     return data;
   },
-  content:(s,d)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    const ScreenSection('المشتريات والموردون'),
-    if(d['suppliers']==true)_entry('دليل الموردين','الموردون المتاحون وحساباتهم',Icons.local_shipping_outlined,
-      ()=>s.open(_suppliers(api,company,d['purchase']==true,d['bills']==true))),
-    if(d['purchase']==true)_entry('أوامر الشراء','طلبات عروض الأسعار وأوامر الشراء',Icons.shopping_bag_outlined,
-      ()=>s.open(PurchaseDocumentsPage(api,company,'purchase'))),
-    if(d['bills']==true)_entry('فواتير الموردين','الفواتير والإشعارات الدائنة والمبالغ المتبقية',Icons.receipt_long_outlined,
-      ()=>s.open(PurchaseDocumentsPage(api,company,'bill'))),
-    _entry('المخزون والاستلام','إدارة المخزون والاستلام والمرتجعات',Icons.inventory_2_outlined,
-      ()=>s.open(StockAdminPanel(service:api,company:company))),
-    if(d['purchase']!=true&&d['bills']!=true&&d['suppliers']!=true)
-      const ScreenNotice('تحتاج خدمات الموردين إلى الإضافات وصلاحيات القراءة المناسبة.'),
-    const ScreenSection('الأصناف والعروض'),
-    _entry('العروض وقوائم الأسعار','الخصومات وقواعد الأسعار وتعيينها للعملاء',Icons.local_offer_outlined,()=>s.open(catalogOffers(api,company))),
-    _entry('الباركود ورمز الصنف','مسح وتحرير الرموز واستكمال الباركود الناقص',Icons.qr_code_scanner,()=>s.open(catalogBarcodes(api,company))),
-    _entry('حدود المخزون','الحدود الدنيا والعليا واقتراح التزويد',Icons.inventory_2_outlined,()=>s.open(catalogStockLimits(api,company))),
-    const ScreenSection('المحاسبة'),
-    if(d['ledger']==true)...[
-      _entry('الإيرادات','حركات الحسابات الإيرادية المرحّلة',Icons.trending_up,()=>s.open(LedgerPage(api,company,'income'))),
-      _entry('المصروفات','حركات المصروفات وتكلفة الإيرادات',Icons.trending_down,()=>s.open(LedgerPage(api,company,'expense'))),
-    ],
-    if(d['cash']==true)_entry('الصناديق والبنوك','حركة حساب السيولة لدفاتر النقد والبنك',Icons.account_balance_outlined,
-      ()=>s.open(_journals(api,company))),
-    if(d['ledger']!=true)const ScreenNotice('قراءة القيود المحاسبية غير متاحة لصلاحيات حسابك.'),
-    const ScreenSection('التقارير'),
-    if(d['sales']==true)_entry('تقرير المبيعات','الفواتير المرحّلة والمرتجعات حسب العملة',Icons.bar_chart,()=>s.open(SalesOperationsReport(api,company))),
+  content:(s,d)=>ToolDirectory(sections: [
+    ToolSection('المشتريات والموردون', [
+      if(d['suppliers']==true)StoreTool('دليل الموردين','الموردون المتاحون وحساباتهم',Icons.local_shipping_outlined,
+        ()=>s.open(_suppliers(api,company,d['purchase']==true,d['bills']==true))),
+      if(d['purchase']==true)StoreTool('أوامر الشراء','طلبات عروض الأسعار وأوامر الشراء',Icons.shopping_bag_outlined,
+        ()=>s.open(PurchaseDocumentsPage(api,company,'purchase'))),
+      if(d['bills']==true)StoreTool('فواتير الموردين','الفواتير والإشعارات الدائنة والمبالغ المتبقية',Icons.receipt_long_outlined,
+        ()=>s.open(PurchaseDocumentsPage(api,company,'bill'))),
+      StoreTool('المخزون والاستلام','إدارة المخزون والاستلام والمرتجعات',Icons.inventory_2_outlined,
+        ()=>s.open(StockAdminPanel(service:api,company:company))),
+    ], notice: d['purchase'] != true && d['bills'] != true && d['suppliers'] != true
+        ? 'تحتاج خدمات الموردين إلى الإضافات وصلاحيات القراءة المناسبة.' : null),
+    ToolSection('الأصناف والعروض', [
+      StoreTool('العروض وقوائم الأسعار','الخصومات وقواعد الأسعار وتعيينها للعملاء',Icons.local_offer_outlined,()=>s.open(catalogOffers(api,company))),
+      StoreTool('الباركود ورمز الصنف','مسح وتحرير الرموز واستكمال الباركود الناقص',Icons.qr_code_scanner,()=>s.open(catalogBarcodes(api,company))),
+      StoreTool('حدود المخزون','الحدود الدنيا والعليا واقتراح التزويد',Icons.inventory_2_outlined,()=>s.open(catalogStockLimits(api,company))),
+    ]),
+    ToolSection('المحاسبة', [
+      if(d['ledger']==true)...[
+        StoreTool('الإيرادات','حركات الحسابات الإيرادية المرحّلة',Icons.trending_up,()=>s.open(LedgerPage(api,company,'income'))),
+        StoreTool('المصروفات','حركات المصروفات وتكلفة الإيرادات',Icons.trending_down,()=>s.open(LedgerPage(api,company,'expense'))),
+      ],
+      if(d['cash']==true)StoreTool('الصناديق والبنوك','حركة حساب السيولة لدفاتر النقد والبنك',Icons.account_balance_outlined,
+        ()=>s.open(_journals(api,company))),
+    ], notice: d['ledger'] == true ? null : 'قراءة القيود المحاسبية غير متاحة لصلاحيات حسابك.'),
+    if (d['sales'] == true)
+      ToolSection('التقارير', [
+        StoreTool('تقرير المبيعات','الفواتير المرحّلة والمرتجعات حسب العملة',Icons.bar_chart,()=>s.open(SalesOperationsReport(api,company))),
+      ]),
   ]));
 
 Widget _suppliers(OdooDiscuss api,int company,bool purchase,bool bills)=>ToolPage(

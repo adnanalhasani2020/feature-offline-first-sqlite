@@ -114,7 +114,7 @@ class _StockAdminPanelState extends State<StockAdminPanel> with WidgetsBindingOb
     decoration:BoxDecoration(color:(color??const Color(0xff64748b)).withAlpha(23),borderRadius:BorderRadius.circular(10)),
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(label,style:Theme.of(context).textTheme.labelSmall),
-      Text(formatOdooQuantity(value),style:Theme.of(context).textTheme.titleMedium?.copyWith(color:color,fontWeight:FontWeight.w800)),
+      Text(formatOdooQuantity(value),style:Theme.of(context).textTheme.titleMedium?.copyWith(color:color == null ? null : screenTone(context, color),fontWeight:FontWeight.w800)),
   ])));
   @override
   Widget build(BuildContext context){

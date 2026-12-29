@@ -26,9 +26,9 @@ class WorkLine extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 8),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, size: 18, color: const Color(0xff46726b)),
+      Icon(icon, size: 18, color: Theme.of(context).colorScheme.primary),
       const SizedBox(width: 8),
-      Expanded(child: Text(text, style: const TextStyle(color: Color(0xff405d5b)))),
+      Expanded(child: Text(text, style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant))),
     ]),
   );
 }

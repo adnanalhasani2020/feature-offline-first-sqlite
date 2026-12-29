@@ -64,7 +64,7 @@ class _IdentityPageState extends State<IdentityPage> {
         if(success)const AccountNotice('تم توثيق رقم الجوال وحفظ هوية الحساب.',error:false),
         if(s!=null&&s.verified)Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(
           crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Row(children:[const Icon(Icons.verified_user,color:Color(0xff12654c)),
+          Row(children:[Icon(Icons.verified_user,color:Theme.of(context).colorScheme.primary),
             const SizedBox(width:8),const Expanded(child:Text('حساب موثّق',style:TextStyle(fontWeight:FontWeight.bold)))]),
           const SizedBox(height:12),const Text('رقم المنصة'),
           Row(children:[Expanded(child:SelectableText(s.account!,textDirection:TextDirection.ltr,

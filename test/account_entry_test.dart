@@ -206,10 +206,15 @@ void main() {
       expect(tester.takeException(), isNull);
       await tap('استخدام أودو التجريبي على الهاتف');
       await tap('إنشاء حساب');
-      expect(find.text('واتساب'), findsOneWidget);
-      expect(find.text('رسالة نصية'), findsOneWidget);
-      await tap('إرسال رمز التحقق');
+      expect(find.text('حساب جديد'), findsOneWidget);
+      expect(find.text('رقم واتساب مع مفتاح الدولة'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await tap('إرسال رمز واتساب');
       expect(find.textContaining('أدخل رقم الجوال'), findsOneWidget);
+      await tap('إلغاء');
+      await tap('كلمة المرور');
+      expect(find.text('الجوال أو اسم الدخول'), findsOneWidget);
+      expect(find.text('دخول'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
@@ -233,12 +238,18 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: DiscussLogin(store: _Memory()..blocked = true)));
     await tester.pump(const Duration(seconds: 7));
     await tester.pumpAndSettle();
+    expect(find.text('دخول برمز واتساب'), findsOneWidget);
+    await tester.tap(find.text('كلمة المرور'));
+    await tester.pumpAndSettle();
     expect(find.text('دخول'), findsOneWidget);
     expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value, isFalse);
   });
 
   testWidgets('An unavailable secure store keeps manual sign-in accessible', (tester) async {
     await tester.pumpWidget(MaterialApp(home: DiscussLogin(store: _Memory()..unavailable = true)));
+    await tester.pumpAndSettle();
+    expect(find.text('دخول برمز واتساب'), findsOneWidget);
+    await tester.tap(find.text('كلمة المرور'));
     await tester.pumpAndSettle();
     expect(find.text('دخول'), findsOneWidget);
     expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value, isFalse);
