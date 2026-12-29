@@ -227,21 +227,36 @@ class FakeVoucherReportAssistant extends FakeAssistant implements VoucherReporti
     throw StateError('Unexpected search');
 }
 
+class _SuggestedTools extends OdooDiscuss {
+  _SuggestedTools() : super('http://127.0.0.1:8070');
+
+  @override
+  Future<Object?> composeAssistant(String text, List<String> contextLines) async =>
+      {'text': text, 'fields': [], 'actions': text == 'البيع والتسوق'
+          ? ['shopping'] : ['shopping', 'stock']};
+}
+
+Future<void> _sendCommand(WidgetTester tester, String command) async {
+  await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'اكتب رسالتك…'), command);
+  await tester.tap(find.byTooltip('إرسال السؤال'));
+}
+
 void main() {
-  testWidgets('tool groups filter shortcuts without changing command routing', (tester) async {
-    final service = FakeShoppingAssistant();
+  testWidgets('Only the latest contextual shortcuts appear without changing command routing', (tester) async {
+    final service = _SuggestedTools();
+    addTearDown(service.close);
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
-    await tester.tap(find.byTooltip('تصنيف أدوات المحادثة'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('البيع والتسوق'));
+    expect(find.byType(ActionChip), findsNothing);
+    await _sendCommand(tester, 'البيع والتسوق');
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ActionChip, 'التسوق'), findsOneWidget);
     expect(find.widgetWithText(ActionChip, 'إدارة المخزون'), findsNothing);
     expect(merchantAssistantTool('إدارة المخزون'), MerchantAssistantTool.stock);
-    await tester.tap(find.byTooltip('تصنيف أدوات المحادثة'));
+    expect(merchantToolSpec(MerchantAssistantTool.shopping).group, AssistantToolGroup.commerce);
+    expect(merchantToolSpec(MerchantAssistantTool.stock).group, AssistantToolGroup.inventory);
+    await _sendCommand(tester, 'كل الأدوات');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('كل الأدوات'));
-    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ActionChip, 'التسوق'), findsOneWidget);
     expect(find.widgetWithText(ActionChip, 'إدارة المخزون'), findsOneWidget);
   });
   test('assistant registry covers every tool and aliases are unambiguous', () {
@@ -268,7 +283,7 @@ void main() {
   testWidgets('voucher report opens inline for explicitly selected account', (tester) async {
     final service = FakeVoucherReportAssistant();
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
-    await tester.tap(find.widgetWithText(ActionChip, 'تقرير السندات'));
+    await _sendCommand(tester, 'تقرير السندات');
     await tester.pumpAndSettle();
     expect(service.account, isNull);
     await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -290,9 +305,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final service = FakeShoppingAssistant();
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
-    final chip = find.widgetWithText(ActionChip, 'التسوق');
-    await tester.ensureVisible(chip);
-    await tester.tap(chip);
+    await _sendCommand(tester, 'التسوق');
     await tester.pumpAndSettle();
     expect(service.shoppingAccount, isNull);
     await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -323,7 +336,7 @@ void main() {
   testWidgets('payments require explicit account selection before native read', (tester) async {
     final service = FakeFinancialAssistant();
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
-    await tester.tap(find.widgetWithText(ActionChip, 'مدفوعاتي'));
+    await _sendCommand(tester, 'مدفوعاتي');
     await tester.pumpAndSettle();
     expect(service.account, isNull);
     await tester.tap(find.byType(DropdownButtonFormField<int>));
@@ -345,13 +358,13 @@ void main() {
   testWidgets('catalog and stock reuse native panels inside assistant', (tester) async {
     final service = FakeMerchantTools();
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
-    await tester.tap(find.widgetWithText(ActionChip, 'إدارة الأصناف'));
+    await _sendCommand(tester, 'إدارة الأصناف');
     await tester.pumpAndSettle();
     expect(find.byType(CatalogAdminPanel), findsOneWidget);
     expect(service.catalogCalls, 1);
     expect(service.reportedCompany, 4);
     expect(service.writes, 0);
-    await tester.tap(find.widgetWithText(ActionChip, 'إدارة المخزون'));
+    await _sendCommand(tester, 'إدارة المخزون');
     await tester.pumpAndSettle();
     expect(find.byType(StockAdminPanel), findsOneWidget);
     expect(service.stockCalls, 1);
@@ -362,7 +375,7 @@ void main() {
   testWidgets('catalog tool denies sessions without merchant scope', (tester) async {
     final service = FakeMerchantTools()..company = null;
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
-    await tester.tap(find.widgetWithText(ActionChip, 'إدارة الأصناف'));
+    await _sendCommand(tester, 'إدارة الأصناف');
     await tester.pumpAndSettle();
     expect(find.text('هذه الأداة متاحة لصاحب متجر مصرح له فقط.'), findsOneWidget);
     expect(service.catalogCalls, 0);
@@ -376,7 +389,7 @@ void main() {
   testWidgets('assistant renders native expiry in the same conversation', (tester) async {
     final service = FakeExpiryAssistant();
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
-    await tester.tap(find.widgetWithText(ActionChip, 'صلاحية المنتجات'));
+    await _sendCommand(tester, 'صلاحية المنتجات');
     await tester.pumpAndSettle();
     expect(find.text('تقرير صلاحية المنتجات'), findsOneWidget);
     expect(service.question, isNull);
@@ -390,7 +403,7 @@ void main() {
   testWidgets('assistant expiry denies users without a merchant company', (tester) async {
     final service = FakeExpiryAssistant()..company = null;
     await tester.pumpWidget(MaterialApp(home: AssistantChatPage(service: service)));
-    await tester.tap(find.widgetWithText(ActionChip, 'صلاحية المنتجات'));
+    await _sendCommand(tester, 'صلاحية المنتجات');
     await tester.pumpAndSettle();
     expect(find.text('هذا التقرير متاح لصاحب متجر مصرح له فقط.'), findsOneWidget);
     expect(service.warehouseCalls, 0);

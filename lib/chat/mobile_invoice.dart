@@ -32,6 +32,16 @@ class MobileInvoice extends StatefulWidget {
 }
 
 class _InvoiceState extends State<MobileInvoice>{
+  ColorScheme get scheme => Theme.of(context).colorScheme;
+  bool get dark => scheme.brightness == Brightness.dark;
+  Color get invoiceSurface => dark ? scheme.surface : const Color(0xfff7f8fc);
+  Color get panel => dark ? scheme.surfaceContainer : Colors.white;
+  Color get inset => dark ? scheme.surfaceContainerHigh : const Color(0xfff5f5f5);
+  Color get border => dark ? scheme.outlineVariant : const Color(0xffe0e0e0);
+  Color get highlight => dark ? const Color(0xff163a55) : const Color(0xffe3f2fd);
+  Color get savings => dark ? const Color(0xff87e5b3) : const Color(0xff12654c);
+  Color get priceInk => dark ? scheme.error : const Color(0xffc3302a);
+
   final items=<Map>[], cart=<Map>[], clients=<Map>[];
   final input=TextEditingController(), discount=TextEditingController(), note=TextEditingController();
   Map? customer;
@@ -118,7 +128,7 @@ class _InvoiceState extends State<MobileInvoice>{
       return AlertDialog(title:const Text('اختر العميل'),content:SizedBox(width:330,height:350,child:Column(children:[
         TextField(decoration:const InputDecoration(hintText:'بحث بالاسم'),onChanged:(v)=>update(()=>q=v)),
         Expanded(child:ListView.builder(itemCount:rows.length,itemBuilder:(_,i)=>Container(margin:const EdgeInsets.only(bottom:6),
-          decoration:BoxDecoration(borderRadius:BorderRadius.circular(20/density),border:Border.all(color:const Color(0xffe0e0e0),width:2/density),color:const Color(0xfff5f5f5)),
+          decoration:BoxDecoration(borderRadius:BorderRadius.circular(20/density),border:Border.all(color:border,width:2/density),color:inset),
           child:ListTile(leading:ClipOval(child:glyph('hide_image_round',44)),title:Text(rows[i]['name'],style:const TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
           subtitle:Text('رقم العميل: ${rows[i]["id"]}'),onTap:()=>Navigator.pop(c,rows[i])))))
       ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء'))]);
@@ -142,10 +152,10 @@ class _InvoiceState extends State<MobileInvoice>{
       Widget step(String label,Color color,VoidCallback? press)=>SizedBox.square(dimension:side,
         child:FilledButton(style:FilledButton.styleFrom(backgroundColor:color,foregroundColor:Colors.white,
           padding:EdgeInsets.zero,shape:const RoundedRectangleBorder()),onPressed:press,child:Text(label,style:const TextStyle(fontSize:20))));
-      return AlertDialog(scrollable:true,backgroundColor:Colors.white,insetPadding:const EdgeInsets.all(18),
+      return AlertDialog(scrollable:true,backgroundColor:panel,insetPadding:const EdgeInsets.all(18),
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(30/density)),
         title:Text('تعديل: ${p["name"]}',textAlign:TextAlign.center,
-          style:const TextStyle(color:Color(0xff333333),fontSize:18,fontWeight:FontWeight.bold)),
+          style:TextStyle(color:scheme.onSurface,fontSize:18,fontWeight:FontWeight.bold)),
         contentPadding:EdgeInsets.fromLTRB(40/density,30/density,40/density,40/density),
         content:SizedBox(width:360,child:Column(mainAxisSize:MainAxisSize.min,children:[
         Row(mainAxisAlignment:MainAxisAlignment.center,textDirection:TextDirection.ltr,children:[
@@ -156,25 +166,25 @@ class _InvoiceState extends State<MobileInvoice>{
           step('−',red,qty>1?()=>change(qty-1):null)
         ]),
         SizedBox(height:30/density),
-        const Align(alignment:Alignment.centerRight,child:Text('اختر الوحدة:',style:TextStyle(color:Color(0xff757575),fontSize:16))),
+        Align(alignment:Alignment.centerRight,child:Text('اختر الوحدة:',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:16))),
         SizedBox(height:max(100.0,300/density),child:GridView.count(crossAxisCount:3,mainAxisExtent:68,
           primary:false,padding:EdgeInsets.symmetric(vertical:20/density),crossAxisSpacing:6,mainAxisSpacing:6,
           children:[for(final u in units)InkWell(onTap:(){unit=u;change(1);},
             child:AnimatedContainer(duration:const Duration(milliseconds:150),padding:EdgeInsets.all(10/density),
-              decoration:BoxDecoration(color:u==unit?const Color(0xffe3f2fd):const Color(0xfff5f5f5),borderRadius:BorderRadius.circular(15/density),
-                border:Border.all(color:u==unit?blue:const Color(0xffe0e0e0),width:(u==unit?3:2)/density)),
+              decoration:BoxDecoration(color:u==unit?highlight:inset,borderRadius:BorderRadius.circular(15/density),
+                border:Border.all(color:u==unit?blue:border,width:(u==unit?3:2)/density)),
               child:FittedBox(fit:BoxFit.scaleDown,child:Column(mainAxisSize:MainAxisSize.min,children:[
-                Text(u['name'],style:const TextStyle(color:Color(0xff212121),fontWeight:FontWeight.bold)),
-                Text(money(u['price']),style:const TextStyle(fontSize:12,color:green,fontWeight:FontWeight.bold))
+                Text(u['name'],style:TextStyle(color:scheme.onSurface,fontWeight:FontWeight.bold)),
+                Text(money(u['price']),style:TextStyle(fontSize:12,color:savings,fontWeight:FontWeight.bold))
               ]))))])),
         TextButton(onPressed:()=>update(()=>gift=!gift),child:Text(gift?'تراجع عن الهدية':'هدية مجانية')),
         if(!valid)const Text('الكمية غير متاحة'),
-        if(customer!=null&&!gift)const Text('سعر مبدئي. راجع سعر العميل بعد تعديل الكمية.',style:TextStyle(fontSize:11,color:Colors.blueGrey)),
+        if(customer!=null&&!gift)Text('سعر مبدئي. راجع سعر العميل بعد تعديل الكمية.',style:TextStyle(fontSize:11,color:scheme.onSurfaceVariant)),
         SizedBox(height:12),
       Row(textDirection:TextDirection.ltr,children:[
-        if(old!=null)Expanded(flex:2,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xfff44336),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:(){setState((){shown.remove(old);cart.remove(old);resetPricing();});Navigator.pop(c);},child:const Text('حذف'))),
+        if(old!=null)Expanded(flex:2,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xffb3261e),foregroundColor:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:(){setState((){shown.remove(old);cart.remove(old);resetPricing();});Navigator.pop(c);},child:const Text('حذف'))),
         if(old!=null)SizedBox(width:15/density),
-        Expanded(flex:3,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:green,padding:const EdgeInsets.symmetric(horizontal:5),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:!valid?null:(){
+        Expanded(flex:3,child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xff167049),foregroundColor:Colors.white,padding:const EdgeInsets.symmetric(horizontal:5),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density))),onPressed:!valid?null:(){
           final line=<String,dynamic>{'id':p['id'],'unit':unit['id'],'price':unit['price'],'factor':unit['factor'],'qty':qty,'gift':gift,'product':p,'label':unit['name']};
           setState((){if(old==null){cart.insert(0,line);}else{shown.remove(old);shown.add(line);cart[cart.indexOf(old)]=line;}resetPricing();});
           Navigator.pop(c);
@@ -195,13 +205,13 @@ class _InvoiceState extends State<MobileInvoice>{
       const labels={'cash':'💵 دفع نقدي (كاش)','credit':'📝 دفع آجل (دين)','partial':'💳 دفع جزئي (مقدم وآجل)'};
       final selected=await showDialog<String>(context:context,builder:(c)=>StatefulBuilder(builder:(c,update){
         Widget choice(String key,Color color,Color bg,Color ink)=>Padding(padding:const EdgeInsets.only(bottom:10),
-          child:OutlinedButton(style:OutlinedButton.styleFrom(backgroundColor:bg,foregroundColor:ink,side:BorderSide(color:color,width:1.4),
+          child:OutlinedButton(style:OutlinedButton.styleFrom(backgroundColor:dark?Color.alphaBlend(color.withAlpha(40), panel):bg,foregroundColor:dark?scheme.onSurface:ink,side:BorderSide(color:color,width:1.4),
             minimumSize:const Size.fromHeight(54),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))),
             onPressed:(){
               if(key=='partial'){update((){partial=!partial;paid=0;});}
               else{Navigator.pop(c,key);}
             },child:Text(labels[key]!,style:const TextStyle(fontSize:18,fontWeight:FontWeight.bold))));
-        return AlertDialog(insetPadding:EdgeInsets.symmetric(horizontal:MediaQuery.sizeOf(c).width*.05,vertical:20),scrollable:true,backgroundColor:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(40/density)),title:const Text('اختر طريقة الدفع',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold),textAlign:TextAlign.center),
+        return AlertDialog(insetPadding:EdgeInsets.symmetric(horizontal:MediaQuery.sizeOf(c).width*.05,vertical:20),scrollable:true,backgroundColor:panel,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(40/density)),title:const Text('اختر طريقة الدفع',style:TextStyle(fontSize:22,fontWeight:FontWeight.bold),textAlign:TextAlign.center),
           content:SizedBox(width:MediaQuery.sizeOf(c).width,child:Column(mainAxisSize:MainAxisSize.min,children:[
             choice('cash',green,const Color(0xffe8f5e9),const Color(0xff2e7d32)),
             choice('credit',Colors.orange,const Color(0xfffff3e0),const Color(0xffe65100)),
@@ -318,7 +328,7 @@ class _InvoiceState extends State<MobileInvoice>{
   }
   static const primary=Color(0xff12528e);
   double get density=>MediaQuery.devicePixelRatioOf(context);
-  Widget glyph(String name,double size)=>SizedBox.square(dimension:size,child:CustomPaint(painter:_InvoiceGlyph(name)));
+  Widget glyph(String name,double size)=>SizedBox.square(dimension:size,child:CustomPaint(painter:_InvoiceGlyph(name, dark && name!='hide_image_round' ? scheme.onSurface : null)));
   Widget photo(Map p){
     final img=p['image'];
     final fallback=FittedBox(fit:BoxFit.contain,child:glyph('hide_image_round',48));
@@ -493,7 +503,7 @@ class _InvoiceState extends State<MobileInvoice>{
         child:Directionality(textDirection:TextDirection.rtl,child:Card(
           elevation:1,shadowColor:const Color(0x55000000),surfaceTintColor:Colors.transparent,clipBehavior:Clip.antiAlias,
           shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(14)),
-          margin:const EdgeInsets.fromLTRB(3,0,3,6),color:Colors.white,
+          margin:const EdgeInsets.fromLTRB(3,0,3,6),color:panel,
           child:InkWell(
             onTap:()=>editCart(l),
             child:Container(
@@ -505,26 +515,26 @@ class _InvoiceState extends State<MobileInvoice>{
                 const SizedBox(width:7),
                 Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                   Text(titleOf(p),maxLines:1,overflow:TextOverflow.ellipsis,
-                    style:const TextStyle(color:Colors.black,fontSize:13,fontWeight:FontWeight.w700)),
+                    style:TextStyle(color:scheme.onSurface,fontSize:13,fontWeight:FontWeight.w700)),
                   const SizedBox(height:3),
                   Text('${l["qty"]} ${l["label"]}  ·  ${money(l["price"])}',
                     maxLines:1,overflow:TextOverflow.ellipsis,
-                    style:const TextStyle(fontSize:11,color:Color(0xff616b78))),
+                    style:TextStyle(fontSize:11,color:scheme.onSurfaceVariant)),
                   if(reviewedPriceList!=null&&l['gift']!=true&&l['base_price'] is num&&l['price']<l['base_price'])
                     Text('عرض · ${money(l["base_price"])}',maxLines:1,overflow:TextOverflow.ellipsis,
-                      style:const TextStyle(fontSize:10,color:Color(0xff12654c))),
+                      style:TextStyle(fontSize:10,color:savings)),
                 ])),
                 const SizedBox(width:5),
                 ConstrainedBox(constraints:const BoxConstraints(maxWidth:88),child:Text(l['gift']==true?'هدية':money(l['qty']*l['price']),
                   maxLines:1,overflow:TextOverflow.ellipsis,
-                  style:const TextStyle(fontSize:12,color:Color(0xff12654c),fontWeight:FontWeight.w700))),
+                  style:TextStyle(fontSize:12,color:savings,fontWeight:FontWeight.w700))),
                 const SizedBox(width:4),
-                const Icon(Icons.tune,size:17,color:Color(0xff607d8b)),
+                Icon(Icons.tune,size:17,color:scheme.onSurfaceVariant),
               ]),
             )))))));
   }
   Future<void> soldOut()async{
-    await showDialog<void>(context:context,builder:(c)=>AlertDialog(backgroundColor:Colors.white,
+    await showDialog<void>(context:context,builder:(c)=>AlertDialog(backgroundColor:panel,
       shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(22),side:const BorderSide(color:red,width:1.5)),
       title:const Text('📦 🚫\nنفدت الكمية!',textAlign:TextAlign.center,style:TextStyle(color:red,fontWeight:FontWeight.bold)),
       content:const Text('عذراً، الكمية المطلوبة غير متوفرة في المخزن حالياً.',textAlign:TextAlign.center),
@@ -539,8 +549,8 @@ class _InvoiceState extends State<MobileInvoice>{
       key:ValueKey(tapped==p?pulse:0),duration:const Duration(milliseconds:250),
       tween:Tween(begin:tapped==p?0.0:1.0,end:1.0),
       builder:(_,t,child)=>Opacity(opacity:(t<.4?1-.7*t/.4:.3+.7*(t-.4)/.6).clamp(0.0,1.0).toDouble(),child:child),
-      child:Card(elevation:0,margin:EdgeInsets.all(3/density),clipBehavior:Clip.antiAlias,color:active?const Color(0xffe3f2fd):Colors.white,
-        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density),side:BorderSide(color:active?blue:const Color(0xffe0e0e0),width:(active?4:2)/density)),
+      child:Card(elevation:0,margin:EdgeInsets.all(3/density),clipBehavior:Clip.antiAlias,color:active?highlight:panel,
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(20/density),side:BorderSide(color:active?blue:border,width:(active?4:2)/density)),
         child:InkWell(onTap:(){
           final box=c.findRenderObject() as RenderBox;
           addOne(p,box.localToGlobal(box.size.center(Offset.zero)));
@@ -551,13 +561,13 @@ class _InvoiceState extends State<MobileInvoice>{
               final long=titleOf(p).length>10;
               return FittedBox(fit:BoxFit.scaleDown,child:SizedBox(width:max(box.maxWidth,long?titleOf(p).length*4.8:box.maxWidth),
                 child:Text(titleOf(p),textAlign:TextAlign.center,maxLines:long?2:1,overflow:TextOverflow.ellipsis,
-                  style:TextStyle(height:1.12,color:const Color(0xff45474a),fontWeight:FontWeight.bold,fontSize:long?11:14))));
+                  style:TextStyle(height:1.12,color:scheme.onSurface,fontWeight:FontWeight.bold,fontSize:long?11:14))));
             }))),
             SizedBox(height:19,child:FittedBox(fit:BoxFit.scaleDown,child:Text(money(p['units'][0]['price']),
-              style:const TextStyle(color:Color(0xfff44336),fontWeight:FontWeight.bold,fontSize:11))))
+              style:TextStyle(color:priceInk,fontWeight:FontWeight.bold,fontSize:11))))
           ]))),
           if(active)Positioned(top:2,left:2,child:Container(width:30,height:30,alignment:Alignment.center,
-            decoration:BoxDecoration(color:const Color(0xff25d366),shape:BoxShape.circle,border:Border.all(color:Colors.white,width:3/density)),
+            decoration:BoxDecoration(color:const Color(0xff08784d),shape:BoxShape.circle,border:Border.all(color:Colors.white,width:3/density)),
             child:FittedBox(fit:BoxFit.scaleDown,child:Text(count.toString().replaceFirst(RegExp(r'\.0$'),''),
               style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.bold)))))
         ])))));
@@ -572,11 +582,11 @@ class _InvoiceState extends State<MobileInvoice>{
         builder:(_,t,child)=>Opacity(opacity:t<.4?1-.7*t/.4:.3+.7*(t-.4)/.6,child:child),
         child:InkWell(onTap:()=>setState((){category=cat;categoryPulse++;}),
         child:AnimatedContainer(duration:const Duration(milliseconds:180),padding:const EdgeInsets.symmetric(vertical:4),
-          decoration:BoxDecoration(color:category==cat?Colors.white:Colors.transparent,borderRadius:BorderRadius.circular(20/density),
-            border:Border.all(width:3/density,color:category==cat?const Color(0xffe0e0e0):Colors.transparent)),
+          decoration:BoxDecoration(color:category==cat?panel:Colors.transparent,borderRadius:BorderRadius.circular(20/density),
+            border:Border.all(width:3/density,color:category==cat?border:Colors.transparent)),
           child:Column(children:[
             roundImage(cat=='الكل'?const Icon(Icons.apps,color:primary,size:32):glyph('hide_image_round',48),60),
-            Text(cat,textAlign:TextAlign.center,style:const TextStyle(fontSize:11,color:Colors.black))
+            Text(cat,textAlign:TextAlign.center,style:TextStyle(fontSize:11,color:scheme.onSurface))
           ]))))
     ])),
     Expanded(child:rows.isEmpty?Center(child:items.isEmpty&&!busy?TextButton(onPressed:load,child:const Text('تحديث الأصناف')):Text(busy?'':'لا توجد أصناف مطابقة')):
@@ -594,8 +604,8 @@ class _InvoiceState extends State<MobileInvoice>{
       rows.sort((a,b)=>b['stats'][stat].compareTo(a['stats'][stat]));
     }
     Widget box(String label,String value,{bool editable=false}) {
-      final style=TextStyle(color:label=='بعد الخصم'?const Color(0xfff44336):
-        label=='الإجمالي قبل الخصم'?const Color(0xff3f51b5):label=='الفاتورة'?Colors.grey:Colors.black,
+      final style=TextStyle(color:label=='بعد الخصم'?priceInk:
+        label=='الإجمالي قبل الخصم'?(dark?const Color(0xffaabfff):const Color(0xff3f51b5)):label=='الفاتورة'?scheme.onSurfaceVariant:scheme.onSurface,
         fontSize:editable||label=='الإجمالي قبل الخصم'?11:12,
         fontWeight:label=='الفاتورة'?FontWeight.normal:FontWeight.bold);
       final decoration=InputDecoration(isDense:true,label: FittedBox(fit:BoxFit.scaleDown,child:Text(label)),
@@ -609,17 +619,22 @@ class _InvoiceState extends State<MobileInvoice>{
     return PopScope(canPop:!scanning&&!busy&&!locked&&cart.isEmpty,onPopInvokedWithResult:(did,result)async{
       if(!did&&scanning){scan();return;}
       if(!did&&!busy&&await confirm('مغادرة الفاتورة',locked?'تحقق من أودو قبل إنشاء فاتورة أخرى.':'سيتم تجاهل السلة الحالية.','مغادرة')&&mounted)Navigator.pop(context);
-    },child:Theme(data:ThemeData.light().copyWith(colorScheme:ColorScheme.fromSeed(seedColor:primary).copyWith(primary:primary,secondary:const Color(0xffef9745))),child:Scaffold(resizeToAvoidBottomInset:false,
-      backgroundColor:const Color(0xfff7f8fc),body:Stack(children:[
+    },child:Theme(data:ThemeData(
+      brightness:scheme.brightness,
+      colorScheme:ColorScheme.fromSeed(seedColor:primary,brightness:scheme.brightness)
+        .copyWith(primary:dark?const Color(0xffa4c9ff):primary,secondary:const Color(0xffef9745))),
+      child:Scaffold(resizeToAvoidBottomInset:false,
+      backgroundColor:invoiceSurface,body:Stack(children:[
       SafeArea(child:Column(children:[
         if(busy)const LinearProgressIndicator(),
         if(locked&&!busy)Wrap(children:[TextButton(onPressed:save,child:const Text('إعادة المحاولة بنفس الرقم')),
           TextButton(onPressed:()async{if(await confirm('تحقّق من أودو','قد تكون المسودة محفوظة. هل تحققت من عدم وجودها؟','نعم')&&mounted)setState((){pending=null;resetPricing();});},child:const Text('تصحيح البيانات'))]),
         if(!locked&&customer!=null&&cart.isNotEmpty)Padding(
           padding:const EdgeInsets.fromLTRB(10,4,10,0),
-          child:Material(color:reviewedPriceList==null?const Color(0xfffff3e0):const Color(0xffe2f4e9),
+          child:Material(color:dark?(reviewedPriceList==null?const Color(0xff46361d):const Color(0xff13382d)):
+              (reviewedPriceList==null?const Color(0xfffff3e0):const Color(0xffe2f4e9)),
             borderRadius:BorderRadius.circular(10),child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
-              Icon(reviewedPriceList==null?Icons.info_outline:Icons.check_circle_outline,size:18,color:const Color(0xff12654c)),
+              Icon(reviewedPriceList==null?Icons.info_outline:Icons.check_circle_outline,size:18,color:savings),
               const SizedBox(width:6),
               Expanded(child:Text(reviewedPriceList==null?'أسعار مبدئية · راجع سعر العميل':
                 reviewedPriceList!.isEmpty?'تمت مراجعة السعر الأساسي':'قائمة: $reviewedPriceList',
@@ -651,9 +666,9 @@ class _InvoiceState extends State<MobileInvoice>{
                   FilledButton(onLongPress:()=>showDialog<void>(context:context,builder:(c)=>AlertDialog(
                     title:const Text('ملاحظة'),content:TextField(controller:note,maxLength:500,maxLines:4),
                     actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('تم'))])),
-                    style:FilledButton.styleFrom(backgroundColor:const Color(0xff336192),minimumSize:const Size(70,40),shape:const StadiumBorder(),
+                    style:FilledButton.styleFrom(backgroundColor:const Color(0xff336192),foregroundColor:Colors.white,minimumSize:const Size(70,40),shape:const StadiumBorder(),
                     padding:const EdgeInsets.all(8)),onPressed:save,child:const Text('حفظ',style:TextStyle(fontSize:12,fontWeight:FontWeight.bold))),
-                  Expanded(child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xff336192),minimumSize:const Size(0,40),padding:const EdgeInsets.symmetric(horizontal:6),shape:const StadiumBorder()),onPressed:chooseCustomer,child:Text(customer?['name']??'اسم العميل',maxLines:1,
+                  Expanded(child:FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xff336192),foregroundColor:Colors.white,minimumSize:const Size(0,40),padding:const EdgeInsets.symmetric(horizontal:6),shape:const StadiumBorder()),onPressed:chooseCustomer,child:Text(customer?['name']??'اسم العميل',maxLines:1,
                     overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,fontWeight:FontWeight.normal)))),
                   IconButton(tooltip:'تبديل البحث والفلاتر',padding:EdgeInsets.zero,icon:glyph('keyboar',48),
                     onPressed:(){FocusScope.of(context).unfocus();setState((){mode=(mode+1)%4;});}),
@@ -662,12 +677,12 @@ class _InvoiceState extends State<MobileInvoice>{
                 ])))
             ]))),
             AnimatedSize(duration:const Duration(milliseconds:200),child:Column(children:[
-              if(mode==0||mode==1)SizedBox(height:fieldHeight,child:Material(elevation:8,color:Colors.white,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(textDirection:TextDirection.ltr,children:[
+              if(mode==0||mode==1)SizedBox(height:fieldHeight,child:Material(elevation:8,color:panel,child:Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(textDirection:TextDirection.ltr,children:[
                 if(mode==1&&status.isNotEmpty)Expanded(child:TweenAnimationBuilder<int>(key:ValueKey(status),
                   tween:IntTween(begin:0,end:status.length),duration:Duration(milliseconds:30*status.length),
                   builder:(_,i,__)=>Text(status.substring(0,i),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)))),
                 Expanded(child:TextField(readOnly:dictating,controller:input,minLines:1,maxLines:5,maxLength:500,onChanged:(v)=>setState(()=>search=v.trim()),
-                  textDirection:TextDirection.rtl,style:const TextStyle(fontSize:15,color:Color(0xff2d3436)),
+                  textDirection:TextDirection.rtl,style:TextStyle(fontSize:15,color:scheme.onSurface),
                   decoration:InputDecoration(hintText:dictating?'تحدث الآن…':'اكتب اصنافك هنا واترك الباقي عليا',counterText:'',isDense:true,
                     contentPadding:EdgeInsets.all(12),border:OutlineInputBorder(borderRadius:BorderRadius.all(Radius.circular(24)))))),
                 const SizedBox(width:8),
@@ -689,7 +704,7 @@ class _InvoiceState extends State<MobileInvoice>{
           ]),
           AnimatedPositioned(left:8,right:8,top:scanning?upper+((mode==0||mode==1)?fieldHeight:0.0)+((mode==0||mode==2)?38.0:0.0):50.0,
             height:scanning?lower:cartHeight,curve:const Cubic(.2,.8,.2,1),duration:const Duration(milliseconds:550),
-            child:ColoredBox(color:const Color(0xfff7f8fc),child:AbsorbPointer(absorbing:dictating,child:ListView.builder(padding:const EdgeInsets.fromLTRB(8,6,8,8),key:basketKey,controller:listScroll,itemCount:cart.length,
+            child:ColoredBox(color:invoiceSurface,child:AbsorbPointer(absorbing:dictating,child:ListView.builder(padding:const EdgeInsets.fromLTRB(8,6,8,8),key:basketKey,controller:listScroll,itemCount:cart.length,
               findChildIndexCallback:(key){
                 if(key is! ObjectKey)return null;
                 final i=cart.indexWhere((line)=>identical(line,key.value));
@@ -707,7 +722,8 @@ class _InvoiceState extends State<MobileInvoice>{
 // Original NewProject36 VectorDrawable contours in their 24-unit viewport.
 class _InvoiceGlyph extends CustomPainter {
   final String name;
-  const _InvoiceGlyph(this.name);
+  final Color? tint;
+  const _InvoiceGlyph(this.name, this.tint);
   @override void paint(Canvas canvas,Size size){
     canvas.scale(size.width/24,size.height/24);
     switch(name){
@@ -757,7 +773,7 @@ class _InvoiceGlyph extends CustomPainter {
           ..lineTo(17.3,13.58)
           ..lineTo(17.3,13.58)
           ..close()
-        ,Paint()..color=const Color(0xff9E9E9E));
+        ,Paint()..color=tint ?? const Color(0xff9E9E9E));
         break;
       case 'hide_image_round':
         canvas.drawPath(Path()
@@ -789,7 +805,7 @@ class _InvoiceGlyph extends CustomPainter {
           ..lineTo(14.17,17.0)
           ..lineTo(7.0,17.0)
           ..close()
-        ,Paint()..color=const Color(0xff9E9E9E));
+        ,Paint()..color=tint ?? const Color(0xff9E9E9E));
         break;
       case 'keyboar':
         canvas.drawPath(Path()
@@ -807,7 +823,7 @@ class _InvoiceGlyph extends CustomPainter {
           ..cubicTo(17.5824,6.147,17.4771,5.8949,17.29,5.71)
           ..lineTo(17.29,5.71)
           ..close()
-        ,Paint()..color=const Color(0xff616161));
+        ,Paint()..color=tint ?? const Color(0xff616161));
         canvas.drawPath(Path()
           ..moveTo(17.29,12.3)
           ..cubicTo(17.1032,12.1128,16.8495,12.0076,16.585,12.0076)
@@ -822,7 +838,7 @@ class _InvoiceGlyph extends CustomPainter {
           ..cubicTo(17.6822,13.31,17.6777,12.6845,17.29,12.3)
           ..lineTo(17.29,12.3)
           ..close()
-        ,Paint()..color=const Color(0xff616161));
+        ,Paint()..color=tint ?? const Color(0xff616161));
         break;
       case 'barcode_round2':
         canvas.drawPath(Path()
@@ -874,7 +890,7 @@ class _InvoiceGlyph extends CustomPainter {
           ..lineTo(21.0,18.0)
           ..lineTo(21.0,6.0)
           ..close()
-        ,Paint()..color=const Color(0xff212121));
+        ,Paint()..color=tint ?? const Color(0xff212121));
         break;
       case 'send_round1':
         canvas.drawPath(Path()
@@ -894,7 +910,7 @@ class _InvoiceGlyph extends CustomPainter {
           ..cubicTo(2.01,20.2,2.74,20.69,3.4,20.4)
           ..lineTo(3.4,20.4)
           ..close()
-        ,Paint()..color=const Color(0xff424242));
+        ,Paint()..color=tint ?? const Color(0xff424242));
         break;
       case 'keyboard_voice_round':
         canvas.drawPath(Path()
@@ -922,11 +938,11 @@ class _InvoiceGlyph extends CustomPainter {
           ..cubicTo(18.5622,12.1064,18.3271,11.9999,18.08,12.0)
           ..lineTo(18.08,12.0)
           ..close()
-        ,Paint()..color=const Color(0xff424242));
+        ,Paint()..color=tint ?? const Color(0xff424242));
         break;
     }
   }
-  @override bool shouldRepaint(_InvoiceGlyph oldDelegate)=>name!=oldDelegate.name;
+  @override bool shouldRepaint(_InvoiceGlyph oldDelegate)=>name!=oldDelegate.name || tint!=oldDelegate.tint;
 }
 
 
@@ -1002,7 +1018,7 @@ class InvoiceCartUnitsDialog extends StatefulWidget {
 }
 
 class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
-  static const ink = Color(0xff12528e), green = Color(0xff009b73);
+  static const green = Color(0xff08784d);
   late final List<InvoiceUnitScale> scales = invoiceUnitScales(widget.units, widget.available);
   late final List<num?> values = invoiceCarryQuantities(widget.initial, widget.units, scales);
   late final List<TextEditingController> inputs = [
@@ -1074,6 +1090,9 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    final ink = dark ? const Color(0xffa4c9ff) : const Color(0xff12528e);
     final summary = [
       for (var i = 0; i < values.length; i++)
         if (quantity(i) > 0)
@@ -1087,7 +1106,7 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         scrollable: true,
-        backgroundColor: Colors.white,
+        backgroundColor: dark ? colors.surfaceContainer : Colors.white,
         insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
         titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
@@ -1096,14 +1115,14 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
         title: Text(widget.title, textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
         content: SizedBox(width: width - 24, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (widget.gift) const Text('كميات الهدية فقط', style: TextStyle(color: ink, fontWeight: FontWeight.bold)),
+          if (widget.gift) Text('كميات الهدية فقط', style: TextStyle(color: ink, fontWeight: FontWeight.bold)),
           Text(summary.isEmpty ? 'اسحب الدوائر لتحديد الكميات' : summary,
-            textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xffa52222))),
+            textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant)),
           const SizedBox(height: 5),
           Text('الإجمالي: ${widget.money(total)} ${widget.currency}',
-            style: const TextStyle(fontSize: 16, color: green, fontWeight: FontWeight.bold)),
+            style: TextStyle(fontSize: 16, color: dark ? colors.primary : green, fontWeight: FontWeight.bold)),
           if(widget.priceNote!=null)Text(widget.priceNote!,textAlign:TextAlign.center,
-            style:const TextStyle(fontSize:11,color:Colors.blueGrey)),
+            style:TextStyle(fontSize:11,color:colors.onSurfaceVariant)),
           const SizedBox(height: 10),
           SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(width: chartWidth,
             child: Column(children: [
@@ -1111,14 +1130,14 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                 for (var i = 0; i < widget.units.length; i++)
                   SizedBox(width: columnWidth, child: Column(children: [
                     Text(widget.units[i]['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: enabled(i) ? Colors.black87 : Colors.grey)),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: enabled(i) ? colors.onSurface : Colors.grey)),
                     Text('0–${ranges[i]}', style: TextStyle(fontSize: 14, color: enabled(i) ? ink : Colors.grey, fontWeight: FontWeight.w700)),
                     Text(widget.money(widget.units[i]['price'] as num), maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 10, color: Color(0xff64748b))),
+                      style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant)),
                   ])),
               ]),
               SizedBox(height: height, child: Stack(children: [
-                Positioned.fill(child: CustomPaint(painter: _QuantityChart(
+                Positioned.fill(child: CustomPaint(painter: _QuantityChart(ink: ink, tickColor: colors.onSurfaceVariant,
                   quantities: [for (var i = 0; i < values.length; i++) quantity(i)],
                   ranges: List.of(ranges), columnWidth: columnWidth))),
                 Positioned.fill(child: Row(children: [
@@ -1180,7 +1199,7 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
             const SizedBox(width: 8),
             Expanded(child: FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: green,
+              style: FilledButton.styleFrom(backgroundColor: green, foregroundColor: Colors.white,
                 minimumSize: const Size(0, 46), shape: const StadiumBorder()),
               onPressed: valid ? () => Navigator.pop(context, values.cast<num>().toList()) : null,
               child: Text(selected == 0 ? 'حذف الكميات' : 'حفظ',
@@ -1196,7 +1215,8 @@ class _QuantityChart extends CustomPainter {
   final List<num> quantities;
   final List<int> ranges;
   final double columnWidth;
-  const _QuantityChart({required this.quantities, required this.ranges, required this.columnWidth});
+  final Color ink, tickColor;
+  const _QuantityChart({required this.ink, required this.tickColor, required this.quantities, required this.ranges, required this.columnWidth});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1224,7 +1244,7 @@ class _QuantityChart extends CustomPainter {
         final y = bottom - (bottom - top) * tick / range;
         canvas.drawLine(Offset(x + 5, y), Offset(x + 9, y),
           Paint()..color = const Color(0xff8293a0)..strokeWidth = 1);
-        label('$tick', Offset(x + 20, y), 8, const Color(0xff52606d), maxWidth: 24);
+        label('$tick', Offset(x + 20, y), 8, tickColor, maxWidth: 24);
       }
       points.add(Offset(x, bottom - (bottom - top) * (quantities[i] / range).clamp(0.0, 1.0)));
     }
@@ -1237,12 +1257,12 @@ class _QuantityChart extends CustomPainter {
           path.lineTo(points[i].dx, points[i].dy);
         }
       }
-      canvas.drawPath(path, Paint()..color = const Color(0xff12528e)..strokeWidth = 3
+      canvas.drawPath(path, Paint()..color = ink..strokeWidth = 3
         ..style = PaintingStyle.stroke..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
     }
     for (var i = 0; i < points.length; i++) {
       final p = points[i];
-      canvas.drawCircle(p, 17, Paint()..color = ranges[i] == 0 ? const Color(0xffd0d3d8) : quantities[i] == 0 ? const Color(0xff8da7c3) : const Color(0xff12528e));
+      canvas.drawCircle(p, 17, Paint()..color = ranges[i] == 0 ? const Color(0xff67727c) : quantities[i] == 0 ? const Color(0xff476782) : const Color(0xff12528e));
       canvas.drawCircle(p, 17, Paint()..color = Colors.white..strokeWidth = 1.3..style = PaintingStyle.stroke);
       label(quantities[i].toString().replaceFirst(RegExp(r'\.0$'), ''), p, 12, Colors.white, maxWidth: 31);
     }

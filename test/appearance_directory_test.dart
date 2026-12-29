@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:matjari_merchant/chat/merchant_operations_page.dart';
 import 'package:matjari_merchant/chat/odoo_discuss.dart';
+import 'package:matjari_merchant/chat/mobile_invoice.dart';
 import 'package:matjari_merchant/main.dart';
 import 'package:matjari_merchant/ui/appearance.dart';
 
@@ -11,6 +12,13 @@ class _Manager extends OdooDiscuss {
   _Manager() : super('http://127.0.0.1:8070') {
     workspace = (id: 7, name: 'متجر', manager: true, invoice: true);
   }
+
+  @override
+  Future<Map> saleList({bool customers = false, String query = '', int after = 0}) async =>
+      {'company': 7, 'currency': 'YER', 'more': false, 'rows': customers
+          ? [{'id': 5, 'name': 'عميل الاختبار'}]
+          : [{'id': 1, 'name': 'طحين', 'stock': 6, 'category': 'مواد غذائية',
+              'units': [{'id': 2, 'name': 'كيس', 'factor': 1, 'price': 100}]}]};
 
   bool purchasing = true;
   int calls = 0;
@@ -84,6 +92,34 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('Night invoice and customer picker use dark surfaces', (t) async {
+    t.view.physicalSize = const Size(1080, 2280);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final api = _Manager();
+    addTearDown(api.close);
+    await t.pumpWidget(MaterialApp(theme: matjariTheme(Brightness.dark),
+      home: Directionality(textDirection: TextDirection.rtl, child: MobileInvoice(api))));
+    await t.pumpAndSettle();
+    expect(Theme.of(t.element(find.text('طحين'))).brightness, Brightness.dark);
+    expect(t.widget<Scaffold>(find.byType(Scaffold)).backgroundColor!.computeLuminance(),
+      lessThan(.2));
+    await t.tap(find.text('اسم العميل'));
+    await t.pumpAndSettle();
+    final client = find.text('عميل الاختبار');
+    expect(Theme.of(t.element(client)).brightness, Brightness.dark);
+    await t.tap(client);
+    await t.pumpAndSettle();
+    expect(find.text('عميل الاختبار'), findsOneWidget);
+    await t.longPress(find.text('طحين'));
+    await t.pumpAndSettle();
+    expect(find.text('كيس'), findsOneWidget);
+    expect(t.widget<AlertDialog>(find.byType(AlertDialog)).backgroundColor!.computeLuminance(),
+      lessThan(.2));
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('Merchant search stays local and respects capability changes in RTL', (t) async {
     t.view.physicalSize = const Size(320, 568);
     t.view.devicePixelRatio = 1;
@@ -127,7 +163,7 @@ void main() {
 }
 
 class _SettingsForm extends StatelessWidget {
-  const _SettingsForm({super.key});
+  const _SettingsForm();
 
   @override
   Widget build(BuildContext context) => ListView(children: const [

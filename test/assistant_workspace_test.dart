@@ -20,9 +20,11 @@ class _Cart extends FakeShoppingAssistant implements RemoteOrderService {
 class _External extends OdooDiscuss {
   _External():super('http://127.0.0.1:8070');
   final sent=<String>[];
-  @override Future<String?> suggestAssistantTool(String text) async {
+  @override Future<Object?> composeAssistant(String text, List<String> contextLines) async =>
+    {'text':'مساعدة محلية', 'fields':[], 'actions':[]};
+  @override Future<Object?> gemini(String text, {bool shopping = false}) async {
     sent.add(text);
-    return 'family';
+    return {'text':'هل تريد فتح إدارة الأسرة؟', 'fields':[], 'actions':['family']};
   }
 }
 
@@ -46,12 +48,11 @@ void main(){
     expect(assistantSuggestion('submitRemoteOrder',service),isNull);
     expect(assistantSuggestion('/web/dataset/call_kw',service),isNull);
   });
-  testWidgets('example is editable and needs a merchant before looking up stock',(tester)async{
+  testWidgets('typed shopping list is editable and needs a merchant before looking up stock',(tester)async{
     final api=_Cart();
     await tester.pumpWidget(MaterialApp(home:AssistantChatPage(service:api)));
-    final example=find.text('جهّز قائمة مشتريات');
-    await tester.ensureVisible(example);
-    await tester.tap(example);await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'أشتي كيلو سكر');
+    await tester.enterText(find.byType(TextField), 'أشتي ٢ كيلو سكر وثلاث حبات حليب');
     expect(api.searches,isEmpty);
     await tester.tap(find.byTooltip('إرسال السؤال'));await tester.pumpAndSettle();
     expect(find.text('2 كيلو سكر'),findsOneWidget);
@@ -86,16 +87,21 @@ void main(){
     await tester.enterText(find.byType(TextField),'ساعدني في إدارة شؤون البيت');
     await tester.tap(find.byTooltip('إرسال السؤال'));await tester.pumpAndSettle();
     expect(api.sent,isEmpty);
-    final suggest=find.text('اقتراح عبر نموذج خارجي');
-    await tester.ensureVisible(suggest);
-    await tester.tap(suggest);await tester.pumpAndSettle();
+    await tester.tap(find.text('Gemini'));await tester.pumpAndSettle();
     await tester.tap(find.text('إلغاء'));await tester.pumpAndSettle();
     expect(api.sent,isEmpty);
-    await tester.tap(suggest);await tester.pumpAndSettle();
-    await tester.tap(find.text('إرسال هذه الرسالة'));await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField),'رسالة محلية بعد الإلغاء');
+    await tester.tap(find.byTooltip('إرسال السؤال'));await tester.pumpAndSettle();
+    expect(api.sent,isEmpty);
+    await tester.tap(find.text('Gemini'));await tester.pumpAndSettle();
+    await tester.tap(find.text('تفعيل'));await tester.pumpAndSettle();
+    expect(api.sent,isEmpty);
+    await tester.enterText(find.byType(TextField),'ساعدني في إدارة شؤون البيت');
+    await tester.tap(find.byTooltip('إرسال السؤال'));await tester.pumpAndSettle();
     expect(api.sent,['ساعدني في إدارة شؤون البيت']);
+    await tester.tap(find.text('Gemini ✓'));await tester.pumpAndSettle();
     expect(find.text('فتح أسرتي'),findsNothing);
-    await tester.tap(find.text('أداة مقترحة · اضغط لفتحها'));await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ActionChip, 'أسرتي'));await tester.pumpAndSettle();
     expect(find.text('فتح أسرتي'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
