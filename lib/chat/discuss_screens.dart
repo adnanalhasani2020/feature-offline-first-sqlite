@@ -1,4 +1,5 @@
 import 'work_page.dart';
+import 'mobile_tools.dart' show ToolState;
 import 'team_page.dart';
 import 'mobile_invoice.dart';
 import 'dart:async';
@@ -49,6 +50,8 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   bool busy = false, more = true, leaving = false;
   int offset = 0;
   int destination = 0;
+  final visitedTabs = <int>{0};
+  final marketKey = GlobalKey<_MarketPanelState>();
   bool get platform => widget.service is OdooDiscuss;
   bool get showingChats => !platform || destination == 3;
   late final _PlatformFavorites shortcuts;
@@ -86,7 +89,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     if (!mounted || !showingChats || !foreground || leaving) return;
     debounce ??= Timer(const Duration(milliseconds: 700), () {
       debounce = null;
-      if (!mounted || !foreground || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!mounted || !showingChats || !foreground || ModalRoute.of(context)?.isCurrent != true) return;
       if (busy) {scheduleRefresh(); return;}
       // Do not silently discard pages the user explicitly loaded. Manual
       // refresh still refreshes the selected inbox when requested.
@@ -128,9 +131,10 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
   }
   Future<void> navigate(int index) async {
     if (!platform || leaving || opening || index == destination) return;
-    setState(() => destination = index);
-    if (index == 3) await refresh();
-    if (index == 1 || index == 4) reloadWorkspaces();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final firstVisit = !visitedTabs.contains(index);
+    setState(() { destination = index; visitedTabs.add(index); });
+    if (index == 3 && firstVisit) await refresh();
   }
   Future<List<_Workspace>> fetchWorkspaces(OdooDiscuss api) {
     final result = api.workspaces();
@@ -167,7 +171,10 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     } finally {
       api.workspace = null;
       opening = false;
-      if (mounted && showingChats && !leaving) unawaited(refresh());
+      if (mounted && !leaving) {
+        if (showingChats) unawaited(refresh());
+        if (shortcut.company != null || shortcut.id == 'invitations') reloadWorkspaces();
+      }
     }
   }
   Future<void> logout() async {
@@ -213,7 +220,11 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
         }, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
         ],
         if (!platform) IconButton(onPressed: leaving ? null : logout, tooltip: 'خروج', icon: const Icon(Icons.logout)),
-        if (platform && !showingChats) IconButton(onPressed: leaving ? null : reloadWorkspaces, tooltip: 'تحديث جهات العمل', icon: const Icon(Icons.refresh)),
+        if (platform && !showingChats && destination != 0) IconButton(
+          onPressed: leaving ? null : () {
+            if (destination == 2) { marketKey.currentState?.refresh(); }
+            else { reloadWorkspaces(); }
+          }, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
       ]),
       drawer: platform ? _PlatformDrawer(state: this, api: widget.service as OdooDiscuss) : null,
       bottomNavigationBar: platform ? NavigationBar(
@@ -226,9 +237,14 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
             child: const Icon(Icons.add_comment_outlined))
         : FloatingActionButton.extended(onPressed: leaving || busy ? null : newConversation,
             icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
-      body: !showingChats ? _PlatformPanel(state: this, api: widget.service as OdooDiscuss,
-          key: ValueKey(destination)) :
-        platform ? _UnifiedInbox(key: inboxKey, state: this, api: widget.service as OdooDiscuss) :
+      body: platform ? IndexedStack(index: destination, children: [
+        for (var i = 0; i < _platformTabs.length; i++)
+          if (!visitedTabs.contains(i)) const SizedBox.shrink()
+          else TickerMode(enabled: i == destination, child:
+            i == 3 ? _UnifiedInbox(key: inboxKey, state: this, api: widget.service as OdooDiscuss)
+            : i == 2 ? _MarketPanel(key: marketKey, state: this, api: widget.service as OdooDiscuss)
+            : _PlatformPanel(key: ValueKey(i), destination: i, state: this, api: widget.service as OdooDiscuss)),
+      ]) :
         SafeArea(child: Column(children: [
         Padding(padding: const EdgeInsets.all(12), child: TextField(
           onChanged: (s) => setState(() => search = s),

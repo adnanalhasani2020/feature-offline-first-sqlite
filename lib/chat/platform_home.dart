@@ -48,6 +48,19 @@ class _PlatformFavorites extends ValueNotifier<Set<String>> {
       return false;
     } finally { saving = false; }
   }
+  Future<bool> reorder(List<String> ids) async {
+    if (!ready || disposed || saving || ids.toSet().length != ids.length ||
+        !ids.every(value.contains)) return false;
+    final next = {...ids, ...value};
+    saving = true;
+    try {
+      if (key != null) await storage.write(key: key!, value: jsonEncode(next.toList()));
+      if (!disposed) value = next;
+      return true;
+    } catch (_) {
+      return false;
+    } finally { saving = false; }
+  }
   @override void dispose() { disposed = true; super.dispose(); }
 }
 
@@ -112,10 +125,10 @@ List<_ScreenShortcut> _companyScreens(OdooDiscuss api, _Workspace w) {
 }
 
 class _ShortcutTile extends StatelessWidget {
-  const _ShortcutTile(this.state, this.item, {this.grid = false, this.drawer = false});
+  const _ShortcutTile(this.state, this.item, {this.grid = false, this.drawer = false, this.plain = false});
   final _InboxState state;
   final _ScreenShortcut item;
-  final bool grid, drawer;
+  final bool grid, drawer, plain;
   @override Widget build(BuildContext context) => ValueListenableBuilder<Set<String>>(
     valueListenable: state.shortcuts,
     builder: (context, favorites, _) {
@@ -134,7 +147,7 @@ class _ShortcutTile extends StatelessWidget {
             const SnackBar(content: Text('تعذر حفظ المفضلة. حاول مجددًا.')));
         },
       );
-      return Card(child: grid ? InkWell(
+      final content = grid ? InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: open,
         child: Padding(padding: const EdgeInsets.all(8), child: Column(children: [
@@ -150,7 +163,8 @@ class _ShortcutTile extends StatelessWidget {
         leading: CircleAvatar(child: Icon(item.icon)),
         title: Text(item.title), subtitle: item.detail == null ? null : Text(item.detail!),
         onTap: open, trailing: icon,
-      ));
+      );
+      return plain ? content : Card(child: content);
     });
 
 }
@@ -163,7 +177,7 @@ class _WorkspaceList extends StatelessWidget {
   @override Widget build(BuildContext context) => FutureBuilder<List<_Workspace>>(
     future: state.workspaces,
     builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
+      if (snapshot.connectionState != ConnectionState.done && !snapshot.hasData) {
         return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
       }
       if (snapshot.hasError) return Column(children: [
@@ -176,63 +190,122 @@ class _WorkspaceList extends StatelessWidget {
 }
 
 class _PlatformPanel extends StatelessWidget {
-  const _PlatformPanel({super.key, required this.state, required this.api});
+  const _PlatformPanel({super.key, required this.destination, required this.state, required this.api});
+  final int destination;
   final _InboxState state;
   final OdooDiscuss api;
+
+  Future<void> _arrange(BuildContext context, List<_ScreenShortcut> pinned) async {
+    final items = [...pinned];
+    final result = await showModalBottomSheet<List<String>>(context: context, isScrollControlled: true,
+      showDragHandle: true, builder: (sheet) => StatefulBuilder(builder: (context, update) => SafeArea(
+        child: SizedBox(height: MediaQuery.sizeOf(context).height * .68, child: Column(children: [
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(children: [
+            const Expanded(child: Text('ترتيب المفضلة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18))),
+            FilledButton(onPressed: () => Navigator.pop(sheet, items.map((s) => s.id).toList()), child: const Text('حفظ')),
+          ])),
+          const SizedBox(height: 8),
+          Expanded(child: ReorderableListView.builder(
+            buildDefaultDragHandles: false, itemCount: items.length,
+            onReorder: (from, to) => update(() { if (to > from) to--; items.insert(to, items.removeAt(from)); }),
+            itemBuilder: (context, index) => ListTile(key: ValueKey(items[index].id),
+              leading: Icon(items[index].icon), title: Text(items[index].title), subtitle: items[index].detail == null ? null : Text(items[index].detail!),
+              trailing: ReorderableDragStartListener(index: index,
+                child: const Padding(padding: EdgeInsets.all(12), child: Icon(Icons.drag_handle))),
+            ),
+          )),
+        ])),
+      )));
+    if (result != null) {
+      final ok = await state.shortcuts.reorder(result);
+      if (!ok && context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر حفظ الترتيب. حاول مجددًا.')));
+    }
+  }
+
   @override Widget build(BuildContext context) {
     final personal = _personalScreens(api);
+    final theme = Theme.of(context), colors = theme.colorScheme;
     _ScreenShortcut get(String id) => personal.firstWhere((s) => s.id == id);
-    Widget items(List<String> ids) => Column(children: [
-      for (final id in ids) _ShortcutTile(state, get(id)),
-    ]);
-    Widget section(String title) => Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
-      child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)));
-    if (state.destination == 2) return _MarketPanel(state: state, api: api);
-    return SafeArea(child: ListView(padding: const EdgeInsets.all(12), children: [
-      if (state.destination == 0) ...[
-        Card(color: Theme.of(context).colorScheme.primaryContainer, child: const ListTile(
-          leading: CircleAvatar(radius: 25, child: Icon(Icons.person_outline)),
-          title: Text('حسابي الشخصي', style: TextStyle(fontWeight: FontWeight.bold)),
-          subtitle: Text('إدارة هويتي وأمان حسابي في متجري'),
-        )),
-        section('الحساب والأسرة'),
-        items(['identity', 'family', 'address']),
-        section('الإعدادات والخدمات الشخصية'),
-        items(['credit', 'services', 'invitations', 'account-requests']),
-        Card(child: ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('اتصال الخادم'),
-          subtitle: Text(api.origin.origin, textDirection: TextDirection.ltr))),
-        Card(child: ListTile(leading: const Icon(Icons.logout), title: const Text('تسجيل الخروج'),
-          onTap: state.leaving ? null : state.logout)),
+    Widget items(List<String> ids) => Card(child: Column(children: [
+      for (var i = 0; i < ids.length; i++) ...[
+        if (i > 0) const Divider(height: 1, indent: 16, endIndent: 16),
+        _ShortcutTile(state, get(ids[i]), plain: true),
       ],
-      if (state.destination == 1) _WorkspaceList(state, (rows) {
+    ]));
+    Widget section(String title) => Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+      child: Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)));
+    return SafeArea(child: ListView(key: PageStorageKey('platform-tab-$destination'),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 20), children: [
+      if (destination == 0) ...[
+        Card(color: colors.primaryContainer, child: Padding(padding: const EdgeInsets.all(18),
+          child: Row(children: [
+            CircleAvatar(radius: 30, backgroundColor: colors.primary,
+              foregroundColor: colors.onPrimary, child: const Icon(Icons.person_outline, size: 30)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(api.accountName ?? 'حسابي الشخصي', style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.bold, color: colors.onPrimaryContainer)),
+              const SizedBox(height: 4),
+              Text('حساب متجري الموحد', style: TextStyle(color: colors.onPrimaryContainer)),
+            ])),
+            IconButton(tooltip: 'إدارة هويتي', onPressed: () => state.openShortcut(get('identity')),
+              icon: Icon(Icons.chevron_left, color: colors.onPrimaryContainer)),
+          ]))),
+        section('حسابي والأسرة'),
+        items(['identity', 'family', 'address']),
+        section('الحسابات والخدمات'),
+        items(['credit', 'services', 'invitations', 'account-requests']),
+        section('إعدادات التطبيق'),
+        Card(child: ExpansionTile(
+          leading: const Icon(Icons.settings_outlined), title: const Text('الاتصال المتقدم'),
+          children: [ListTile(leading: const Icon(Icons.dns_outlined), title: const Text('عنوان الخادم'),
+            subtitle: SelectableText(api.origin.origin, textDirection: TextDirection.ltr))],
+        )),
+        Card(child: ListTile(leading: Icon(Icons.logout, color: colors.error),
+          title: Text('تسجيل الخروج', style: TextStyle(color: colors.error)),
+          onTap: state.leaving ? null : () async {
+            final confirmed = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+              title: const Text('تسجيل الخروج؟'),
+              content: const Text('ستحتاج إلى تسجيل الدخول مجددًا لاستخدام حسابك.'),
+              actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('خروج'))],
+            ));
+            if (confirmed == true && context.mounted) await state.logout();
+          })),
+      ],
+      if (destination == 1) _WorkspaceList(state, (rows) {
         final managed = rows.where((w) => w.manager).toList();
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (managed.isEmpty) const Padding(padding: EdgeInsets.all(24),
-            child: Text('لا توجد مشاريع لديك صلاحية إدارتها. جهات العمل الأخرى في القائمة الجانبية.')),
-          for (final w in managed) Card(child: ExpansionTile(
-            key: ValueKey(w.id), leading: const CircleAvatar(child: Icon(Icons.storefront_outlined)),
-            title: Text(w.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-            subtitle: const Text('إدارة المشروع'),
-            children: [for (final item in _companyScreens(api, w)) _ShortcutTile(state, item)],
-          )),
+          if (managed.isEmpty) _PlatformEmpty(icon: Icons.storefront_outlined,
+            title: 'لا توجد مشاريع تديرها', detail: 'تظهر جهات العمل التي تديرها هنا. جهات توظيفك في القائمة الجانبية.'),
+          for (final w in managed) _ProjectCard(key: ValueKey(w.id), state: state, workspace: w, api: api),
         ]);
       }),
-      if (state.destination == 4) ValueListenableBuilder<Set<String>>(
+      if (destination == 4) ValueListenableBuilder<Set<String>>(
         valueListenable: state.shortcuts,
         builder: (context, saved, _) => _WorkspaceList(state, (rows) {
-          final available = [...personal, for (final w in rows) ..._companyScreens(api, w)];
-          final pinned = available.where((s) => saved.contains(s.id)).toList();
+          final available = {for (final s in [...personal, for (final w in rows) ..._companyScreens(api, w)]) s.id: s};
+          final pinned = [for (final id in saved) if (available[id] != null) available[id]!];
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (pinned.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text(
-              'أضف الشاشات بالضغط على النجمة بجانب اسمها لتظهر هنا.')),
-            if (pinned.isNotEmpty) LayoutBuilder(builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 600 ? 4 : constraints.maxWidth >= 340 ? 3 : 2;
-              final width = (constraints.maxWidth - (columns-1)*8)/columns;
-              return Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final item in pinned) SizedBox(width: width, child: _ShortcutTile(state, item, grid: true)),
-              ]);
-            }),
-            if (saved.any((id) => !available.any((s) => s.id == id)))
+            if (pinned.isEmpty) const _PlatformEmpty(icon: Icons.star_border,
+              title: 'مفضلتك تبدأ هنا', detail: 'اضغط النجمة بجانب أي شاشة لإضافتها إلى اختصاراتك.'),
+            if (pinned.isNotEmpty) ...[
+              Row(children: [
+                Expanded(child: Text('${pinned.length} اختصار', style: theme.textTheme.titleMedium)),
+                TextButton.icon(onPressed: pinned.length < 2 ? null : () => _arrange(context, pinned),
+                  icon: const Icon(Icons.swap_vert), label: const Text('ترتيب')),
+              ]),
+              LayoutBuilder(builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 600 ? 4 : constraints.maxWidth >= 340 ? 3 : 2;
+                final width = (constraints.maxWidth - (columns-1)*8)/columns;
+                return Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final item in pinned) SizedBox(width: width, child: _ShortcutTile(state, item, grid: true)),
+                ]);
+              }),
+            ],
+            if (!state.shortcuts.ready) const Padding(padding: EdgeInsets.all(12), child: Text('تعذر تحميل المفضلة المحفوظة أو لا تزال قيد التحميل.')),
+            if (saved.any((id) => !available.containsKey(id)))
               const Text('بعض الشاشات غير متاحة بحسب صلاحياتك الحالية.'),
           ]);
         }, showPersonalOnError: true),
@@ -241,8 +314,77 @@ class _PlatformPanel extends StatelessWidget {
   }
 }
 
+class _PlatformEmpty extends StatelessWidget {
+  const _PlatformEmpty({required this.icon, required this.title, required this.detail});
+  final IconData icon;
+  final String title, detail;
+  @override Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24), child: Column(children: [
+      Icon(icon, size: 42, color: Theme.of(context).colorScheme.primary),
+      const SizedBox(height: 10),
+      Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height: 6),
+      Text(detail, textAlign: TextAlign.center),
+    ]),
+  );
+}
+
+class _ProjectCard extends StatelessWidget {
+  const _ProjectCard({super.key, required this.state, required this.workspace, required this.api});
+  final _InboxState state;
+  final _Workspace workspace;
+  final OdooDiscuss api;
+  @override Widget build(BuildContext context) {
+    final screens = _companyScreens(api, workspace);
+    final colors = Theme.of(context).colorScheme;
+    final byId = {for (final s in screens) s.id.split(':').last: s};
+    final quick = [for (final id in ['invoice', 'dashboard', 'stock', 'customers']) if (byId[id] != null) byId[id]!];
+    return Card(clipBehavior: Clip.antiAlias, margin: const EdgeInsets.only(bottom: 12), child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Material(color: colors.primaryContainer, child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        leading: CircleAvatar(backgroundColor: colors.primary, foregroundColor: colors.onPrimary,
+          child: const Icon(Icons.storefront_outlined)),
+        title: Text(workspace.name, style: TextStyle(color: colors.onPrimaryContainer, fontWeight: FontWeight.bold)),
+        subtitle: Text('إدارة المشروع', style: TextStyle(color: colors.onPrimaryContainer)),
+        trailing: Icon(Icons.chevron_left, color: colors.onPrimaryContainer),
+        onTap: () => state.openShortcut(byId['dashboard']!),
+      )),
+      Padding(padding: const EdgeInsets.all(10), child: LayoutBuilder(builder: (context, c) {
+        final cols = c.maxWidth >= 350 ? 4 : 2;
+        final width = (c.maxWidth - (cols - 1) * 8) / cols;
+        return Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final item in quick) SizedBox(width: width, child: _ActionTile(
+            icon: item.icon, title: item.title, onTap: () => state.openShortcut(item))),
+        ]);
+      })),
+      const Divider(height: 1),
+      ExpansionTile(key: PageStorageKey('project-tools-${workspace.id}'), title: const Text('كل أدوات المشروع'),
+        leading: const Icon(Icons.apps), children: [
+          for (final item in screens) _ShortcutTile(state, item, plain: true),
+        ]),
+    ]));
+  }
+}
+
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({required this.icon, required this.title, required this.onTap});
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  @override Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(color: colors.surfaceContainerHighest.withValues(alpha: .45), borderRadius: BorderRadius.circular(16),
+      child: InkWell(borderRadius: BorderRadius.circular(16), onTap: onTap,
+        child: Padding(padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4), child: Column(children: [
+          Icon(icon, color: colors.primary, size: 26), const SizedBox(height: 6),
+          Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelMedium),
+        ]))));
+  }
+}
+
 class _MarketPanel extends StatefulWidget {
-  const _MarketPanel({required this.state, required this.api});
+  const _MarketPanel({super.key, required this.state, required this.api});
   final _InboxState state;
   final OdooDiscuss api;
   @override State<_MarketPanel> createState() => _MarketPanelState();
@@ -250,9 +392,17 @@ class _MarketPanel extends StatefulWidget {
 class _MarketPanelState extends State<_MarketPanel> {
   List<MerchantChatAccount> accounts = [];
   int? next;
-  bool busy = false;
+  bool busy = false, discover = false, openedDirectory = false;
   String? error;
+  String query = '';
+  final search = TextEditingController();
+  final directoryKey = GlobalKey<ToolState>();
   @override void initState() { super.initState(); load(); }
+  @override void dispose() { search.dispose(); super.dispose(); }
+  Future<void> refresh() async {
+    if (discover) { await directoryKey.currentState?.refreshPage(); }
+    else { await load(); }
+  }
   Future<void> load({bool append = false}) async {
     if (busy) return;
     setState(() { busy = true; error = null; });
@@ -264,41 +414,68 @@ class _MarketPanelState extends State<_MarketPanel> {
         next = page.next;
       });
     } catch (e) {
-      if (mounted) setState(() { accounts = []; next = null; error = e is ChatFailure ? e.message : 'تعذر تحميل حسابات المتاجر.'; });
+      // Keep previously loaded rows and cursor if the network drops.
+      if (mounted) setState(() { error = e is ChatFailure ? e.message : 'تعذر تحميل حسابات المتاجر.'; });
     } finally { if (mounted) setState(() => busy = false); }
   }
   @override Widget build(BuildContext context) {
     final state = widget.state, api = widget.api;
     final tools = _personalScreens(api);
-    return SafeArea(child: RefreshIndicator(onRefresh: () => load(), child: ListView(
-      physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(12), children: [
-        for (final item in tools.where((s) => ['store-directory', 'account-requests'].contains(s.id)))
-          _ShortcutTile(state, item),
-        const Padding(padding: EdgeInsets.symmetric(vertical: 12),
-          child: Text('المتاجر التي لدي حساب فيها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
-        if (busy) const LinearProgressIndicator(),
-        if (error != null) Text(error!),
-        if (!busy && error == null && accounts.isEmpty)
-          const Padding(padding: EdgeInsets.all(16), child: Text('لا توجد حسابات تجارية نشطة. يمكنك استكشاف المتاجر وطلب فتح حساب.')),
-        for (final account in accounts) Card(child: ExpansionTile(
-          key: ValueKey(account.id), leading: const CircleAvatar(child: Icon(Icons.store_outlined)),
-          title: Text(account.name), subtitle: const Text('حساب نشط'),
-          children: [
-            for (final kind in CustomerServiceKind.values) ListTile(
-              leading: Icon(switch (kind) {
-                CustomerServiceKind.shopping => Icons.shopping_basket_outlined,
-                CustomerServiceKind.orders => Icons.local_shipping_outlined,
-                CustomerServiceKind.finance => Icons.receipt_long_outlined,
-              }),
-              title: Text(customerServiceTitle(kind)), trailing: const Icon(Icons.chevron_left),
-              onTap: () => state.openShortcut(_ScreenShortcut('market', account.name, Icons.store_outlined,
-                () => CustomerStoreServices(api, account, kind))),
-            ),
+    final visible = accounts.where((a) => a.name.toLowerCase().contains(query.toLowerCase())).toList();
+    final requests = tools.firstWhere((s) => s.id == 'account-requests');
+    return SafeArea(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 4), child: Wrap(
+        spacing: 8, runSpacing: 4, children: [
+          ChoiceChip(label: const Text('متاجري'), selected: !discover,
+            onSelected: (_) { FocusManager.instance.primaryFocus?.unfocus(); setState(() => discover = false); }),
+          ChoiceChip(label: const Text('استكشاف المتاجر'), selected: discover,
+            onSelected: (_) { FocusManager.instance.primaryFocus?.unfocus(); setState(() { discover = true; openedDirectory = true; }); }),
+          IconButton(tooltip: requests.title, onPressed: () => state.openShortcut(requests), icon: Icon(requests.icon)),
+        ],
+      )),
+      Expanded(child: IndexedStack(index: discover ? 1 : 0, children: [
+        RefreshIndicator(onRefresh: () => load(), child: ListView(
+          key: const PageStorageKey('market-accounts'),
+          physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(12), children: [
+            TextField(controller: search, onChanged: (s) => setState(() => query = s.trim()),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: 'بحث في حساباتي المحملة',
+                suffixIcon: query.isEmpty ? null : IconButton(tooltip: 'مسح البحث', onPressed: () {
+                  search.clear(); setState(() => query = '');
+                }, icon: const Icon(Icons.close)))),
+            const SizedBox(height: 12),
+            Text('المتاجر التي لدي حساب فيها', style: Theme.of(context).textTheme.titleMedium),
+            if (busy) const LinearProgressIndicator(),
+            if (error != null) Card(child: ListTile(
+              leading: Icon(Icons.cloud_off, color: Theme.of(context).colorScheme.error),
+              title: Text(error!), subtitle: accounts.isNotEmpty ? const Text('نعرض آخر نتائج تم تحميلها.') : null,
+              trailing: IconButton(tooltip: 'إعادة المحاولة', onPressed: busy ? null : () => load(), icon: const Icon(Icons.refresh)))),
+            if (!busy && error == null && visible.isEmpty) _PlatformEmpty(
+              icon: query.isEmpty ? Icons.storefront_outlined : Icons.search_off,
+              title: query.isEmpty ? 'لا توجد حسابات تجارية نشطة' : 'لا توجد نتائج مطابقة',
+              detail: query.isEmpty ? 'استكشف المتاجر واطلب فتح حساب باستخدام حسابك الحالي.' : 'جرّب البحث باسم آخر أو تحميل المزيد.'),
+            for (final account in visible) Card(child: ExpansionTile(
+              key: PageStorageKey('market:${account.id}'), leading: const CircleAvatar(child: Icon(Icons.store_outlined)),
+              title: Text(account.name), subtitle: const Text('حساب نشط'),
+              children: [
+                for (final kind in CustomerServiceKind.values) ListTile(
+                  leading: Icon(switch (kind) {
+                    CustomerServiceKind.shopping => Icons.shopping_basket_outlined,
+                    CustomerServiceKind.orders => Icons.local_shipping_outlined,
+                    CustomerServiceKind.finance => Icons.receipt_long_outlined,
+                  }),
+                  title: Text(customerServiceTitle(kind)), trailing: const Icon(Icons.chevron_left),
+                  onTap: () => state.openShortcut(_ScreenShortcut('market', account.name, Icons.store_outlined,
+                    () => CustomerStoreServices(api, account, kind))),
+                ),
+              ],
+            )),
+            if (next != null) TextButton(onPressed: busy ? null : () => load(append: true), child: const Text('تحميل المزيد')),
           ],
         )),
-        if (next != null) TextButton(onPressed: busy ? null : () => load(append: true), child: const Text('تحميل المزيد')),
-      ],
-    )));
+        if (openedDirectory) storeDirectory(api, embedded: true, toolKey: directoryKey) else const SizedBox.shrink(),
+      ])),
+    ]));
   }
 }
 

@@ -83,7 +83,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
     super.initState();
     reload();
     timer = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (mounted && widget.state.foreground && ModalRoute.of(context)?.isCurrent == true &&
+      if (mounted && widget.state.showingChats && widget.state.foreground && ModalRoute.of(context)?.isCurrent == true &&
           !busy && !widget.state.opening) {
         // Refresh automatic previews, preserving already loaded pages.
         if (search.isEmpty && sources.every((s) => s.pages <= 1) && attention == 'all') reload(quiet: true);

@@ -34,8 +34,9 @@ class ToolPage extends StatefulWidget {
   final Widget Function(ToolState state,dynamic value) content;
   final String? search;
   final VoidCallback? onLogout;
+  final bool embedded;
   final Widget Function(ToolState)? header;
-  const ToolPage({super.key,required this.title,required this.load,required this.content,this.search,this.onLogout,this.header});
+  const ToolPage({super.key,required this.title,required this.load,required this.content,this.search,this.onLogout,this.header,this.embedded=false});
   @override
   State<ToolPage> createState()=>ToolState();
 }
@@ -132,7 +133,7 @@ class ToolState extends State<ToolPage> with WidgetsBindingObserver {
     if(data!=null){
       try{body=widget.content(this,data);}catch(_){body=const ScreenNotice('لم تصل البيانات بالشكل المتوقع. حدّث الإضافة.',error:true);}
     }
-    return Scaffold(appBar:AppBar(title:Text(widget.title,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
+    return Scaffold(appBar:widget.embedded ? null : AppBar(title:Text(widget.title,maxLines:1,overflow:TextOverflow.ellipsis),actions:[
       if(widget.onLogout!=null)IconButton(tooltip:'خروج',icon:const Icon(Icons.logout),onPressed:widget.onLogout),
       IconButton(tooltip:'تحديث',onPressed:busy?null:refreshPage,icon:const Icon(Icons.refresh))]),
       body:SafeArea(child:RefreshIndicator(onRefresh:refreshPage,child:ListView(

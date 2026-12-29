@@ -43,7 +43,7 @@ class _IdentityPageState extends State<IdentityPage> {
     final s=flow.snapshot;
     final showStart=s!=null&&(s.step==IdentityStep.ready&&(!s.verified||changing)||s.step==IdentityStep.code&&resending);
     return PopScope(canPop:!busy,child:AccountLayout(back:!busy,title:'حسابي وهويتي',
-      detail:'اربط رقم جوالك بالحساب الحالي لفتح خدمات الأسرة والمتاجر.',
+      detail:'هوية واحدة للأسرة والمتاجر والمشاريع. اربط رقمك بالحساب الحالي مرة واحدة فقط.',
       progress:busy?null:s?.step == IdentityStep.code ? 0.5 : s?.step == IdentityStep.confirm ? 0.85 : null,
       children:[
         if (widget.api != null && s != null && s.step == IdentityStep.ready)

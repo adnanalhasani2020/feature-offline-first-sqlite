@@ -1253,6 +1253,8 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     }
   }
   int? _uid, _partner;
+  String? _accountName;
+  String? get accountName => _closed || _ending || _session == null ? null : _accountName;
   int _requestId = 0;
   OdooBus? _bus;
   @override
@@ -1532,6 +1534,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     _database = null;
     workspace = null;
     _uid = null;
+    _accountName = null;
     _partner = null;
     final result = await _rpc('/web/session/authenticate',
         {'db': database, 'login': login, 'password': password});
@@ -1545,6 +1548,8 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     }
     workspace = null;
     _uid = result['uid'] as int;
+    final name = result['name'];
+    _accountName = name is String && name.trim().isNotEmpty ? name.trim() : null;
     final partner = result['partner_id'];
     if (partner is int) _partner = partner;
     // Resolve the user's own partner if the portal session omits it.
@@ -2165,6 +2170,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     _session = null;
     workspace = null;
     _uid = null;
+    _accountName = null;
     _partner = null;
     _database = null;
     _http.close(force: true);

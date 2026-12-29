@@ -10,9 +10,11 @@ import '../auth/identity_page.dart';
 import 'remote_catalog_panel.dart' show parseOdooQuantity;
 
 Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسري',load:(_,cursor)=>api.mobile(MobileAction.families),
-  header:(s)=>s.notice==null?const SizedBox.shrink():OutlinedButton.icon(
-    icon:const Icon(Icons.verified_user_outlined),label:const Text('مراجعة توثيق رقم الجوال'),
-    onPressed:s.busy?null:()=>s.open(IdentityPage.forApi(api))),
+  header:(s)=>s.notice==null||s.data!=null?const SizedBox.shrink():Card(child:ListTile(
+    leading:const Icon(Icons.verified_user_outlined),
+    title:const Text('توثيق الحساب الحالي'),
+    subtitle:const Text('إن لم يكن رقمك موثقًا، اربطه بحسابك نفسه مرة واحدة. لا تحتاج إلى حساب جديد.'),
+    onTap:s.busy?null:()=>s.open(IdentityPage.forApi(api)))),
   content:(s,d){
     final owned=records(d['owned']),joined=records(d['memberships']);
     final activeFamilies=owned.where((f)=>f['archived']==false).toList();
@@ -46,8 +48,14 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسري',load:(_,cursor)=>a
           if(m['state']=='active')option('تقرير إنفاقي',()=>s.open(FamilyReportPicker(call:api.mobile,family:m['family_id'] as int,name:m['family'] as String,member:m['id'] as int))),
         ])),
       if(activeFamilies.isNotEmpty)const ScreenSection('الأسر التي أديرها'),
-      for(final f in activeFamilies)...[
-        Card(child:Padding(padding:const EdgeInsets.all(12),child:info(f['name'] as String,'${records(f["members"]).length} عضو مسجل',actions:[
+      for(final f in activeFamilies) Card(
+        key:ValueKey('family-${f['id']}'), clipBehavior:Clip.antiAlias,
+        child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        ListTile(tileColor:Theme.of(s.context).colorScheme.primaryContainer,
+          leading:const CircleAvatar(child:Icon(Icons.family_restroom)),
+          title:Text(f['name'] as String,style:const TextStyle(fontWeight:FontWeight.bold)),
+          subtitle:Text('${records(f["members"]).where((m)=>m["state"]=="active").length} عضو نشط')),
+        Padding(padding:const EdgeInsets.all(12),child:Wrap(spacing:8,runSpacing:6,children:[
           option('دعوة عضو',()async{
             final phone=await ask(s.context,'جوال مسجّل بمفتاح الدولة',hint:'+967…');
             if(phone!=null)await s.run('إرسال دعوة إلى أسرة ${f["name"]}',phone,()async{
@@ -59,8 +67,17 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسري',load:(_,cursor)=>a
           }),
           option('ميزانية الأسرة',()=>s.open(scopes(api,f['id'] as int,null))),
           option('تقرير الإنفاق',()=>s.open(FamilyReportPicker(call:api.mobile,family:f['id'] as int,name:f['name'] as String))),
-        ]))),
-        s.rows(records(f['members']),(state,m)=>info(m['name'] as String,
+        ])),
+        const Divider(height:1),
+        ExpansionTile(key:PageStorageKey('family-members-${f['id']}'),
+          leading:const Icon(Icons.groups_outlined), title:const Text('الأفراد والصلاحيات'),
+          childrenPadding:const EdgeInsets.all(10),children:[
+        if(records(f['members']).isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('ادعُ عضوًا برقم جواله المسجّل.')),
+        for(final m in records(f['members'])) Padding(padding:const EdgeInsets.only(bottom:10),
+          child: Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const CircleAvatar(child:Icon(Icons.person_outline)),
+          const SizedBox(width:8),
+          Expanded(child:info(m['name'] as String,
           accountLabels[m['state']]??'غير متاح',actions:[
             if(m['state']=='active')option('صلاحيات الشراء',()=>s.open(grantList(api,f['id'] as int,m,true))),
             if(['active','suspended'].contains(m['state']))option(m['state']=='active'?'تعليق':'استئناف',
@@ -68,8 +85,10 @@ Widget familyPage(OdooDiscuss api)=>ToolPage(title:'أسري',load:(_,cursor)=>a
                 m['state']=='active'?'تعليق العضوية':'استئناف العضوية',m['name'] as String)),
             if(['active','suspended','pending'].contains(m['state']))option('إزالة',()=>change(MobileAction.remove,
               {'membership_id':m['id']},'إزالة من الأسرة',m['name'] as String)),
-          ]),empty:'ادعُ عضوًا برقم جواله المسجّل.'),
-      ],
+          ])),
+          ])),
+        ]),
+      ])),
     ]);
   });
 

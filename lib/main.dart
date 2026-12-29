@@ -26,7 +26,14 @@ class MerchantApp extends StatelessWidget {
         minimumSize: const Size(64, 48),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)))),
       navigationBarTheme: const NavigationBarThemeData(
-        backgroundColor: Colors.white, indicatorColor: Color(0xffceefe5)),
+        height: 68, backgroundColor: Colors.white, indicatorColor: Color(0xffceefe5),
+        elevation: 1),
+      dialogTheme: const DialogThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(24)))),
+      bottomSheetTheme: const BottomSheetThemeData(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26)))),
+      snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+      dividerTheme: const DividerThemeData(color: Color(0xffe2ece9)),
       cardTheme: const CardThemeData(elevation: 0, color: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(18)),
           side: BorderSide(color: Color(0xffe2ece9)))) ,

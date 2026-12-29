@@ -10,11 +10,13 @@ const accountLabels={'pending':'بانتظار الموافقة','active':'نش�
 const _activities = {'':'جميع الأنشطة','grocery':'بقالة وغذاء','retail':'تجزئة',
   'wholesale':'جملة','restaurant':'مطعم','services':'خدمات','other':'أخرى'};
 
-Widget storeDirectory(OdooDiscuss api) => _StoreDirectory(api);
+Widget storeDirectory(OdooDiscuss api, {bool embedded = false, GlobalKey<ToolState>? toolKey}) => _StoreDirectory(api, embedded: embedded, toolKey: toolKey);
 
 class _StoreDirectory extends StatefulWidget {
   final OdooDiscuss api;
-  const _StoreDirectory(this.api);
+  final bool embedded;
+  final GlobalKey<ToolState>? toolKey;
+  const _StoreDirectory(this.api, {this.embedded = false, this.toolKey});
   @override
   State<_StoreDirectory> createState() => _StoreDirectoryState();
 }
@@ -22,7 +24,7 @@ class _StoreDirectory extends StatefulWidget {
 class _StoreDirectoryState extends State<_StoreDirectory> {
   String activity = '', city = '';
   @override
-  Widget build(BuildContext context) => ToolPage(title:'دليل المتاجر',search:'اسم المتجر',
+  Widget build(BuildContext context) => ToolPage(key:widget.toolKey,title:'دليل المتاجر',search:'اسم المتجر',embedded:widget.embedded,
     load:(query,cursor)=>widget.api.mobile(MobileAction.directory,{'query':query,
       'after_id':cursor??0,if(activity.isNotEmpty)'activity':activity,if(city.isNotEmpty)'city':city}),
     header:(s)=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
@@ -50,7 +52,7 @@ class _StoreDirectoryState extends State<_StoreDirectory> {
             },child:const Text('مسح الفلاتر')),
         ],
       )),
-      OutlinedButton.icon(icon:const Icon(Icons.receipt_long_outlined),label:const Text('طلبات حساباتي'),
+      if(!widget.embedded)OutlinedButton.icon(icon:const Icon(Icons.receipt_long_outlined),label:const Text('طلبات حساباتي'),
         onPressed:s.busy?null:()=>s.open(accountRequests(widget.api))),
       if(s.notice!=null&&s.data==null)OutlinedButton.icon(
         icon:const Icon(Icons.verified_user_outlined),label:const Text('مراجعة توثيق رقم الجوال'),

@@ -8,6 +8,26 @@ class _PlatformApi extends OdooDiscuss {
   _PlatformApi(this.account, {this.manyActions = false}) : super('http://127.0.0.1:8070');
   final String account;
   final bool manyActions;
+  bool failMarket = false;
+  int accountLoads = 0;
+  final families = <Map<String,dynamic>>[];
+  final mobileCalls = <MobileAction>[];
+  @override String? get accountName => 'صاحب الحساب';
+  @override Future<dynamic> mobile(MobileAction action, [Map<String,dynamic> params = const {}]) async {
+    mobileCalls.add(action);
+    switch (action) {
+      case MobileAction.families:
+        return {'owned': families, 'memberships': []};
+      case MobileAction.createFamily:
+        final id = families.length + 1;
+        families.add({'id': id, 'name': params['name'], 'archived': false, 'members': []});
+        return {'id': id};
+      case MobileAction.directory:
+        return {'rows': [], 'next_after_id': null};
+      default:
+        throw StateError('unexpected mobile call');
+    }
+  }
   @override String? get navigationPreferenceKey => 'navigation-test-$account';
   @override Future<List<({int id, String name, bool manager, bool invoice})>> workspaces() async => [
     (id: 1, name: 'متجري الأول', manager: true, invoice: true),
@@ -16,6 +36,8 @@ class _PlatformApi extends OdooDiscuss {
   ];
   @override Future<MerchantChatAccountsPage> merchantAccounts({int? companyId, int? before}) async {
     expect(companyId, isNull);
+    accountLoads++;
+    if (failMarket) throw const ChatFailure('الاتصال ضعيف');
     return const MerchantChatAccountsPage([MerchantChatAccount(24, 9, 'متجر أتسوق منه')], null);
   }
   @override Future<List<Conversation>> conversations({int offset = 0}) async => [
@@ -102,6 +124,64 @@ void main() {
     expect(find.text('حسابي وهويتي'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('market retains search and loaded accounts after navigation and refresh failure', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = _PlatformApi('market');
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: api)));
+    await tester.pumpAndSettle();
+    final nav = find.byType(NavigationBar);
+    Future<void> tab(String label) async {
+      await tester.tap(find.descendant(of: nav, matching: find.text(label)));
+      await tester.pumpAndSettle();
+    }
+    await tab('السوق');
+    await tester.enterText(find.byType(TextField), 'أتسوق');
+    await tester.pumpAndSettle();
+    expect(find.text('متجر أتسوق منه'), findsOneWidget);
+    await tab('أنا');
+    await tab('السوق');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'أتسوق');
+    expect(api.accountLoads, 1);
+    api.failMarket = true;
+    await tester.tap(find.byTooltip('تحديث'));
+    await tester.pumpAndSettle();
+    expect(find.text('الاتصال ضعيف'), findsOneWidget);
+    expect(find.text('متجر أتسوق منه'), findsOneWidget);
+    await tester.tap(find.text('استكشاف المتاجر'));
+    await tester.pumpAndSettle();
+    expect(api.mobileCalls, contains(MobileAction.directory));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('create multiple families using the same authenticated service', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(412, 892));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = _PlatformApi('family');
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('أسري'));
+    await tester.pumpAndSettle();
+    for (final name in ['أسرتي الأولى', 'أسرتي الثانية']) {
+      await tester.tap(find.text(api.families.isEmpty ? 'إنشاء أسرة' : 'إنشاء أسرة أخرى'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), name);
+      await tester.tap(find.text('متابعة'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تأكيد'));
+      await tester.pumpAndSettle();
+    }
+    expect(api.families.map((f) => f['name']), ['أسرتي الأولى', 'أسرتي الثانية']);
+    expect(api.mobileCalls.where((a) => a == MobileAction.createFamily).length, 2);
+    expect(api.mobileCalls.every((a) => a == MobileAction.families || a == MobileAction.createFamily), isTrue);
+    expect(find.text('توثيق الحساب الحالي'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final size in [const Size(320, 568), const Size(412, 892)]) {
     testWidgets('RTL inbox filters and profile reflow at $size', (tester) async {
       await tester.binding.setSurfaceSize(size);
