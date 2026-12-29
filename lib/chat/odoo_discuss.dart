@@ -1525,7 +1525,7 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       'expired':'انتهت الجلسة. اطلب رمزًا جديدًا.',
       'current':'تحقق من كلمة المرور الحالية، ثم اطلب رمزًا جديدًا.',
       'conflict':'الرقم مسجّل. استخدم تسجيل الدخول.',
-      'unverified':'الرقم غير موثّق. اربطه من حسابي وهويتي أو أنشئ حسابًا جديدًا.',
+      'unverified':'الرقم غير موثّق. إذا كنت تملك حسابًا، ادخل بكلمة المرور ثم اربط رقمك من حسابي وهويتي.',
       'mfa':'أكمل التحقق الإضافي من واجهة أودو.',
     }[result] ?? 'لم يكتمل التحقق.');
   }
@@ -2151,6 +2151,9 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
       {'channel_id': channel, 'last_message_id': message});
   }
 
+  Future<dynamic> mobile(MobileAction action, [Map<String,dynamic> params=const {}]) =>
+      _rpc(action.path, params);
+
   @override
   Future<void> logout() async {
     await _forget();
@@ -2284,7 +2287,6 @@ enum MobileAction {
 extension MobileTools on OdooDiscuss {
   StoreSetup storeSetup(int company) => StoreSetup(company, _uid, merchantCompany, _rpc);
 
-  Future<dynamic> mobile(MobileAction action, [Map<String,dynamic> params=const {}]) =>
-      _rpc(action.path, params);
+
 }
 

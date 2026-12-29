@@ -235,7 +235,7 @@ class _PlatformPanel extends StatelessWidget {
     ]));
     Widget section(String title) => Padding(padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
       child: Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)));
-    return SafeArea(child: ListView(key: PageStorageKey('platform-tab-$destination'),
+    return SafeArea(child: ListView(primary: false, key: PageStorageKey('platform-tab-$destination'),
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 20), children: [
       if (destination == 0) ...[
         Card(color: colors.primaryContainer, child: Padding(padding: const EdgeInsets.all(18),
@@ -435,7 +435,7 @@ class _MarketPanelState extends State<_MarketPanel> {
       )),
       Expanded(child: IndexedStack(index: discover ? 1 : 0, children: [
         RefreshIndicator(onRefresh: () => load(), child: ListView(
-          key: const PageStorageKey('market-accounts'),
+          primary: false, key: const PageStorageKey('market-accounts'),
           physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.all(12), children: [
             TextField(controller: search, onChanged: (s) => setState(() => query = s.trim()),
               textInputAction: TextInputAction.search,

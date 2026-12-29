@@ -134,6 +134,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     FocusManager.instance.primaryFocus?.unfocus();
     final firstVisit = !visitedTabs.contains(index);
     setState(() { destination = index; visitedTabs.add(index); });
+    if (index == 1 || index == 4) reloadWorkspaces();
     if (index == 3 && firstVisit) await refresh();
   }
   Future<List<_Workspace>> fetchWorkspaces(OdooDiscuss api) {

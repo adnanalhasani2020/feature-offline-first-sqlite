@@ -427,7 +427,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
                 icon: const Icon(Icons.refresh_rounded)),
             ])))),
 
-      Expanded(child: RefreshIndicator(onRefresh: refreshAll, child: ListView.builder(
+      Expanded(child: RefreshIndicator(onRefresh: refreshAll, child: ListView.builder(primary: false,
         physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 84),
         itemCount: items.length + 1,
         itemBuilder: (ctx,index) {
