@@ -56,9 +56,9 @@ class Conversation {
   final int id, unread;
   final String name, type;
   final bool favorite;
-  final String lastText, lastDate, presence;
+  final String lastText, lastDate, presence, photo, lastSeen;
   const Conversation(this.id, this.name, this.type, this.unread, {this.favorite = false,
-    this.lastText = '', this.lastDate = '', this.presence = ''});
+    this.lastText = '', this.lastDate = '', this.presence = '', this.photo = '', this.lastSeen = ''});
 }
 
 const chatEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -1677,6 +1677,32 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
     return result is Map && result['tool'] is String ? result['tool'] as String : null;
   }
 
+  Future<int> createInboxCustomer(int company, {required String name, required String phone,
+      required String address, required String number, String? photo, int? parent}) async {
+    final result = await _rpc('/matjari_router/v1/inbox/customer', {
+      'company': company, 'name': name, 'phone': phone, 'address': address, 'number': number,
+      if (photo != null) 'photo': photo, if (parent != null) 'parent': parent,
+    });
+    if (result is! Map || result['company'] != company || result['id'] is! int || result['id'] <= 0) {
+      throw const ChatFailure('لم يتأكد الحفظ. حدّث القائمة قبل إعادة المحاولة.');
+    }
+    return result['id'] as int;
+  }
+
+  Future<String> inviteInboxCustomer(int company, String identifier) async {
+    final result = await _rpc('/merchant/v1/accounts/invite', {
+      'company_id': company,
+      if (identifier.toUpperCase().startsWith('M-')) 'platform_number': identifier.toUpperCase()
+      else 'phone': identifier,
+    });
+    if (result is! Map || result['company_id'] != company || result['state'] is! String) {
+      throw const ChatFailure('تعذر تأكيد حالة الدعوة.');
+    }
+    if (result['state'] == 'active') return 'الحساب مرتبط بالفعل';
+    if (result['state'] == 'pending' && result['origin'] == 'merchant') return 'الدعوة بانتظار قبول العميل';
+    return 'توجد علاقة سابقة. راجع طلبات الحسابات في المتجر.';
+  }
+
   Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention, String query = ''}) async {
     final value = await _rpc('/matjari_router/v1/inbox/list', {'kind': kind,
       if (company != null) 'company': company, if (before != null) 'before': before,
@@ -1999,6 +2025,8 @@ class OdooDiscuss implements DiscussService, MerchantChatService, AssistantServi
             (m['message_unread_counter'] as num?)?.toInt() ?? 0, favorite: m['is_favorite'] == true,
             lastText: value(_relationId(m['channel_id']), 'last_text'),
             lastDate: value(_relationId(m['channel_id']), 'last_date'),
+            photo: value(_relationId(m['channel_id']), 'photo'),
+            lastSeen: value(_relationId(m['channel_id']), 'last_seen'),
             presence: value(_relationId(m['channel_id']), 'presence'))
     ];
   }

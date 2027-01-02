@@ -77,9 +77,19 @@ class _PlatformApi extends OdooDiscuss {
     const Conversation(7, 'مستخدم تجريبي', 'chat', 3, presence: 'online', lastText: 'رسالة تجريبية'),
   ];
   final queries = <String>[];
+  String? newName;
+  @override Future<int> createInboxCustomer(int company, {required String name, required String phone,
+      required String address, required String number, String? photo, int? parent}) async {
+    expect(company, 1);
+    expect(parent, isNull);
+    newName = name;
+    return 110;
+  }
   @override Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention, String query = ''}) async {
     if (kind == 'customer' && company == 1) queries.add(query);
     return {'rows': [
+      if (kind == 'contact' && company == 1 && newName != null)
+        {'id': 110, 'name': newName, 'company': 1, 'kind': 'contact', 'expandable': true, 'number': '92'},
       if (kind == 'customer' && company == 1 && query.isEmpty)
         {'id': 12, 'kind': kind, 'company': company, 'name': 'عميل تجريبي', 'unread': 2},
       if (kind == 'customer' && company == 1 && query == 'بعيد')
@@ -96,6 +106,9 @@ class _PlatformApi extends OdooDiscuss {
       'actions': ['new_invoice', 'statement', if (manyActions) ...['orders','invoices','payments','credit']], 'invoice_partner': 601};
   }
   @override Future<Map> inboxProfile(String kind, int resource, {int? company}) async {
+    if (kind == 'contact' && resource == 110 && company == 1) {
+      return {'name': newName, 'children': [{'name': 'حساب تابع', 'number': '93'}]};
+    }
     expect(kind, 'customer');
     expect(resource, 12);
     expect(company, 1);
@@ -105,6 +118,38 @@ class _PlatformApi extends OdooDiscuss {
 }
 
 void main() {
+  testWidgets('store contact creation and inline subaccounts', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 840));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    FlutterSecureStorage.setMockInitialValues({});
+    final api = _PlatformApi('new-customer');
+    await tester.pumpWidget(MaterialApp(home: Inbox(service: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('المحادثات')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('new-subscriber')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حفظ البيانات'));
+    await tester.pumpAndSettle();
+    expect(api.newName, isNull);
+    expect(find.text('أدخل اسم العميل'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, 'ضيف جديد');
+    await tester.tap(find.text('حفظ البيانات'));
+    await tester.pumpAndSettle();
+    expect(api.newName, 'ضيف جديد');
+    expect(find.text('ضيف جديد'), findsOneWidget);
+    final expand = find.byKey(const ValueKey('inbox-actions-contact:1:110'));
+    await tester.ensureVisible(expand);
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(find.text('حساب تابع'), findsOneWidget);
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(find.text('حساب تابع'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('five destinations, separate owned work and shopping, chat shortcuts and persisted favorites', (tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -130,13 +175,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('مساعد متجري'), findsOneWidget);
     expect(find.text('عميل تجريبي'), findsOneWidget);
+    await tester.tap(find.byTooltip('بحث وتصفية'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
     await tester.pumpAndSettle();
     expect(find.text('عميل تجريبي'), findsOneWidget);
     expect(find.text('مستخدم تجريبي'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('inbox-profile-customer:1:12')));
     await tester.pumpAndSettle();
-    expect(find.text('المستحق على العميل'), findsOneWidget);
+    expect(find.text('مدين (عليه)'), findsOneWidget);
+    expect(find.text('دائن (له)'), findsOneWidget);
+    expect(find.text('1150 YER'), findsOneWidget);
     expect(find.text('1200 YER'), findsOneWidget);
     await tester.tap(find.byTooltip('إغلاق المعلومات'));
     await tester.pumpAndSettle();
@@ -305,7 +354,9 @@ void main() {
       await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('المحادثات')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
+      await tester.tap(find.byTooltip('بحث وتصفية'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
       await tester.pumpAndSettle();
       final button = find.byKey(const ValueKey('inbox-actions-customer:1:12'));
       await tester.tap(button);
@@ -324,14 +375,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('inbox-action-profile')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      final sheet = find.byType(DraggableScrollableSheet);
+      final sheet = find.byKey(const ValueKey('subscriber-profile'));
       final scroll = find.descendant(of: sheet, matching: find.byType(Scrollable));
       final expand = find.byKey(const ValueKey('inbox-expand-profile'));
       await tester.scrollUntilVisible(expand, 100, scrollable: scroll);
       await tester.pumpAndSettle();
       await tester.ensureVisible(expand);
       await tester.pumpAndSettle();
-      // Dragging the sheet to full height can reveal details before pressing the button.
       if (find.text('توسيع المعلومات').evaluate().isNotEmpty) {
         await tester.tap(expand);
         await tester.pump(const Duration(milliseconds: 400));
@@ -352,6 +402,8 @@ void main() {
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('المحادثات')));
     await tester.pumpAndSettle();
     expect(find.text('عميل بعيد'), findsNothing);
+    await tester.tap(find.byTooltip('بحث وتصفية'));
+    await tester.pumpAndSettle();
     final field = find.byType(TextField);
     await tester.enterText(field, 'ب');
     await tester.pump(const Duration(milliseconds: 100));
@@ -377,6 +429,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Inbox(service: _PlatformApi('long', manyActions: true))));
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('المحادثات')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('بحث وتصفية'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
     await tester.pumpAndSettle();

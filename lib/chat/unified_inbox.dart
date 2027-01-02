@@ -13,7 +13,11 @@ const _inboxStates = {
 class _InboxEntry {
   const _InboxEntry(this.id, this.kind, this.name, {this.company, this.familyId, this.merchantCompany,
     this.detail = '', this.lastText = '', this.lastDate = '', this.presence = '',
-    this.unread, this.native, this.workspace});
+    this.unread, this.native, this.workspace, this.photo = '', this.lastSeen = '',
+    this.number = '', this.expandable = false});
+  final String photo, lastSeen, number;
+  final bool expandable;
+  String get reference => number.isNotEmpty ? number : id > 0 ? '$id' : role;
   final int id;
   final String kind, name, detail, lastText, lastDate, presence;
   final int? company, familyId, merchantCompany, unread;
@@ -34,7 +38,7 @@ class _InboxEntry {
   Color accent(BuildContext context) => Theme.of(context).brightness == Brightness.dark
     ? Color.lerp(ring, Colors.white, .37)! : ring;
   String get role => switch(kind) {
-    'customer' => 'عميل', 'merchant' => 'تاجر', 'supplier' => 'مورد',
+    'contact' => 'عميل المتجر', 'customer' => 'عميل', 'merchant' => 'تاجر', 'supplier' => 'مورد',
     'family' => 'عضوية أسرة', 'agent' => 'وكيل ذكي', 'group' => 'مجموعة',
     'channel' => 'قناة', 'om_social' => 'واتساب / التواصل', _ => 'مستخدم'
   };
@@ -44,13 +48,15 @@ class _InboxEntry {
     String text(String k) => row[k] is String ? row[k] as String : '';
     return _InboxEntry(row['id'], kind, row['name'], company: workspace?.id,
       workspace: workspace, merchantCompany: row['merchant_company'] is int ? row['merchant_company'] : null, familyId: row['family_id'] is int ? row['family_id'] : null,
+      photo: text('photo'), lastSeen: text('last_seen'), number: text('number'),
+      expandable: row['expandable'] == true,
       detail: text('detail').isEmpty ? workspace?.name ?? '' : text('detail'),
       lastText: text('last_text'), lastDate: text('last_date'), presence: text('presence'),
       unread: row['unread'] is int && row['unread'] >= 0 ? row['unread'] : null);
   }
   factory _InboxEntry.fromNative(Conversation row) => _InboxEntry(row.id,
     row.type == 'chat' ? 'person' : row.type, row.name, native: row,
-    lastText: row.lastText, lastDate: row.lastDate, presence: row.presence, unread: row.unread);
+    photo: row.photo, lastSeen: row.lastSeen, lastText: row.lastText, lastDate: row.lastDate, presence: row.presence, unread: row.unread);
 }
 
 class _InboxSource {
@@ -76,6 +82,36 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
   List<_InboxSource> sources = [];
   bool busy = false, workspaceError = false;
   int epoch = 0;
+  String? expandedKey;
+  bool searching = false;
+  List<_Workspace> stores = [];
+  void toggleSearch() {
+    if (searching) {
+      searchController.clear();
+      search = '';
+      attention = kind = 'all';
+      unawaited(reload());
+      unawaited(widget.state.refresh());
+    }
+    setState(() { searching = !searching; expandedKey = null; });
+  }
+
+  Future<void> addCustomer([_InboxEntry? parent]) async {
+    final choices = parent == null ? stores : [parent.workspace!];
+    if (choices.isEmpty) return;
+    final message = await _fromTop<String>(context, _NewSubscriber(api: widget.api, stores: choices, parent: parent));
+    if (!mounted || message == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (parent == null) {
+      searchController.clear();
+      search = '';
+      attention = 'all';
+      kind = 'customer';
+      searching = true;
+    }
+    await reload();
+    if (mounted && parent != null) setState(() => expandedKey = parent.key);
+  }
   Timer? timer, searchDebounce;
   final searchController = TextEditingController();
   final categoryScroll = ScrollController();
@@ -159,12 +195,17 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       if (mounted && requestEpoch == epoch) workspaceError = true;
     }
     if (!mounted || requestEpoch != epoch) return;
+    if (['all','customer','supplier'].contains(kind) && !workspaceError) {
+      stores = workspaces.where((w) => w.manager).toList();
+    }
+    if (!quiet) expandedKey = null;
     final next = <_InboxSource>[
       if (search.isNotEmpty && remoteAttention == null && nativeKind) _InboxSource('native'),
       if (kind == 'all' || kind == 'merchant') _InboxSource('merchant'),
       if (remoteAttention == null && (kind == 'all' || kind == 'family')) _InboxSource('family'),
       for (final w in workspaces.where((w) => w.manager)) ...[
         if (kind == 'all' || kind == 'customer') _InboxSource('customer', w),
+        if (remoteAttention == null && (kind == 'all' || kind == 'customer')) _InboxSource('contact', w),
         if (remoteAttention == null && (kind == 'all' || kind == 'supplier')) _InboxSource('supplier', w),
       ],
     ];
@@ -209,7 +250,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
         ChatThread(service: widget.api, conversation: row.native!)));
     } else if (row.kind == 'agent') {
       await widget.state.openShortcut(_personalScreens(widget.api).firstWhere((s) => s.id == 'assistant'));
-    } else if (row.kind == 'supplier') {
+    } else if (row.kind == 'supplier' || row.kind == 'contact') {
       await profile(row);
       return;
     } else {
@@ -224,24 +265,15 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
   }
 
   Future<void> profile(_InboxEntry row) async {
-    await showModalBottomSheet<void>(context: context, isScrollControlled: true,
-      useSafeArea: true, showDragHandle: false, constraints: const BoxConstraints(maxWidth: 600),
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) => _AccountPreview(entry: row, api: widget.api,
-        onOpen: row.kind == 'supplier' ? null : () { Navigator.pop(sheetContext); open(row); },
-        onSupplier: row.kind == 'supplier' && row.workspace != null ? () {
-          Navigator.pop(sheetContext);
-          widget.state.openShortcut(_ScreenShortcut('supplier:${row.id}', row.name,
-            Icons.local_shipping_outlined, () => PurchaseDocumentsPage(widget.api, row.company!, 'purchase',
-              supplier: row.id, supplierName: row.name), company: row.workspace));
-        } : null));
+    final action = await _fromTop<String>(context, _AccountPreview(entry: row, api: widget.api));
+    if (action != null && mounted) await runAction(row, action);
   }
 
   Future<Map> permittedActions(_InboxEntry row) async {
     if (row.kind == 'agent' || row.native != null) return {'actions': <String>[]};
     final result = await widget.api.inboxActions(row.kind, row.id, company: row.company);
     final allowed = switch(row.kind) {
+      'contact' => {'new_invoice'},
       'customer' => {'new_invoice','orders','statement','invoices','payments','credit','voucher_candidate'},
       'merchant' => {'shopping','orders','statement','invoices','payments','credit','voucher_candidate'},
       'supplier' => {'purchase','bills'},
@@ -255,7 +287,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
         actions.add('voucher');
       } catch (_) { /* Never advertise an unverified voucher capability. */ }
     }
-    if (row.kind != 'customer' || row.workspace?.invoice != true || result['invoice_partner'] is! int ||
+    if (!{'contact','customer'}.contains(row.kind) || row.workspace?.invoice != true || result['invoice_partner'] is! int ||
         result['invoice_partner'] <= 0) actions.remove('new_invoice');
     if (result['family_id'] != row.familyId || result['family_owner'] is! bool) actions.remove('family_grants');
     return {...result, 'actions': actions.toList()};
@@ -356,7 +388,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       if (remoteAttention == null && localMatch(agent)) agent.key: agent,
     };
     final items = candidates.values.where((row) =>
-      (kind == 'all' || row.kind == kind) &&
+      (kind == 'all' || row.kind == kind || (kind == 'customer' && row.kind == 'contact')) &&
       (attention != 'unread' || (row.unread ?? 0) > 0) &&
       (attention != 'online' || row.presence == 'online') &&
       (attention != 'favorite' || row.native?.favorite == true)).toList();
@@ -374,7 +406,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       if (remote != remoteAttention) reload();
     }
     return SafeArea(top: false, bottom: false, child: Column(children: [
-      Material(color: colors.surface, child: Column(mainAxisSize: MainAxisSize.min, children: [
+      if (searching) Material(color: colors.surface, child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 6, 12, 4), child: Row(children: [
           Expanded(child: TextField(controller: searchController,
             onChanged: changeSearch, maxLength: 100,
@@ -428,7 +460,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
             ])))),
 
       Expanded(child: RefreshIndicator(onRefresh: refreshAll, child: ListView.builder(primary: false,
-        physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 84),
+        physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
         itemCount: items.length + 1,
         itemBuilder: (ctx,index) {
           if (index == items.length) {
@@ -452,37 +484,23 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
           }
           final row = items[index];
           return _InboxRow(key: ValueKey(row.key), row: row, onOpen: () => open(row),
+            expanded: expandedKey == row.key, api: widget.api,
+            toggle: () => setState(() => expandedKey = expandedKey == row.key ? null : row.key),
+            addChild: row.kind == 'contact' ? () => addCustomer(row) : null,
+            openMember: (member) => open(member),
             onProfile: () => profile(row), onActions: (ctx) => showActions(row, ctx), highlighted: activeActionKey == row.key,
             actionBusy: verifyingActionKey == row.key, onFavorite: row.native == null ? null : () => favorite(row));
         },
       ))),
+      Padding(padding: const EdgeInsets.all(8), child: Row(children: [
+        if (stores.isNotEmpty) Expanded(child: FilledButton(
+          key: const ValueKey('new-subscriber'), onPressed: () => addCustomer(),
+          child: const Text('حساب جديد', style: TextStyle(fontSize: 12)))),
+        if (stores.isEmpty) const Spacer(),
+        IconButton(tooltip: 'فتح المساعد الذكي', onPressed: () => open(agent),
+          icon: const Icon(Icons.auto_awesome_rounded)),
+      ])),
     ]));
-  }
-}
-
-class _SmartAvatar extends StatelessWidget {
-  const _SmartAvatar({required this.row, this.size = 54, this.onTap, this.showUnread = true});
-  final _InboxEntry row;
-  final double size;
-  final VoidCallback? onTap;
-  final bool showUnread;
-  @override Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final accent = row.accent(context);
-    return Semantics(key: onTap != null ? ValueKey('inbox-profile-${row.key}') : null,
-      button: onTap != null, label: 'معلومات ${row.name}', child: InkWell(
-      onTap: onTap, borderRadius: BorderRadius.circular(size),
-      child: SizedBox(width: size + 8, height: size + 8, child: Stack(clipBehavior: Clip.none, children: [
-        Center(child: Container(width: size, height: size, padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: accent.withValues(alpha: .85), width: 1.6)),
-          child: CircleAvatar(backgroundColor: accent.withValues(alpha: .12),
-            child: Icon(row.icon, color: accent, size: size*.46)))),
-        if (row.presence == 'online') PositionedDirectional(end: 2, bottom: 2, child: Container(
-          width: 14, height: 14, decoration: BoxDecoration(color: const Color(0xff23b86c),
-            shape: BoxShape.circle, border: Border.all(color: colors.surface, width: 2)))),
-        if (showUnread && (row.unread ?? 0) > 0) PositionedDirectional(start: 0, top: 0,
-          child: Badge(backgroundColor: colors.primary, textColor: colors.onPrimary, label: Text(row.unread! > 99 ? '99+' : '${row.unread}'))),
-      ]))));
   }
 }
 
@@ -498,242 +516,3 @@ String _chatDate(BuildContext context, String value) {
   return MaterialLocalizations.of(context).formatShortDate(local);
 }
 
-class _InboxRow extends StatelessWidget {
-  const _InboxRow({super.key, required this.row, required this.onOpen, required this.onProfile, required this.onActions, this.highlighted = false, this.actionBusy = false, this.onFavorite});
-  final _InboxEntry row;
-  final VoidCallback onOpen, onProfile;
-  final ValueChanged<BuildContext> onActions;
-  final bool highlighted, actionBusy;
-  final VoidCallback? onFavorite;
-  @override Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme, colors = Theme.of(context).colorScheme;
-    final accent = row.accent(context), unread = (row.unread ?? 0) > 0;
-    final date = _chatDate(context, row.lastDate);
-    final last = row.lastText.isNotEmpty ? row.lastText : row.kind == 'supplier' ? 'عرض معلومات المورد' :
-      row.kind == 'agent' ? 'ابدأ محادثة مع المساعد' : 'لا توجد رسالة معروضة';
-    final presence = switch(row.presence) {
-      'online' => 'متصل الآن', 'away' => 'بعيد', 'offline' => 'غير متصل', _ => ''
-    };
-    return AnimatedContainer(duration: const Duration(milliseconds: 170), color: highlighted ? colors.primaryContainer : colors.surface, child: Material(color: Colors.transparent, child: Column(children: [
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2), child: Row(children: [
-        _SmartAvatar(row: row, size: 50, onTap: onProfile),
-        const SizedBox(width: 10),
-        Expanded(child: InkWell(onTap: onOpen, onLongPress: onFavorite,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: text.titleMedium?.copyWith(fontWeight: unread ? FontWeight.w800 : FontWeight.w600))),
-                if (row.native?.favorite == true) Padding(padding: const EdgeInsetsDirectional.only(start: 4),
-                  child: Icon(Icons.star_rounded, color: colors.tertiary, size: 15)),
-                if (date.isNotEmpty) Flexible(child: Padding(padding: const EdgeInsetsDirectional.only(start: 6),
-                  child: Text(date, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: text.labelSmall?.copyWith(color: unread ? colors.primary : colors.onSurfaceVariant)))),
-              ]),
-              const SizedBox(height: 3),
-              Row(children: [
-                Container(width: 6, height: 6, decoration: BoxDecoration(color: accent, shape: BoxShape.circle)),
-                const SizedBox(width: 5),
-                Expanded(child: Text([row.role, if (presence.isNotEmpty) presence,
-                  if (row.detail.isNotEmpty) row.detail].join(' · '), maxLines: 1,
-                  overflow: TextOverflow.ellipsis, style: text.labelSmall?.copyWith(color: colors.onSurfaceVariant))),
-              ]),
-              const SizedBox(height: 4),
-              Text(last, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: text.bodyMedium?.copyWith(color: unread ? colors.onSurface : colors.onSurfaceVariant,
-                  fontWeight: unread ? FontWeight.w600 : FontWeight.normal)),
-            ],
-          )))),
-        const SizedBox(width: 7),
-        Builder(builder: (buttonContext) => SizedBox.square(dimension: 48, child: IconButton(
-          key: ValueKey('inbox-actions-${row.key}'), tooltip: 'إجراءات ${row.name}',
-          onPressed: actionBusy ? null : () => onActions(buttonContext),
-          style: IconButton.styleFrom(backgroundColor: highlighted ? colors.primary : colors.surfaceContainerHighest,
-            foregroundColor: highlighted ? colors.onPrimary : colors.primary,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
-          icon: actionBusy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.more_horiz_rounded, size: 26)))),
-      ])),
-      Padding(padding: const EdgeInsetsDirectional.only(start: 84, end: 16),
-        child: Divider(height: 1, thickness: .6, color: colors.outlineVariant.withValues(alpha: .6))),
-    ])));
-  }
-}
-
-class _AccountPreview extends StatefulWidget {
-  const _AccountPreview({required this.entry, required this.api, this.onOpen, this.onSupplier});
-  final _InboxEntry entry;
-  final OdooDiscuss api;
-  final VoidCallback? onOpen, onSupplier;
-  @override State<_AccountPreview> createState() => _AccountPreviewState();
-}
-
-class _AccountPreviewState extends State<_AccountPreview> {
-  final controller = DraggableScrollableController();
-  Map data = {};
-  bool busy = true;
-  String? error;
-  bool expanded = false;
-  bool explicitDetails = false;
-  static const compactSize = .68;
-  static const fullSize = .96;
-  @override void initState() { super.initState(); load(); controller.addListener(sizeChanged); }
-  void sizeChanged() {
-    if (mounted && !explicitDetails && controller.isAttached && expanded != (controller.size > .82)) {
-      setState(() => expanded = controller.size > .82);
-    }
-  }
-  void toggleDetails() {
-    final next = !expanded;
-    // Content responds immediately even if the sheet cannot resize (for example
-    // when its scroll position or keyboard is controlling the available height).
-    explicitDetails = true;
-    setState(() => expanded = next);
-    if (controller.isAttached) {
-      unawaited(controller.animateTo(next ? fullSize : compactSize,
-        duration: const Duration(milliseconds: 260), curve: Curves.easeInOut));
-    }
-  }
-  Future<void> load() async {
-    final row = widget.entry;
-    if (row.kind == 'agent') { setState(() => busy = false); return; }
-    setState(() { busy = true; error = null; data = {}; });
-    try {
-      final result = await widget.api.inboxProfile(row.native != null ? 'native' : row.kind, row.id, company: row.company);
-      if (mounted) setState(() => data = result);
-    } catch (e) {
-      if (mounted) setState(() => error = e is ChatFailure ? e.message : 'تعذر تحميل المعلومات.');
-    } finally { if (mounted) setState(() => busy = false); }
-  }
-  @override void dispose() { controller.dispose(); super.dispose(); }
-  String display(String key) => data[key] == null || data[key].toString().isEmpty ? 'غير متاح' : data[key].toString();
-  String money(String key) {
-    final n = data[key];
-    if (n is! num || !n.isFinite) return 'غير متاح';
-    return '${n.toStringAsFixed(n == n.roundToDouble() ? 0 : 2)} ${data['currency'] ?? ''}';
-  }
-  Widget field(String name, String value) => LayoutBuilder(builder: (context, box) {
-    final colors = Theme.of(context).colorScheme;
-    final label = Text(name, style: TextStyle(color: colors.onSurfaceVariant));
-    final detail = Text(value, style: const TextStyle(fontWeight: FontWeight.w600));
-    return Padding(padding: const EdgeInsets.symmetric(vertical: 9), child:
-      box.maxWidth < 270 || MediaQuery.textScalerOf(context).scale(14) > 20
-      ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [label, const SizedBox(height: 4), detail])
-      : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(child: label), const SizedBox(width: 12),
-        Expanded(child: Align(alignment: AlignmentDirectional.centerEnd, child: detail)),
-      ]));
-  });
-  @override Widget build(BuildContext context) {
-    final row = widget.entry, colors = Theme.of(context).colorScheme;
-    final commercial = ['customer', 'merchant'].contains(row.kind);
-    final status = data['presence'] ?? row.presence;
-    return DraggableScrollableSheet(controller: controller, initialChildSize: compactSize,
-      minChildSize: .40, maxChildSize: fullSize, expand: false, snap: true, snapSizes: const [compactSize],
-      builder: (context, scroll) => NotificationListener<ScrollStartNotification>(
-        onNotification: (event) {
-          if (event.dragDetails != null) explicitDetails = false;
-          return false;
-        },
-        child: SingleChildScrollView(controller: scroll, padding: const EdgeInsets.fromLTRB(18, 10, 18, 24),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Center(child: Container(width: 36, height: 4, decoration: BoxDecoration(
-          color: colors.outlineVariant, borderRadius: BorderRadius.circular(20)))),
-        const SizedBox(height: 13),
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          _SmartAvatar(row: row, size: 65, showUnread: false),
-          const SizedBox(width: 12),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(data['name'] is String ? data['name'] : row.name,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            Text([row.role, if (row.detail.isNotEmpty) row.detail].join(' · '),
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(color: row.accent(context))),
-            const SizedBox(height: 4),
-            if (row.kind != 'agent') Text(switch(status) {
-              'online' => '● متصل الآن', 'away' => 'بعيد عن الجهاز', 'offline' => 'غير متصل',
-              _ => 'حالة الاتصال غير متاحة',
-            }, style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: status == 'online' ? (Theme.of(context).brightness == Brightness.dark ? const Color(0xff70e4a2) : const Color(0xff137a47)) : colors.onSurfaceVariant)),
-            if (data['phone'] is String && (data['phone'] as String).isNotEmpty)
-              Padding(padding: const EdgeInsets.only(top: 4), child: SelectableText(data['phone'],
-                textDirection: TextDirection.ltr, style: Theme.of(context).textTheme.bodyMedium)),
-          ])),
-          IconButton(tooltip: 'إغلاق المعلومات', onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.close_rounded), style: IconButton.styleFrom(
-              backgroundColor: colors.surfaceContainerHighest, foregroundColor: colors.onSurfaceVariant)),
-        ]),
-        const SizedBox(height: 12),
-        if (busy) const LinearProgressIndicator(),
-        if (error != null) Row(children: [Expanded(child: Text(error!)),
-          TextButton(onPressed: load, child: const Text('إعادة المحاولة'))]),
-        if (commercial) ...[
-          const SizedBox(height: 14),
-          Text('ملخص الحساب', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          LayoutBuilder(builder: (context, bounds) {
-            final debt = _balanceCard(context, row.kind == 'customer' ? 'المستحق على العميل' : 'المستحق عليّ',
-                money('gross_receivable'), Icons.account_balance_wallet_outlined, colors.errorContainer, colors.onErrorContainer);
-            final credit = _balanceCard(context, row.kind == 'customer' ? 'الرصيد لصالح العميل' : 'رصيدي الدائن',
-                money('unapplied_credit'), Icons.savings_outlined, colors.primaryContainer, colors.onPrimaryContainer);
-            return bounds.maxWidth < 290 || MediaQuery.textScalerOf(context).scale(14) > 20
-              ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [debt, const SizedBox(height: 8), credit])
-              : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: debt), const SizedBox(width: 8), Expanded(child: credit),
-              ]);
-          }),
-          if (data['credit_limit'] is num) Padding(padding: const EdgeInsets.only(top: 8), child: Card(margin: EdgeInsets.zero, elevation: 0, color: colors.surfaceContainerLow, child: Padding(padding: const EdgeInsets.all(12), child: Column(
-            children: [
-              field('سقف الائتمان', money('credit_limit')),
-              if (data['net_receivable'] is num && (data['credit_limit'] as num) > 0)
-                LinearProgressIndicator(value: ((data['net_receivable'] as num)/(data['credit_limit'] as num)).clamp(0,1).toDouble()),
-              const Text('مؤشر الرصيد الحالي؛ ليس تأكيدًا للأهلية الشرائية.', style: TextStyle(fontSize: 11)),
-            ])))),
-        ],
-        const SizedBox(height: 10),
-        if (widget.onOpen != null) FilledButton.icon(onPressed: widget.onOpen,
-          icon: const Icon(Icons.forum_outlined), label: const Text('فتح المحادثة')),
-        if (widget.onSupplier != null) FilledButton.icon(onPressed: widget.onSupplier,
-          icon: const Icon(Icons.receipt_long_outlined), label: const Text('مستندات المورد')),
-        OutlinedButton.icon(key: const ValueKey('inbox-expand-profile'), onPressed: toggleDetails, icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
-          label: Text(expanded ? 'طي المعلومات' : 'توسيع المعلومات')),
-        if (expanded) ...[
-          const SizedBox(height: 6),
-          Divider(color: colors.outlineVariant),
-          Text('تفاصيل الحساب', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-          field('نوع العلاقة', row.role),
-          if (data['phone'] == null || data['phone'].toString().isEmpty) field('رقم الجوال', 'غير متاح'),
-          if (row.kind == 'family') ...[
-            field('الأسرة', display('family')),
-            field('دور الحساب في الأسرة', data['role'] == 'owner' ? 'رب أسرة' : data['role'] == 'member' ? 'فرد من الأسرة' : 'غير متاح'),
-            field('الأعضاء النشطون في هذه الأسرة', display('members')),
-          ],
-          if (commercial || row.kind == 'family') field('تاريخ فتح العلاقة', display('joined')),
-          if (commercial) ...[
-            if (data['credit_limit'] is! num) field('سقف الحساب', 'غير متاح'),
-            field('صافي الرصيد المستحق', money('net_receivable')),
-            if (data['last_order'] is Map)
-              field('آخر طلب', '${data['last_order']['number'] ?? ''} · ${data['last_order']['total'] ?? ''} ${data['last_order']['currency'] ?? ''}')
-            else field('آخر طلب', 'غير متاح'),
-            if (data['last_payment'] is Map)
-              field('آخر دفعة', '${data['last_payment']['amount'] ?? ''} ${data['last_payment']['currency'] ?? ''} · ${data['last_payment']['date'] ?? ''}')
-            else field('آخر دفعة', 'غير متاح'),
-          ],
-          if (row.kind == 'supplier') field('المدينة', display('city')),
-          field('آخر ظهور', status == 'online' ? 'الآن' : 'غير متاح'),
-          if (row.lastDate.isNotEmpty) field('آخر رسالة', _chatDate(context,row.lastDate)),
-          if (row.kind != 'agent') const Text('تظهر المعلومات التي تسمح بها صلاحيات هذه العلاقة فقط.',
-            style: TextStyle(fontSize: 12)),
-        ],
-      ]))));
-  }
-  Widget _balanceCard(BuildContext context, String label, String value, IconData icon, Color bg, Color fg) =>
-    Card(margin: EdgeInsets.zero, elevation: 0, color: bg, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)), child: Padding(padding: const EdgeInsets.all(13), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, size: 19, color: fg), const SizedBox(height: 6),
-        Text(label, style: TextStyle(fontSize: 12, color: fg)),
-        const SizedBox(height: 5),
-        Text(value, textDirection: value == 'غير متاح' ? TextDirection.rtl : TextDirection.ltr,
-          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: fg)),
-      ])));
-}

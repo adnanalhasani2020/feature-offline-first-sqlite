@@ -76,7 +76,7 @@ class _AccountActionMenuState extends State<_AccountActionMenu> {
           final actions = <_InboxAction>[
             if (row.kind == 'agent') const _InboxAction('chat', 'فتح المساعد الذكي', Icons.smart_toy_outlined, Color(0xff8064b4)),
             for (final action in _quickActions) if (permitted.contains(action.id)) action,
-            if (row.kind != 'agent' && row.kind != 'supplier') _openChatAction,
+            if (row.kind != 'agent' && row.kind != 'supplier' && row.kind != 'contact') _openChatAction,
             if (row.native != null) _InboxAction('favorite', row.native!.favorite ? 'إزالة من المفضلة' : 'إضافة للمفضلة',
               row.native!.favorite ? Icons.star_rounded : Icons.star_outline_rounded, const Color(0xffad792e)),
             if (row.kind != 'agent') _accountInfoAction,

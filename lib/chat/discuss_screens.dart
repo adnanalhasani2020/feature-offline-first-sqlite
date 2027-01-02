@@ -23,6 +23,7 @@ import 'voucher_panel.dart';
 import 'odoo_discuss.dart';
 import 'odoo_bus.dart';
 import 'chat_media.dart';
+import 'bounded_image_picker.dart' show pickBoundedImage;
 import 'conversation_info.dart';
 import 'merchant_chat.dart';
 import 'assistant_chat.dart';
@@ -38,6 +39,7 @@ part 'platform_home.dart';
 part 'project_onboarding.dart';
 part 'unified_inbox.dart';
 part 'inbox_actions.dart';
+part 'inbox_accounts.dart';
 
 class Inbox extends StatefulWidget {
   final DiscussService service;
@@ -219,7 +221,13 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
     return Scaffold(
       appBar: AppBar(title: Text(platform ? _platformTabs[destination].label : 'المحادثات'), actions: [
         if (showingChats) ...[
-        Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
+        if (platform) ...[
+          IconButton(tooltip: 'بحث وتصفية', onPressed: () => inboxKey.currentState?.toggleSearch(),
+            icon: const Icon(Icons.search)),
+          IconButton(tooltip: 'محادثة جديدة', onPressed: leaving || busy ? null : newConversation,
+            icon: const Icon(Icons.add_comment_outlined)),
+        ],
+        if (!platform) Tooltip(message: live ? 'الاتصال الفوري متاح' : 'التحديث الدوري', child: Icon(live ? Icons.sync : Icons.sync_disabled)),
         IconButton(onPressed: busy ? null : () {
           if (platform) { inboxKey.currentState?.refreshAll(); } else { refresh(); }
         }, tooltip: 'تحديث', icon: const Icon(Icons.refresh)),
@@ -240,9 +248,7 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         destinations: _platformTabs,
       ) : null,
-      floatingActionButton: !showingChats ? null : platform
-        ? FloatingActionButton(tooltip: 'محادثة جديدة', onPressed: leaving || busy ? null : newConversation,
-            child: const Icon(Icons.add_comment_outlined))
+      floatingActionButton: !showingChats || platform ? null
         : FloatingActionButton.extended(onPressed: leaving || busy ? null : newConversation,
             icon: const Icon(Icons.add_comment_outlined), label: const Text('محادثة جديدة')),
       body: platform ? IndexedStack(index: destination, children: [
