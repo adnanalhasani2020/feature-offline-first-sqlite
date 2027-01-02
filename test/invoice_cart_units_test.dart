@@ -7,12 +7,12 @@ void main() {
     {'id': 1, 'name': 'حبة', 'price': 10, 'factor': 1},
     {'id': 2, 'name': 'كرتون', 'price': 100, 'factor': 10},
   ];
-  Future<void> open(WidgetTester tester, ValueChanged<List<num>?> done, {num stock = 50}) async {
+  Future<void> open(WidgetTester tester, ValueChanged<List<num>?> done, {num? stock = 50, List<num> initial = const [2, 0], List<Map>? choices}) async {
     await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) =>
       Scaffold(body: TextButton(child: const Text('فتح'), onPressed: () async {
         done(await showDialog<List<num>>(context: context, builder: (_) =>
-          InvoiceCartUnitsDialog(title: 'صنف', currency: 'YER', units: units,
-            initial: const [2, 0], available: stock, maxLines: 100, gift: false,
+          InvoiceCartUnitsDialog(title: 'صنف', currency: 'YER', units: choices ?? units,
+            initial: initial, available: stock, maxLines: 100, gift: false,
             money: (n) => n.toString(), image: () => const Icon(Icons.inventory_2))));
       }))
     )));
@@ -37,10 +37,16 @@ void main() {
     expect(invoiceUnitScales(unusual, null).map((s) => s.limit), [4, null, null]);
   });
 
-  testWidgets('typing a full carton carries the smaller unit to the carton', (tester) async {
+  testWidgets('packing a full carton requires explicit confirmation', (tester) async {
     List<num>? saved;
     await open(tester, (value) => saved = value);
     await tester.enterText(find.byType(TextField).at(0), '10');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, '10');
+    final pack = find.text('تجميع في وحدات أكبر');
+    await tester.ensureVisible(pack);
+    await tester.pumpAndSettle();
+    await tester.tap(pack);
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byType(TextField).at(0)).controller!.text, '0');
     expect(tester.widget<TextField>(find.byType(TextField).at(1)).controller!.text, '1');
@@ -74,5 +80,76 @@ void main() {
     await tester.tap(find.text('إلغاء'));
     await tester.pumpAndSettle();
     expect(saved, isNull);
+  });
+
+  testWidgets('existing quantities stay in the requested units and Arabic digits edit independently', (tester) async {
+    List<num>? saved;
+    await open(tester, (v) => saved = v, initial: [12, 1]);
+    final pieces = find.byKey(const ValueKey('invoice-qty-1'));
+    final cartons = find.byKey(const ValueKey('invoice-qty-2'));
+    expect(tester.widget<TextField>(pieces).controller!.text, '12');
+    await tester.enterText(cartons, '٢');
+    await tester.enterText(pieces, '١٥');
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(cartons).controller!.text, '٢');
+    expect(find.text('الإجمالي: 350 YER'), findsOneWidget);
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(saved, [15, 2]);
+  });
+
+  testWidgets('partial carton is editable when stock is below one full carton', (tester) async {
+    List<num>? saved;
+    await open(tester, (v) => saved = v, stock: 7);
+    final cartons = find.byKey(const ValueKey('invoice-qty-2'));
+    expect(tester.widget<TextField>(cartons).enabled, isTrue);
+    await tester.enterText(cartons, '١');
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'حفظ')).onPressed, isNull);
+    await tester.enterText(cartons, '٠٫٥');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(saved, [2, .5]);
+  });
+
+  testWidgets('plus works beyond the chart scale on untracked items', (tester) async {
+    List<num>? saved;
+    await open(tester, (v) => saved = v, stock: null, initial: [9, 24]);
+    for (final button in [find.byTooltip('زيادة وحدة').first, find.byTooltip('زيادة وحدة').last]) {
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(saved, [10, 25]);
+  });
+
+  testWidgets('last column remains editable after scrolling on a small phone', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    List<num>? saved;
+    await open(tester, (v) => saved = v, stock: 1000, initial: [2, 1, 0, 0],
+      choices: [...units, {'id': 3, 'name': 'صندوق', 'price': 500, 'factor': 50},
+        {'id': 4, 'name': 'حزمة', 'price': 1000, 'factor': 100}]);
+    final last = find.byKey(const ValueKey('invoice-qty-4'));
+    await tester.ensureVisible(last);
+    await tester.pumpAndSettle();
+    await tester.tap(last);
+    await tester.enterText(last, '3');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('حفظ'));
+    await tester.pumpAndSettle();
+    expect(saved, [2, 1, 0, 3]);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('invalid quantities cannot silently become a different number', () {
+    for (final s in ['', 'NaN', '-1', '0x12', '١٫٢٫٣', '1,000', '10000000001']) {
+      expect(parseInvoiceQuantity(s), isNull);
+    }
+    expect(parseInvoiceQuantity('۲۵٫۵'), 25.5);
   });
 }

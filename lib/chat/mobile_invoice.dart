@@ -127,10 +127,11 @@ class _InvoiceState extends State<MobileInvoice>{
       final rows=clients.where((p)=>normalize(p['name']).contains(normalize(q))||p['id'].toString().contains(q)).toList();
       return AlertDialog(title:const Text('اختر العميل'),content:SizedBox(width:330,height:350,child:Column(children:[
         TextField(decoration:const InputDecoration(hintText:'بحث بالاسم'),onChanged:(v)=>update(()=>q=v)),
-        Expanded(child:ListView.builder(itemCount:rows.length,itemBuilder:(_,i)=>Container(margin:const EdgeInsets.only(bottom:6),
-          decoration:BoxDecoration(borderRadius:BorderRadius.circular(20/density),border:Border.all(color:border,width:2/density),color:inset),
+        Expanded(child:ListView.builder(itemCount:rows.length,itemBuilder:(_,i)=>Padding(padding:const EdgeInsets.only(bottom:6),
+          child:Material(color:inset,clipBehavior:Clip.antiAlias,shape:RoundedRectangleBorder(
+            borderRadius:BorderRadius.circular(20/density),side:BorderSide(color:border,width:2/density)),
           child:ListTile(leading:ClipOval(child:glyph('hide_image_round',44)),title:Text(rows[i]['name'],style:const TextStyle(fontSize:16,fontWeight:FontWeight.bold)),
-          subtitle:Text('رقم العميل: ${rows[i]["id"]}'),onTap:()=>Navigator.pop(c,rows[i])))))
+          subtitle:Text('رقم العميل: ${rows[i]["id"]}'),onTap:()=>Navigator.pop(c,rows[i]))))))
       ])),actions:[TextButton(onPressed:()=>Navigator.pop(c),child:const Text('إلغاء'))]);
     }));
     if(mounted&&result!=null)setState((){if(customer?['id']!=result['id'])resetPricing();customer=result;});
@@ -162,14 +163,14 @@ class _InvoiceState extends State<MobileInvoice>{
           step('+',blue,()=>change(qty+1)),
           Flexible(child:ConstrainedBox(constraints:BoxConstraints(maxWidth:200/density),child:TextField(
             controller:qtyInput,textAlign:TextAlign.center,style:const TextStyle(fontSize:18),
-            keyboardType:const TextInputType.numberWithOptions(decimal:true),onChanged:(v)=>update(()=>qty=num.tryParse(v)??0)))),
+            keyboardType:const TextInputType.numberWithOptions(decimal:true),onChanged:(v)=>update(()=>qty=parseInvoiceQuantity(v)??0)))),
           step('−',red,qty>1?()=>change(qty-1):null)
         ]),
         SizedBox(height:30/density),
         Align(alignment:Alignment.centerRight,child:Text('اختر الوحدة:',style:TextStyle(color:scheme.onSurfaceVariant,fontSize:16))),
         SizedBox(height:max(100.0,300/density),child:GridView.count(crossAxisCount:3,mainAxisExtent:68,
           primary:false,padding:EdgeInsets.symmetric(vertical:20/density),crossAxisSpacing:6,mainAxisSpacing:6,
-          children:[for(final u in units)InkWell(onTap:(){unit=u;change(1);},
+          children:[for(final u in units)InkWell(onTap:()=>update(()=>unit=u),
             child:AnimatedContainer(duration:const Duration(milliseconds:150),padding:EdgeInsets.all(10/density),
               decoration:BoxDecoration(color:u==unit?highlight:inset,borderRadius:BorderRadius.circular(15/density),
                 border:Border.all(color:u==unit?blue:border,width:(u==unit?3:2)/density)),
@@ -443,6 +444,7 @@ class _InvoiceState extends State<MobileInvoice>{
         title: titleOf(p), units: units, initial: initial, gift: gift,
         available: p['stock'] == null ? null : max(0, (p['stock'] as num) - otherUsed),
         maxLines: 100 - (cart.length - group.length),
+        baseUnit: p['units'][0]['name'].toString(),
         currency: currency, money: money, image: () => photo(p),
         priceNote:customer!=null&&!gift?'أسعار مبدئية، يعاد احتساب سعر العميل بعد تعديل الكمية.':null,
       ),
@@ -1000,9 +1002,19 @@ List<num?> invoiceCarryQuantities(List<num?> input, List<Map> units, List<Invoic
   return result;
 }
 
+num? parseInvoiceQuantity(String raw) {
+  final text = raw.trim().replaceAll('٫', '.').replaceAllMapped(RegExp('[٠-٩۰-۹]'), (match) {
+    final digit = match[0]!.codeUnitAt(0);
+    return (digit - (digit >= 0x06f0 ? 0x06f0 : 0x0660)).toString();
+  });
+  if (!RegExp(r'^(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)$').hasMatch(text)) return null;
+  final n = num.tryParse(text);
+  return n != null && n.isFinite && n <= 1e10 ? n : null;
+}
+
 class InvoiceCartUnitsDialog extends StatefulWidget {
   final String title, currency;
-  final String? priceNote;
+  final String? priceNote, baseUnit;
   final List<Map> units;
   final List<num> initial;
   final num? available;
@@ -1012,29 +1024,35 @@ class InvoiceCartUnitsDialog extends StatefulWidget {
   final Widget Function() image;
   const InvoiceCartUnitsDialog({required this.title, required this.currency,
     required this.units, required this.initial, required this.available,
-    required this.maxLines, required this.gift, required this.money, required this.image,this.priceNote});
+    required this.maxLines, required this.gift, required this.money, required this.image, this.priceNote, this.baseUnit});
   @override
   State<InvoiceCartUnitsDialog> createState() => _CartUnitsDialogState();
 }
 
 class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
   static const green = Color(0xff08784d);
-  late final List<InvoiceUnitScale> scales = invoiceUnitScales(widget.units, widget.available);
-  late final List<num?> values = invoiceCarryQuantities(widget.initial, widget.units, scales);
+  // A package boundary is not a stock limit. Preserve the exact units on
+  // open, on each keystroke, and on save unless the merchant requests packing.
+  late final List<num?> values = List<num?>.of(widget.initial);
   late final List<TextEditingController> inputs = [
     for (final n in values) TextEditingController(text: format(n ?? 0))
   ];
-  // For untracked products only, the unbounded top unit has an adjustable visual range.
-  late final List<int> ranges = [
-    for (var i = 0; i < widget.units.length; i++)
-      scales[i].limit ?? max(24, (values[i] ?? 0).ceil())
-  ];
-  bool enabled(int i) => ranges[i] > 0;
-  bool inRange(int i) {
-    final n = values[i], limit = scales[i].limit;
-    return n != null && n.isFinite && n >= 0 && n <= 1e10 &&
-        (limit == null || n <= limit);
+  bool enabled(int i) {
+    final factor = widget.units[i]['factor'] as num;
+    return factor.isFinite && factor > 0;
   }
+
+  // The chart shows whole units. The field also accepts fractional amounts.
+  int chartRange(int i) {
+    if (!enabled(i)) return 0;
+    final available = widget.available;
+    final cap = available == null ? 24 : (available / widget.units[i]['factor']).clamp(0, 1e10).floor();
+    return max(1, max(cap.toInt(), quantity(i).ceil()));
+  }
+
+  bool inRange(int i) => values[i] != null && (enabled(i) || values[i] == 0)
+      && quantity(i).isFinite && quantity(i) >= 0 && quantity(i) <= 1e10;
+
   String format(num n) => n.toString().replaceFirst(RegExp(r'\.0$'), '');
   num quantity(int i) => values[i] ?? 0;
   num get used => List.generate(values.length, (i) => quantity(i) * widget.units[i]['factor'])
@@ -1042,9 +1060,13 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
   num get total => widget.gift ? 0 : List.generate(values.length, (i) => quantity(i) * widget.units[i]['price'])
       .fold<num>(0, (a, b) => a + b);
   int get selected => values.where((n) => n != null && n > 0).length;
-  bool get valid => List.generate(values.length, inRange).every((v) => v)
-      && used.isFinite && total.isFinite && selected <= widget.maxLines
-      && (widget.available == null || used <= widget.available!);
+  String? get problem {
+    if (!List.generate(values.length, inRange).every((v) => v)) return 'أدخل عددًا صحيحًا أو عشريًا في كل خانة، أو 0 لإزالة الوحدة.';
+    if (!used.isFinite || !total.isFinite || used > 1e10 || total > 1e10) return 'راجع إجمالي الكمية والمبلغ.';
+    if (selected > widget.maxLines) return 'تجاوزت الحد المسموح لبنود الفاتورة.';
+    if (widget.available != null && used > widget.available!) return 'المجموع أكبر من المتاح. خفّض إحدى الكميات.';
+    return null;
+  }
 
   @override
   void dispose() {
@@ -1054,38 +1076,23 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
     super.dispose();
   }
 
-  void applyQuantity(int i, num? n, {bool typed = false}) {
-    setState(() {
-      values[i] = n;
-      final carried = invoiceCarryQuantities(values, widget.units, scales);
-      for (var j = 0; j < values.length; j++) {
-        final changed = values[j] != carried[j];
-        values[j] = carried[j];
-        if (scales[j].limit == null && values[j] != null) {
-          ranges[j] = max(ranges[j], values[j]!.ceil());
-        }
-        if ((!typed && j == i) || changed) {
-          inputs[j].text = format(values[j] ?? 0);
-          inputs[j].selection = TextSelection.collapsed(offset: inputs[j].text.length);
-        }
-      }
-    });
+  void writeQuantity(int i, num n) {
+    values[i] = n;
+    final text = format(n);
+    inputs[i].value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
   }
 
   void setQuantity(int i, num n) {
     if (!enabled(i) || !n.isFinite || n < 0 || n > 1e10) return;
-    applyQuantity(i, min(n, ranges[i]));
+    setState(() => writeQuantity(i, n));
   }
 
-  void typeQuantity(int i, String text) {
-    final n = text.trim().isEmpty ? null : num.tryParse(text.trim());
-    applyQuantity(i, n != null && n.isFinite && n >= 0 && n <= 1e10 ? n : null, typed: true);
-  }
+  void typeQuantity(int i, String text) => setState(() => values[i] = parseInvoiceQuantity(text));
 
   void drag(int i, double y, double height) {
     if (!enabled(i)) return;
     final fraction = ((height - 20 - y) / (height - 40)).clamp(0.0, 1.0);
-    setQuantity(i, (fraction * ranges[i]).round());
+    setQuantity(i, (fraction * chartRange(i)).round());
   }
 
   @override
@@ -1093,13 +1100,17 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final ink = dark ? const Color(0xffa4c9ff) : const Color(0xff12528e);
+    final ranges = List.generate(values.length, chartRange);
+    final warning = problem;
+    final packed = invoiceCarryQuantities(values, widget.units, invoiceUnitScales(widget.units, widget.available));
+    final canPack = warning == null && values.asMap().keys.any((i) => packed[i] != values[i]);
     final summary = [
       for (var i = 0; i < values.length; i++)
         if (quantity(i) > 0)
           '${format(quantity(i))} ${widget.units[i]["name"]} بقيمة ${widget.money(widget.gift ? 0 : quantity(i) * widget.units[i]["price"])}'
     ].join('، ');
     final width = min(450.0, MediaQuery.sizeOf(context).width - 40);
-    final columnWidth = max(64.0, (width - 24) / widget.units.length);
+    final columnWidth = max(100.0, (width - 24) / widget.units.length);
     final chartWidth = columnWidth * widget.units.length;
     final height = MediaQuery.sizeOf(context).height < 600 ? 190.0 : 248.0;
     return Directionality(
@@ -1121,6 +1132,14 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
           const SizedBox(height: 5),
           Text('الإجمالي: ${widget.money(total)} ${widget.currency}',
             style: TextStyle(fontSize: 16, color: dark ? colors.primary : green, fontWeight: FontWeight.bold)),
+          if (widget.available != null)
+            Text('المطلوب ${format(used)} من ${format(widget.available!)} ${widget.baseUnit ?? ''}',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 12,
+                color: used > widget.available! ? colors.error : colors.onSurfaceVariant)),
+          if (widget.units.length == 1)
+            const Text('هذه هي الوحدة الوحيدة المرتبطة بالصنف في أودو.', textAlign: TextAlign.center),
+          if (chartWidth > width - 23)
+            const Text('اسحب أفقيًا لبقية الوحدات', style: TextStyle(fontSize: 12)),
           if(widget.priceNote!=null)Text(widget.priceNote!,textAlign:TextAlign.center,
             style:TextStyle(fontSize:11,color:colors.onSurfaceVariant)),
           const SizedBox(height: 10),
@@ -1131,7 +1150,7 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                   SizedBox(width: columnWidth, child: Column(children: [
                     Text(widget.units[i]['name'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: enabled(i) ? colors.onSurface : Colors.grey)),
-                    Text('0–${ranges[i]}', style: TextStyle(fontSize: 14, color: enabled(i) ? ink : Colors.grey, fontWeight: FontWeight.w700)),
+                    Text('0–${ranges[i]}', textDirection: TextDirection.ltr, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: enabled(i) ? ink : Colors.grey, fontWeight: FontWeight.w700)),
                     Text(widget.money(widget.units[i]['price'] as num), maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant)),
                   ])),
@@ -1145,9 +1164,9 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                     SizedBox(width: columnWidth, child: Semantics(
                       label: widget.units[i]['name'].toString(), slider: true, enabled: enabled(i),
                       value: format(quantity(i)),
-                      increasedValue: enabled(i) && quantity(i) < ranges[i] ? format(min(ranges[i], quantity(i)+1)) : null,
+                      increasedValue: enabled(i) && quantity(i) + 1 <= 1e10 ? format(quantity(i)+1) : null,
                       decreasedValue: enabled(i) && quantity(i) > 0 ? format(max(0, quantity(i)-1)) : null,
-                      onIncrease: enabled(i) && quantity(i) < ranges[i] ? () => setQuantity(i, quantity(i) + 1) : null,
+                      onIncrease: enabled(i) && quantity(i) + 1 <= 1e10 ? () => setQuantity(i, quantity(i) + 1) : null,
                       onDecrease: enabled(i) && quantity(i) > 0 ? () => setQuantity(i, max(0, quantity(i) - 1)) : null,
                       child: GestureDetector(behavior: HitTestBehavior.opaque,
                         onTapUp: enabled(i) ? (d) => drag(i, d.localPosition.dy, height) : null,
@@ -1165,7 +1184,9 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                       ClipRRect(borderRadius: BorderRadius.circular(7),
                         child: SizedBox(width: 32, height: 32, child: Opacity(opacity: enabled(i) ? 1 : .35, child: widget.image()))),
                       const SizedBox(height: 5),
-                      TextField(controller: inputs[i], enabled: enabled(i) || quantity(i) > 0, onChanged: (s) => typeQuantity(i, s),
+                      TextField(key: ValueKey('invoice-qty-${widget.units[i]["id"]}'), controller: inputs[i],
+                        onTap: () => inputs[i].selection = TextSelection(baseOffset: 0, extentOffset: inputs[i].text.length),
+                        enabled: enabled(i) || quantity(i) > 0, onChanged: (s) => typeQuantity(i, s),
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         textAlign: TextAlign.center, textDirection: TextDirection.ltr,
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
@@ -1175,13 +1196,13 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
                           contentPadding: const EdgeInsets.symmetric(horizontal: 3, vertical: 8),
                           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
                       Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        IconButton(tooltip: 'نقص وحدة', iconSize: 15, padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(width: 27, height: 28),
+                        IconButton(tooltip: 'نقص وحدة', iconSize: 21, padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 44, height: 44),
                           onPressed: enabled(i) && quantity(i) > 0 ? () => setQuantity(i, max(0, quantity(i) - 1)) : null,
                           icon: const Icon(Icons.remove)),
-                        IconButton(tooltip: 'زيادة وحدة', iconSize: 15, padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(width: 27, height: 28),
-                          onPressed: enabled(i) && quantity(i) < ranges[i] ? () => setQuantity(i, quantity(i) + 1) : null,
+                        IconButton(tooltip: 'زيادة وحدة', iconSize: 21, padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+                          onPressed: enabled(i) && quantity(i) + 1 <= 1e10 ? () => setQuantity(i, quantity(i) + 1) : null,
                           icon: const Icon(Icons.add)),
                       ]),
                     ]),
@@ -1190,9 +1211,15 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
             ]),
           )),
           if (widget.available == null) const Text('المخزون غير متتبع لهذا الصنف.', style: TextStyle(fontSize: 11, color: Colors.grey)),
-          if (!valid) const Padding(padding: EdgeInsets.only(top: 8),
-            child: Text('راجع الكميات أو المخزون المتاح أو عدد أسطر الفاتورة.',
-              textAlign: TextAlign.center, style: TextStyle(color: Colors.red, fontSize: 12))),
+          if (canPack) TextButton.icon(icon: const Icon(Icons.inventory_2_outlined),
+            label: const Text('تجميع في وحدات أكبر'), onPressed: () => setState(() {
+              for (var i = 0; i < packed.length; i++) {
+                if (values[i] != packed[i]) writeQuantity(i, packed[i]!);
+              }
+            })),
+          if (warning != null) Padding(padding: const EdgeInsets.only(top: 8),
+            child: Text(warning, textAlign: TextAlign.center,
+              style: TextStyle(color: colors.error, fontSize: 12))),
         ])),
         actions: [
           Row(children: [
@@ -1201,7 +1228,7 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
             Expanded(child: FilledButton(
               style: FilledButton.styleFrom(backgroundColor: green, foregroundColor: Colors.white,
                 minimumSize: const Size(0, 46), shape: const StadiumBorder()),
-              onPressed: valid ? () => Navigator.pop(context, values.cast<num>().toList()) : null,
+              onPressed: warning == null ? () => Navigator.pop(context, values.cast<num>().toList()) : null,
               child: Text(selected == 0 ? 'حذف الكميات' : 'حفظ',
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)))),
           ]),
