@@ -333,31 +333,31 @@ class _AccountPreviewState extends State<_AccountPreview> {
               if (snap.hasError) TextButton(onPressed: () => setState(() => result = load()),
                 child: const Text('تعذر تحميل المعلومات، إعادة المحاولة')),
               if (snap.hasData) ...[
-              if (commercial) Padding(padding: const EdgeInsets.only(top: 24, bottom: 20), child: Row(children: [
-                balance(row.kind == 'customer' ? 'مدين (عليه)' : 'المستحق عليّ', 'gross_receivable', const Color(0xffdc2626)),
-                balance('الفارق', 'net_receivable', net is num && net < 0 ? const Color(0xffbe123c) : const Color(0xff0369a1), featured: true),
-                balance(row.kind == 'customer' ? 'دائن (له)' : 'رصيدي الدائن', 'unapplied_credit', const Color(0xff059669)),
-              ])),
-              if (!commercial) const SizedBox(height: 16),
-              Divider(indent: 16, endIndent: 16, height: 17, thickness: 1.5,
-                color: dark ? colors.outlineVariant : const Color(0xffcbd5e1)),
-              if (children is List) field(row.kind == 'family' ? 'أفراد الأسرة' : 'الحسابات الفرعية', '${children.length}'),
-              if (commercial) field('سقف الحساب', amount('credit_limit'), numeric: true),
-              if (data['joined'] != null) field('تاريخ الانضمام', value('joined'), numeric: true),
-              if (row.kind != 'agent') field('رقم الجوال', value('phone'), numeric: true),
-              if (commercial || row.kind == 'contact') field('العنوان', value('address')),
-              if (row.kind == 'supplier') field('المدينة', value('city')),
-              if (row.kind == 'family') ...[
-                field('الأسرة', value('family')),
-                field('دور الحساب', data['role'] == 'owner' ? 'رب أسرة' : data['role'] == 'member' ? 'فرد من الأسرة' : 'غير متاح'),
-              ],
+                if (commercial) Padding(padding: const EdgeInsets.only(top: 24, bottom: 20), child: Row(children: [
+                  balance(row.kind == 'customer' ? 'مدين (عليه)' : 'المستحق عليّ', 'gross_receivable', const Color(0xffdc2626)),
+                  balance('الفارق', 'net_receivable', net is num && net < 0 ? const Color(0xffbe123c) : const Color(0xff0369a1), featured: true),
+                  balance(row.kind == 'customer' ? 'دائن (له)' : 'رصيدي الدائن', 'unapplied_credit', const Color(0xff059669)),
+                ])),
+                if (!commercial) const SizedBox(height: 16),
+                Divider(indent: 16, endIndent: 16, height: 17, thickness: 1.5,
+                  color: dark ? colors.outlineVariant : const Color(0xffcbd5e1)),
+                if (children is List) field(row.kind == 'family' ? 'أفراد الأسرة' : 'الحسابات الفرعية', '${children.length}'),
+                if (commercial) field('سقف الحساب', amount('credit_limit'), numeric: true),
+                if (data['joined'] != null) field('تاريخ الانضمام', value('joined'), numeric: true),
+                if (row.kind != 'agent') field('رقم الجوال', value('phone'), numeric: true),
+                if (commercial || row.kind == 'contact') field('العنوان', value('address')),
+                if (row.kind == 'supplier') field('المدينة', value('city')),
+                if (row.kind == 'family') ...[
+                  field('الأسرة', value('family')),
+                  field('دور الحساب', data['role'] == 'owner' ? 'رب أسرة' : data['role'] == 'member' ? 'فرد من الأسرة' : 'غير متاح'),
+                ],
               ],
               if (expanded) ...[
                 field('نوع العلاقة', row.role),
                 if (row.detail.isNotEmpty) field('الجهة', row.detail),
                 if (row.kind != 'agent') field('آخر ظهور', status == 'online' ? 'الآن' : lastSeen.isEmpty ? 'غير متاح' : lastSeen),
                 if (row.lastDate.isNotEmpty) field('آخر رسالة', _chatDate(ctx, row.lastDate)),
-                if (commercial) ...[
+                if (commercial && snap.hasData) ...[
                   field('آخر طلب', data['last_order'] is Map
                     ? "${data['last_order']['number']} · ${data['last_order']['total']} ${data['last_order']['currency'] ?? ''}" : 'غير متاح'),
                   field('آخر دفعة', data['last_payment'] is Map

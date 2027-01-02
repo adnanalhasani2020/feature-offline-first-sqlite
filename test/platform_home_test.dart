@@ -1,10 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-import 'dart:ui' as ui;
-import 'package:flutter/services.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:matjari_merchant/main.dart' show matjariTheme;
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -120,91 +113,11 @@ class _PlatformApi extends OdooDiscuss {
     expect(resource, 12);
     expect(company, 1);
     return {'name': 'عميل تجريبي', 'gross_receivable': 1200, 'unapplied_credit': 50,
-      'currency': 'YER', 'credit_limit': 5000, 'net_receivable': 1150};
+      'currency': 'YER', 'credit_limit': 5000, 'net_receivable': 1150, 'phone': '+967 000 000 000'};
   }
 }
 
-class _PreviewApi extends _PlatformApi {
-  _PreviewApi() : super('layout-sample');
-  @override Future<Map> inboxDirectory(String kind, {int? company, int? before, String? attention, String query = ''}) async =>
-    {'rows': [
-      if (kind == 'customer' && company == 1)
-        {'id': 12, 'kind': kind, 'company': company, 'name': 'محمد عبدالله الحسني', 'unread': 12,
-        'number': '1075', 'expandable': true, 'presence': 'online', 'last_text': 'ممكن ترسل لي كشف الحساب؟', 'last_date': '2026-12-29 11:45:00'},
-      if (kind == 'supplier' && company == 1)
-        {'id': 13, 'kind': kind, 'company': company, 'name': 'مؤسسة الندى للمواد الغذائية', 'number': '1099'},
-      if (kind == 'merchant')
-        {'id': 14, 'kind': kind, 'company': company, 'name': 'بقالة السلام', 'number': '2014'},
-    ], 'next': null};
-  @override Future<Map> inboxProfile(String kind, int resource, {int? company}) async =>
-    {'name':'محمد عبدالله الحسني','number':'1075','gross_receivable':1245000,'unapplied_credit':45000,
-    'net_receivable':1200000,'currency':'YER','credit_limit':2000000,'phone':'+967 000 000 000',
-    'joined':'2026-03-21','address':'صنعاء، شارع الزبيري',
-    'children':[{'name':'أحمد محمد','number':'1076'}, {'name':'علي محمد','number':'1077'}]};
-}
-void previewTests() {
-  testWidgets('Review Arabic subscriber samples', (t) async {
-    FlutterSecureStorage.setMockInitialValues({});
-    await t.runAsync(() async {
-      for(final entry in {'SampleArabic':'/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
-          'MaterialIcons':'${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'}.entries) {
-        final f=File(entry.value);
-        if (f.existsSync()) {
-          final loader=FontLoader(entry.key)..addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
-          await loader.load();
-        }
-      }
-    });
-    final previousShadows = debugDisableShadows;
-    debugDisableShadows = false;
-    addTearDown(() => debugDisableShadows = previousShadows);
-    final key=GlobalKey();
-    Future<void> capture(String tag) async {
-      await t.pumpAndSettle();
-      final boundary=key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      final png=await t.runAsync(() async {
-        final image=await boundary.toImage();
-        final bytes=await image.toByteData(format: ui.ImageByteFormat.png);
-        image.dispose();
-        return base64Encode(bytes!.buffer.asUint8List());
-      });
-      if (png!=null) {
-        for(final piece in RegExp('.{1,4000}').allMatches(png)) {
-          print('LAYOUT-$tag-${piece.start}=${piece.group(0)}');
-        }
-      }
-    }
-    addTearDown(() => t.binding.setSurfaceSize(null));
-    for (final size in [const Size(390,844),const Size(320,568)]) {
-      final narrow=size.width<350;
-      await t.binding.setSurfaceSize(size);
-      final theme=matjariTheme(narrow ? Brightness.dark : Brightness.light);
-      await t.pumpWidget(RepaintBoundary(key:key,child:MaterialApp(debugShowCheckedModeBanner: false,
-        theme:theme.copyWith(textTheme:theme.textTheme.apply(fontFamily:'SampleArabic'),
-          primaryTextTheme:theme.primaryTextTheme.apply(fontFamily:'SampleArabic')),
-        locale:const Locale('ar'),supportedLocales:const [Locale('ar')],
-        localizationsDelegates:GlobalMaterialLocalizations.delegates,
-        builder:(ctx,child)=>MediaQuery(data:MediaQuery.of(ctx).copyWith(textScaler:TextScaler.linear(narrow?1.25:1)),child:child!),
-        home: Inbox(service:_PreviewApi()))));
-      await t.pumpAndSettle();
-      await t.tap(find.descendant(of:find.byType(NavigationBar),matching:find.text('المحادثات')));
-      await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('inbox-actions-customer:1:12')));
-      await capture(narrow?'small':'list');
-      await t.tap(find.byKey(const ValueKey('inbox-profile-customer:1:12')));
-      await capture(narrow?'dark':'profile');
-      await t.tap(find.byTooltip('إغلاق المعلومات'));
-      await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('new-subscriber')));
-      await capture(narrow?'addsmall':'add');
-      await t.pumpWidget(const SizedBox.shrink());
-      await t.pumpAndSettle();
-    }
-  });
-}
-
 void main() {
-  previewTests();
   testWidgets('store contact creation and inline subaccounts', (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 840));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -445,8 +358,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('بحث وتصفية'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
       await tester.pumpAndSettle();
       final button = find.byKey(const ValueKey('inbox-actions-customer:1:12'));
       final avatar = find.byKey(const ValueKey('inbox-profile-customer:1:12'));
@@ -470,6 +383,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       final sheet = find.byKey(const ValueKey('subscriber-profile'));
+      final phone = find.descendant(of: sheet, matching: find.text('+967 000 000 000'));
+      expect(tester.widget<Text>(phone).textDirection, TextDirection.ltr);
+      expect(find.descendant(of: sheet, matching: find.text('YER')), findsNWidgets(3));
+      expect(tester.getRect(sheet).width, closeTo(size.width * .92, .5));
       final scroll = find.descendant(of: sheet, matching: find.byType(Scrollable));
       final expand = find.byKey(const ValueKey('inbox-expand-profile'));
       await tester.scrollUntilVisible(expand, 100, scrollable: scroll);
