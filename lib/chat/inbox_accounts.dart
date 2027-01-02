@@ -57,7 +57,7 @@ class _SmartAvatar extends StatelessWidget {
               shape: BoxShape.circle, border: Border.all(color: colors.surface, width: 2)))),
           if (showUnread && (row.unread ?? 0) > 0) Positioned(left: -2, top: -2,
             child: Badge(backgroundColor: colors.primary, textColor: colors.onPrimary,
-              label: Text(row.unread! > 99 ? '99+' : '${row.unread}'))),
+              label: Text(row.unread! > 99 ? '99+' : '${row.unread}', textDirection: TextDirection.ltr))),
         ]))));
   }
 }
@@ -79,11 +79,15 @@ class _InboxRow extends StatelessWidget {
     final reduced = MediaQuery.disableAnimationsOf(context);
     final date = _chatDate(context, row.lastDate);
     final seen = _chatDate(context, row.lastSeen);
-    final subtitle = [row.reference, if (row.detail.isNotEmpty && row.detail != row.name) row.detail,
-      if (row.presence == 'online') 'متصل الآن' else if (seen.isNotEmpty) 'آخر ظهور $seen'].join(' · ');
+    final compact = MediaQuery.sizeOf(context).width < 360;
+    final status = row.presence == 'online' ? 'متصل الآن' : seen.isNotEmpty ? 'آخر ظهور $seen' : '';
+    final subtitle = row.kind == 'agent' ? row.role : [
+      row.reference, if (status.isNotEmpty) status,
+      if (row.detail.isNotEmpty && row.detail != row.name) row.detail,
+    ].join(' · ');
     final card = Material(elevation: 3, borderRadius: BorderRadius.circular(18),
       clipBehavior: Clip.antiAlias, color: highlighted ? colors.primaryContainer : dark ? colors.surfaceContainer : Colors.white,
-      shadowColor: Colors.black54, surfaceTintColor: Colors.transparent,
+      shadowColor: Colors.black26, surfaceTintColor: Colors.transparent,
       child: Padding(padding: const EdgeInsets.fromLTRB(7, 7, 7, 5), child: Column(children: [
         Row(textDirection: TextDirection.rtl, children: [
           Builder(builder: (anchor) => Tooltip(
@@ -100,24 +104,32 @@ class _InboxRow extends StatelessWidget {
                       child: Icon(Icons.keyboard_double_arrow_down_rounded, size: 50,
                         color: dark ? colors.onSurface : const Color(0xff555555))))))))),
           Expanded(child: InkWell(onTap: onOpen, onLongPress: onFavorite,
-            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+            child: Padding(padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 12, vertical: 2),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Expanded(child: Text(row.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  Expanded(child: Text(row.name, maxLines: 2, overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold,
                       color: dark ? colors.onSurface : const Color(0xff222222)))),
                   if (row.native?.favorite == true) const Icon(Icons.star_rounded, color: Color(0xffd69d2f), size: 15),
                 ]),
                 const SizedBox(height: 3),
-                Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13,
-                  color: dark ? colors.onSurfaceVariant : const Color(0xff888888))),
-                if (row.lastText.isNotEmpty || date.isNotEmpty) Row(children: [
-                  Expanded(child: Text(row.lastText, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant,
-                      fontWeight: (row.unread ?? 0) > 0 ? FontWeight.bold : FontWeight.normal))),
-                  if (date.isNotEmpty) Flexible(child: Text(date, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant))),
-                ]),
+                Text(subtitle, maxLines: status.isNotEmpty && row.detail.isNotEmpty ? 2 : 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13,
+                  color: dark ? colors.onSurfaceVariant : const Color(0xff686868))),
+                if (row.lastText.isNotEmpty || date.isNotEmpty)
+                  LayoutBuilder(builder: (ctx, bounds) => Row(children: [
+                    if (row.lastText.isNotEmpty) Expanded(child: Text(row.lastText,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant,
+                        fontWeight: (row.unread ?? 0) > 0 ? FontWeight.bold : FontWeight.normal))),
+                    if (date.isNotEmpty) ...[
+                      if (row.lastText.isNotEmpty) const SizedBox(width: 6),
+                      ConstrainedBox(constraints: BoxConstraints(
+                        maxWidth: bounds.maxWidth * (row.lastText.isEmpty ? 1.0 : .42)),
+                        child: Tooltip(message: date, child: FittedBox(fit: BoxFit.scaleDown,
+                          child: Text(_chatDate(ctx, row.lastDate, compact: true), maxLines: 1,
+                            style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant))))),
+                    ],
+                  ])),
               ])))),
           _SmartAvatar(row: row, onTap: onProfile),
         ]),
@@ -127,7 +139,12 @@ class _InboxRow extends StatelessWidget {
     return Directionality(textDirection: TextDirection.rtl, child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
       child: Column(children: [
-        card,
+        // Continue the inset panel behind the rounded lower corners.
+        Stack(children: [
+          if (expanded) Positioned(left: 10, right: 10, bottom: 0, height: 24,
+            child: ColoredBox(color: dark ? colors.surfaceContainerLow : const Color(0xfff8f9fa))),
+          card,
+        ]),
         AnimatedSwitcher(duration: Duration(milliseconds: reduced ? 0 : 200),
           transitionBuilder: (child, a) => SizeTransition(sizeFactor: a, axisAlignment: -1,
             child: FadeTransition(opacity: a, child: child)),
@@ -155,22 +172,19 @@ class _SubAccountsState extends State<_SubAccounts> {
     final colors = Theme.of(context).colorScheme;
     final dark = _night(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
-    return Container(margin: const EdgeInsets.symmetric(horizontal: 10),
+    final edge = BorderSide(color: dark ? colors.outlineVariant : const Color(0xffe0e0e0));
+    return AnimatedSize(alignment: Alignment.topCenter, curve: Curves.easeOut,
+      duration: Duration(milliseconds: reduced ? 0 : 250),
+      child: Container(width: double.infinity, margin: const EdgeInsets.symmetric(horizontal: 10),
       padding: const EdgeInsets.fromLTRB(5, 5, 5, 6),
       decoration: BoxDecoration(color: dark ? colors.surfaceContainerLow : const Color(0xfff8f9fa),
-        border: Border.all(color: dark ? colors.outlineVariant : const Color(0xffe0e0e0)),
+        border: Border(left: edge, bottom: edge, right: edge),
         borderRadius: const BorderRadius.vertical(bottom: Radius.circular(14))),
       child: Column(children: [
-        Wrap(alignment: WrapAlignment.center, children: [
-          Builder(builder: (ctx) => TextButton.icon(onPressed: () => widget.actions(ctx),
-            icon: const Icon(Icons.more_horiz), label: const Text('الإجراءات'))),
-          if (widget.addChild != null) TextButton.icon(onPressed: widget.addChild,
-            icon: const Icon(Icons.person_add_alt), label: const Text('حساب فرعي')),
-        ]),
         FutureBuilder<Map>(future: details, builder: (ctx, snap) {
           if (snap.hasError) return TextButton(onPressed: () => setState(() { details = load(); }),
             child: const Text('تعذر التحميل، إعادة المحاولة'));
-          if (!snap.hasData) return const LinearProgressIndicator();
+          if (!snap.hasData) return const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator());
           final list = snap.data!['children'];
           if (list is! List) return const Text('غير متاح لهذا الحساب');
           if (list.isEmpty) return const Padding(padding: EdgeInsets.all(12), child: Text('لا توجد حسابات فرعية مرتبطة'));
@@ -179,7 +193,13 @@ class _SubAccountsState extends State<_SubAccounts> {
               if (item['name'] is String) _child(item, i, reduced, dark, colors),
           ]));
         }),
-      ]));
+        Wrap(alignment: WrapAlignment.center, children: [
+          Builder(builder: (ctx) => TextButton.icon(onPressed: () => widget.actions(ctx),
+            icon: const Icon(Icons.more_horiz), label: const Text('الإجراءات'))),
+          if (widget.addChild != null) TextButton.icon(onPressed: widget.addChild,
+            icon: const Icon(Icons.person_add_alt), label: const Text('حساب فرعي')),
+        ]),
+      ])));
   }
 
   Widget _child(Map item, int i, bool reduced, bool dark, ColorScheme colors) {
@@ -198,14 +218,14 @@ class _SubAccountsState extends State<_SubAccounts> {
           translation: Offset(0, -3 * left * left * (1.8 * left - .8)), child: child));
       },
       child: Padding(padding: const EdgeInsets.fromLTRB(1, 4, 1, 5), child: Material(
-        elevation: 2, color: dark ? colors.surfaceContainerHigh : Colors.white, borderRadius: BorderRadius.circular(9),
+        elevation: 2, shadowColor: Colors.black26, clipBehavior: Clip.antiAlias, color: dark ? colors.surfaceContainerHigh : Colors.white, borderRadius: BorderRadius.circular(9),
         child: InkWell(onTap: mayChat ? () => widget.openMember(entry) : null,
           child: Padding(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 9), child: Row(children: [
             Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: _SmartAvatar(row: entry,
               size: 45, stroke: 1.5, border: const Color(0xff008dcd), showUnread: false)),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(entry.name, style: TextStyle(fontSize: 14, color: dark ? colors.onSurface : const Color(0xff424242))),
-              Text(entry.number, style: TextStyle(fontSize: 12, color: dark ? colors.onSurfaceVariant : const Color(0xff757575))),
+              if (entry.number.isNotEmpty) Text(entry.number, style: TextStyle(fontSize: 12, color: dark ? colors.onSurfaceVariant : const Color(0xff757575))),
             ])),
           ]))))));
   }
@@ -235,7 +255,7 @@ class _AccountPreviewState extends State<_AccountPreview> {
     final labelColor = dark ? colors.onSurfaceVariant : const Color(0xff334155);
     return Padding(padding: const EdgeInsets.symmetric(vertical: 16),
       child: FractionallySizedBox(widthFactor: .92, child: Material(
-        key: const ValueKey('subscriber-profile'), elevation: 24,
+        key: const ValueKey('subscriber-profile'), elevation: 24, shadowColor: Colors.black26,
         surfaceTintColor: Colors.transparent, color: dark ? colors.surfaceContainer : Colors.white,
         clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24),
           side: BorderSide(color: dark ? colors.outlineVariant : const Color(0xffe2e8f0))),
@@ -252,34 +272,54 @@ class _AccountPreviewState extends State<_AccountPreview> {
           final children = data['children'];
           final status = data['presence'] ?? row.presence;
           final lastSeen = _chatDate(context, data['last_seen']?.toString() ?? row.lastSeen);
-          Widget field(String title, String text) => Padding(padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: Text('$title:', style: TextStyle(fontSize: 14, color: labelColor))),
-              Expanded(child: Text(text, textAlign: TextAlign.end,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold,
-                  color: dark ? colors.onSurface : const Color(0xff0f172a)))),
-            ]));
+          final compact = MediaQuery.sizeOf(ctx).width < 350;
+          final currency = data['currency']?.toString().trim() ?? '';
+          final splitCurrency = currency.isNotEmpty && (compact ||
+            MediaQuery.textScalerOf(ctx).scale(15) > 16 ||
+            ['gross_receivable', 'net_receivable', 'unapplied_credit'].any((k) => amount(k).length > 9));
+          Widget field(String title, String text, {bool numeric = false}) {
+            final ltr = numeric && text != 'غير متاح';
+            final valueText = Text(text, textAlign: TextAlign.left,
+              textDirection: ltr ? TextDirection.ltr : TextDirection.rtl,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold,
+                color: dark ? colors.onSurface : const Color(0xff0f172a)));
+            final heading = Text('$title:', style: TextStyle(fontSize: 14, color: labelColor));
+            return Padding(padding: const EdgeInsets.symmetric(vertical: 8),
+              child: ltr && text.length > 11 && (compact || MediaQuery.textScalerOf(ctx).scale(14) > 16)
+                ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [heading, valueText])
+                : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: heading), const SizedBox(width: 8),
+                    Expanded(child: valueText),
+                  ]));
+          }
           Widget balance(String title, String fieldName, Color color, {bool featured = false}) {
+            final formatted = amount(fieldName);
+            final separate = splitCurrency && data[fieldName] is num && formatted.endsWith(' $currency');
+            final digits = separate ? formatted.substring(0, formatted.length - currency.length - 1) : formatted;
             final tint = dark ? Color.lerp(color, Colors.white, .42)! : color;
             return Expanded(child: Container(
               decoration: featured ? BoxDecoration(border: Border.all(color: tint, width: 1.5),
                 color: dark ? colors.surface : const Color(0xfff8fafc), borderRadius: BorderRadius.circular(16)) : null,
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 5),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(title, textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: labelColor)),
                 const SizedBox(height: 6),
-                FittedBox(fit: BoxFit.scaleDown, child: Text(amount(fieldName), maxLines: 1,
+                FittedBox(fit: BoxFit.scaleDown, child: Text(digits, maxLines: 1,
                   textDirection: data[fieldName] is num ? TextDirection.ltr : TextDirection.rtl,
                   style: TextStyle(color: tint, fontSize: featured ? 19 : 15, fontWeight: FontWeight.bold))),
+                if (separate) Text(currency, textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: tint, fontWeight: FontWeight.w600)),
               ])));
           }
           return SingleChildScrollView(key: const ValueKey('subscriber-scroll'),
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            padding: EdgeInsets.fromLTRB(compact ? 12 : 20, 24, compact ? 12 : 20, 16),
+            child: AnimatedSize(alignment: Alignment.topCenter, curve: Curves.easeOut,
+              duration: Duration(milliseconds: MediaQuery.disableAnimationsOf(ctx) ? 0 : 220),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Row(children: [
-                _SmartAvatar(row: row, size: MediaQuery.sizeOf(ctx).width < 350 ? 64 : 86,
+                _SmartAvatar(row: row, size: compact ? 64 : 86,
                   border: const Color(0xffcbd5e1), stroke: 2.5, showUnread: false, photo: data['photo'] as String?),
-                const SizedBox(width: 16),
+                SizedBox(width: compact ? 8 : 16),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(data['name']?.toString() ?? row.name, style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold,
                     color: dark ? colors.onSurface : const Color(0xff020617))),
@@ -292,6 +332,7 @@ class _AccountPreviewState extends State<_AccountPreview> {
               if (snap.connectionState == ConnectionState.waiting) const LinearProgressIndicator(),
               if (snap.hasError) TextButton(onPressed: () => setState(() => result = load()),
                 child: const Text('تعذر تحميل المعلومات، إعادة المحاولة')),
+              if (snap.hasData) ...[
               if (commercial) Padding(padding: const EdgeInsets.only(top: 24, bottom: 20), child: Row(children: [
                 balance(row.kind == 'customer' ? 'مدين (عليه)' : 'المستحق عليّ', 'gross_receivable', const Color(0xffdc2626)),
                 balance('الفارق', 'net_receivable', net is num && net < 0 ? const Color(0xffbe123c) : const Color(0xff0369a1), featured: true),
@@ -301,14 +342,15 @@ class _AccountPreviewState extends State<_AccountPreview> {
               Divider(indent: 16, endIndent: 16, height: 17, thickness: 1.5,
                 color: dark ? colors.outlineVariant : const Color(0xffcbd5e1)),
               if (children is List) field(row.kind == 'family' ? 'أفراد الأسرة' : 'الحسابات الفرعية', '${children.length}'),
-              if (commercial) field('سقف الحساب', amount('credit_limit')),
-              if (data['joined'] != null) field('تاريخ الانضمام', value('joined')),
-              if (row.kind != 'agent') field('رقم الجوال', value('phone')),
+              if (commercial) field('سقف الحساب', amount('credit_limit'), numeric: true),
+              if (data['joined'] != null) field('تاريخ الانضمام', value('joined'), numeric: true),
+              if (row.kind != 'agent') field('رقم الجوال', value('phone'), numeric: true),
               if (commercial || row.kind == 'contact') field('العنوان', value('address')),
               if (row.kind == 'supplier') field('المدينة', value('city')),
               if (row.kind == 'family') ...[
                 field('الأسرة', value('family')),
                 field('دور الحساب', data['role'] == 'owner' ? 'رب أسرة' : data['role'] == 'member' ? 'فرد من الأسرة' : 'غير متاح'),
+              ],
               ],
               if (expanded) ...[
                 field('نوع العلاقة', row.role),
@@ -328,11 +370,12 @@ class _AccountPreviewState extends State<_AccountPreview> {
                 if (row.kind == 'supplier') FilledButton(
                   onPressed: () => Navigator.pop(ctx, 'purchase'), child: const Text('مستندات المورد')),
               ],
-              TextButton(key: const ValueKey('inbox-expand-profile'), onPressed: () => setState(() => expanded = !expanded),
-                child: Text(expanded ? 'طي المعلومات' : 'توسيع المعلومات')),
+              TextButton.icon(key: const ValueKey('inbox-expand-profile'), onPressed: () => setState(() => expanded = !expanded),
+                icon: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+                label: Text(expanded ? 'طي المعلومات' : 'توسيع المعلومات')),
               Center(child: Container(width: 40, height: 4.5, decoration: BoxDecoration(
                 color: const Color(0xff94a3b8), borderRadius: BorderRadius.circular(3)))),
-            ]));
+            ])));
         }))));
   }
 }
@@ -396,10 +439,12 @@ class _NewSubscriberState extends State<_NewSubscriber> {
 
   @override Widget build(BuildContext context) {
     final dark = _night(context);
+    final compact = MediaQuery.sizeOf(context).width < 360 || MediaQuery.textScalerOf(context).scale(16) > 18;
     Widget input(String title, TextEditingController controller, int limit, {bool tel = false}) =>
       Padding(padding: const EdgeInsets.only(bottom: 12), child: TextField(
         controller: controller, maxLength: limit, textInputAction: TextInputAction.next,
-        keyboardType: tel ? TextInputType.phone : TextInputType.text,
+        textDirection: tel ? TextDirection.ltr : TextDirection.rtl,
+        textAlign: TextAlign.right, keyboardType: tel ? TextInputType.phone : TextInputType.text,
         decoration: InputDecoration(labelText: title, counterText: '', border: const OutlineInputBorder())));
     return PopScope(canPop: !busy, child: Material(
       color: dark ? Theme.of(context).colorScheme.surfaceContainer : Colors.white,
@@ -423,9 +468,11 @@ class _NewSubscriberState extends State<_NewSubscriber> {
                 icon: CircleAvatar(radius: 40, backgroundImage: photo == null ? null : ResizeImage(MemoryImage(photo!), width: 180),
                   child: photo == null ? const Icon(Icons.add_a_photo_outlined) : null)),
               const SizedBox(width: 10),
-              Expanded(child: Column(children: [input('الاسم الكامل', name, 150), input('رقم الحساب (اختياري)', number, 40)])),
+              Expanded(child: Column(children: [input('الاسم الكامل', name, 150),
+                if (!compact) input('رقم الحساب (اختياري)', number, 40)])),
             ]),
-            LayoutBuilder(builder: (ctx, bounds) => bounds.maxWidth < 320
+            if (compact) input('رقم الحساب (اختياري)', number, 40),
+            LayoutBuilder(builder: (ctx, bounds) => compact || bounds.maxWidth < 320
               ? Column(children: [input('العنوان', address, 200), input('رقم الجوال', phone, 40, tel: true)])
               : Row(children: [Expanded(child: input('العنوان', address, 200)), const SizedBox(width: 8),
                 Expanded(child: input('رقم الجوال', phone, 40, tel: true))])),

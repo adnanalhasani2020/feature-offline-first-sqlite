@@ -219,7 +219,12 @@ class _InboxState extends State<Inbox> with WidgetsBindingObserver {
       (filter == 'all' || (filter == 'unread' ? r.unread > 0 : filter == 'favorite' ? r.favorite : r.type == filter))).toList();
     final ordered = [...visible.where((r) => r.favorite), ...visible.where((r) => !r.favorite)];
     return Scaffold(
-      appBar: AppBar(title: Text(platform ? _platformTabs[destination].label : 'المحادثات'), actions: [
+      appBar: AppBar(
+        titleSpacing: showingChats ? 6 : null,
+        title: showingChats
+          ? const FittedBox(fit: BoxFit.scaleDown, child: Text('المحادثات', maxLines: 1))
+          : Text(_platformTabs[destination].label),
+        actions: [
         if (showingChats) ...[
         if (platform) ...[
           IconButton(tooltip: 'بحث وتصفية', onPressed: () => inboxKey.currentState?.toggleSearch(),

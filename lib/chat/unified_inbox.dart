@@ -405,6 +405,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
       setState(() => attention = value);
       if (remote != remoteAttention) reload();
     }
+    final narrow = MediaQuery.sizeOf(context).width < 360;
     return SafeArea(top: false, bottom: false, child: Column(children: [
       if (searching) Material(color: colors.surface, child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(padding: const EdgeInsets.fromLTRB(16, 6, 12, 4), child: Row(children: [
@@ -446,7 +447,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
           child: InputChip(label: Text(_inboxStates[attention]!), avatar: const Icon(Icons.filter_alt_outlined, size: 17),
             onDeleted: () => selectAttention('all'), deleteButtonTooltipMessage: 'إلغاء تصفية الحالة'))),
       ])),
-      if (busy || widget.state.busy) const LinearProgressIndicator(minHeight: 2),
+      SizedBox(height: 2, child: busy || widget.state.busy ? const LinearProgressIndicator() : null),
       if (workspaceError || errors.isNotEmpty || widget.state.error != null)
         Padding(padding: const EdgeInsets.fromLTRB(12, 5, 12, 7), child: Material(
           color: colors.surfaceContainerHigh, borderRadius: BorderRadius.circular(14),
@@ -460,7 +461,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
             ])))),
 
       Expanded(child: RefreshIndicator(onRefresh: refreshAll, child: ListView.builder(primary: false,
-        physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+        physics: const AlwaysScrollableScrollPhysics(), padding: EdgeInsets.symmetric(vertical: 8, horizontal: narrow ? 2 : 16),
         itemCount: items.length + 1,
         itemBuilder: (ctx,index) {
           if (index == items.length) {
@@ -504,7 +505,7 @@ class _UnifiedInboxState extends State<_UnifiedInbox> {
   }
 }
 
-String _chatDate(BuildContext context, String value) {
+String _chatDate(BuildContext context, String value, {bool compact = false}) {
   if (value.isEmpty) return '';
   final normalized = value.replaceFirst(' ', 'T');
   final parsed = DateTime.tryParse(normalized + (RegExp(r'(Z|[+-]\d{2}:?\d{2})$').hasMatch(normalized) ? '' : 'Z'));
@@ -513,6 +514,8 @@ String _chatDate(BuildContext context, String value) {
   if (local.year == now.year && local.month == now.month && local.day == now.day) {
     return TimeOfDay.fromDateTime(local).format(context);
   }
-  return MaterialLocalizations.of(context).formatShortDate(local);
+  final strings = MaterialLocalizations.of(context);
+  if (compact) return '${strings.formatDecimal(local.day)}/${strings.formatDecimal(local.month)}';
+  return strings.formatShortDate(local);
 }
 

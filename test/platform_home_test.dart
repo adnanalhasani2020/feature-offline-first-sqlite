@@ -155,6 +155,9 @@ void previewTests() {
         }
       }
     });
+    final previousShadows = debugDisableShadows;
+    debugDisableShadows = false;
+    addTearDown(() => debugDisableShadows = previousShadows);
     final key=GlobalKey();
     Future<void> capture(String tag) async {
       await t.pumpAndSettle();
@@ -176,7 +179,7 @@ void previewTests() {
       final narrow=size.width<350;
       await t.binding.setSurfaceSize(size);
       final theme=matjariTheme(narrow ? Brightness.dark : Brightness.light);
-      await t.pumpWidget(RepaintBoundary(key:key,child:MaterialApp(
+      await t.pumpWidget(RepaintBoundary(key:key,child:MaterialApp(debugShowCheckedModeBanner: false,
         theme:theme.copyWith(textTheme:theme.textTheme.apply(fontFamily:'SampleArabic'),
           primaryTextTheme:theme.primaryTextTheme.apply(fontFamily:'SampleArabic')),
         locale:const Locale('ar'),supportedLocales:const [Locale('ar')],
@@ -226,7 +229,10 @@ void main() {
     await tester.ensureVisible(expand);
     await tester.tap(expand);
     await tester.pumpAndSettle();
-    expect(find.text('حساب تابع'), findsOneWidget);
+    final child = find.text('حساب تابع');
+    expect(child, findsOneWidget);
+    expect(tester.getTopLeft(child).dy, greaterThan(tester.getBottomLeft(expand).dy));
+    expect(tester.getBottomLeft(child).dy, lessThan(tester.getTopLeft(find.text('حساب فرعي')).dy));
     await tester.tap(expand);
     await tester.pumpAndSettle();
     expect(find.text('حساب تابع'), findsNothing);
@@ -443,6 +449,10 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, 'العملاء'));
       await tester.pumpAndSettle();
       final button = find.byKey(const ValueKey('inbox-actions-customer:1:12'));
+      final avatar = find.byKey(const ValueKey('inbox-profile-customer:1:12'));
+      final name = find.text('عميل تجريبي');
+      expect(tester.getRect(avatar).right, lessThanOrEqualTo(tester.getRect(name).left));
+      expect(tester.getRect(name).right, lessThanOrEqualTo(tester.getRect(button).left));
       await tester.tap(button);
       await tester.pumpAndSettle();
       final menu = find.byKey(const ValueKey('inbox-action-menu'));
