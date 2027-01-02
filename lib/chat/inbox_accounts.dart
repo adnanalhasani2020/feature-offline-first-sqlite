@@ -3,24 +3,27 @@ part of 'discuss_screens.dart';
 // Dimensions, colors and timings follow NewProject36, Go1Activity / aaa2.
 bool _night(BuildContext context) => Theme.of(context).brightness == Brightness.dark;
 
-Future<T?> _fromTop<T>(BuildContext context, Widget child) {
-  final reduced = MediaQuery.disableAnimationsOf(context);
-  return showGeneralDialog<T>(
-    context: context, barrierDismissible: true, barrierLabel: 'إغلاق',
-    barrierColor: Colors.black38,
+class _SubscriberRoute<T> extends RawDialogRoute<T> {
+  _SubscriberRoute(Widget child, this.reduced) : super(
+    barrierDismissible: true, barrierLabel: 'إغلاق', barrierColor: Colors.black38,
     transitionDuration: Duration(milliseconds: reduced ? 0 : 500),
-    pageBuilder: (ctx, _, _) => SafeArea(child: Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: Align(alignment: Alignment.topCenter, child: Directionality(
-        textDirection: TextDirection.rtl, child: child)))),
-    transitionBuilder: (ctx, animation, _, page) {
+    transitionBuilder: (ctx, animation, secondary, page) => page,
+    pageBuilder: (ctx, animation, secondary) {
       final curve = animation.drive(CurveTween(curve: Curves.decelerate));
-      return FadeTransition(opacity: curve, child: SlideTransition(
-        position: Tween(begin: const Offset(0, -1), end: Offset.zero).animate(curve),
-        child: page));
+      return SafeArea(child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: Align(alignment: Alignment.topCenter, child: FadeTransition(opacity: curve,
+          child: SlideTransition(
+            position: Tween(begin: const Offset(0, -1), end: Offset.zero).animate(curve),
+            child: Directionality(textDirection: TextDirection.rtl, child: child))))));
     },
   );
+  final bool reduced;
+  @override Duration get reverseTransitionDuration => Duration(milliseconds: reduced ? 0 : 350);
 }
+
+Future<T?> _fromTop<T>(BuildContext context, Widget child) =>
+  Navigator.of(context, rootNavigator: true).push(_SubscriberRoute<T>(child, MediaQuery.disableAnimationsOf(context)));
 
 Uint8List? _decodePhoto(String photo) {
   if (photo.isEmpty || photo.length > 65536) return null;

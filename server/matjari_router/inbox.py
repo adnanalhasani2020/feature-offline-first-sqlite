@@ -244,8 +244,15 @@ class Inbox(http.Controller):
                 return dict(rows=[], next=None)
             ident(company)
             page = Operations().suppliers(company, query=query, before_id=before)
+            photos = {}
+            if page.get('company_id') == company:
+                partners = reader(company_env(company), 'res.partner').search([
+                    ('id', 'in', [row['id'] for row in page['rows']]),
+                    ('company_id', 'in', (False, company)), ('supplier_rank', '>', 0)])
+                photos = {p.id: account_photo(p) for p in partners}
             return dict(rows=[dict(id=row['id'], name=row['name'], company=company,
-                kind=kind, last_text='', unread=None, number=str(row['id'])) for row in page['rows']],
+                kind=kind, last_text='', unread=None, photo=photos.get(row['id']),
+                number=str(row['id'])) for row in page['rows']],
                 next=page['next_before_id'])
         if kind == 'family':
             if company is not None:
