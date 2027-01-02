@@ -2,6 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import '../lib/chat/mobile_invoice.dart';
 
+import '../lib/chat/odoo_discuss.dart';
+
+class _CartApi extends OdooDiscuss {
+  _CartApi(this.units) : super('http://127.0.0.1:8070') {
+    workspace = (id: 7, name: 'متجر', manager: true, invoice: true);
+  }
+  final List<Map> units;
+  @override
+  Future<Map> saleList({bool customers = false, String query = '', int after = 0}) async =>
+      {'company': 7, 'currency': 'YER', 'more': false, 'rows': [
+        if (!customers) {'id': 6, 'name': 'صابون', 'stock': 60, 'units': units},
+      ]};
+}
+
 void main() {
   final units = <Map>[
     {'id': 1, 'name': 'حبة', 'price': 10, 'factor': 1},
@@ -151,5 +165,41 @@ void main() {
       expect(parseInvoiceQuantity(s), isNull);
     }
     expect(parseInvoiceQuantity('۲۵٫۵'), 25.5);
+  });
+
+  testWidgets('invoice reopens both cart lines and counts them in base units', (t) async {
+    t.view.physicalSize = const Size(1080, 2280);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final api = _CartApi(units);
+    addTearDown(api.close);
+    await t.pumpWidget(MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: MobileInvoice(api))));
+    await t.pumpAndSettle();
+    await t.tap(find.text('صابون'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('1 حبة  ·'));
+    await t.pumpAndSettle();
+    final pieces = find.byKey(const ValueKey('invoice-qty-1'));
+    final cartons = find.byKey(const ValueKey('invoice-qty-2'));
+    await t.enterText(pieces, '15');
+    await t.enterText(cartons, '2');
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(InvoiceCartUnitsDialog), matching: find.text('حفظ')));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('35 حبة'), findsOneWidget);
+    expect(find.textContaining('15 حبة  ·'), findsOneWidget);
+    await t.tap(find.textContaining('2 كرتون  ·'));
+    await t.pumpAndSettle();
+    expect(t.widget<TextField>(pieces).controller!.text, '15');
+    expect(t.widget<TextField>(cartons).controller!.text, '2');
+    await t.enterText(cartons, '3');
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(InvoiceCartUnitsDialog), matching: find.text('حفظ')));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('45 حبة'), findsOneWidget);
+    expect(find.textContaining('15 حبة  ·'), findsOneWidget);
+    expect(find.textContaining('3 كرتون  ·'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

@@ -363,8 +363,8 @@ class _InvoiceState extends State<MobileInvoice>{
   bool addOne(Map p,[Offset? point,num? parsed]){
     if((busy&&parsed==null)||pending!=null)return false;
     final amount=parsed??1;
-    final existing=cart.where((l)=>l['id']==p['id']&&l['gift']!=true).firstOrNull;
-    final u=(p['units'] as List).firstWhere((u)=>u['id']==existing?['unit'],orElse:()=>p['units'][0]);
+    // The tile always quotes the base unit, even after a larger pack was edited.
+    final u=p['units'][0] as Map;
     final used=cart.where((l)=>l['id']==p['id']).fold<num>(0,(s,l)=>s+(l['qty']*l['factor'] as num));
     if(p['stock']!=null&&used+amount*u['factor']>p['stock']){
       if(parsed==null)soldOut();
@@ -545,8 +545,10 @@ class _InvoiceState extends State<MobileInvoice>{
   Widget button(String label,Color color,VoidCallback? tap)=>FilledButton(style:FilledButton.styleFrom(backgroundColor:color,foregroundColor:Colors.white,
     padding:const EdgeInsets.symmetric(horizontal:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(10))),onPressed:tap,child:Text(label));
   Widget productTile(Map p){
-    final count=cart.where((l)=>l['id']==p['id']).fold<num>(0,(s,l)=>s+(l['qty'] as num));
+    final count=cart.where((l)=>l['id']==p['id'])
+        .fold<num>(0,(s,l)=>s+(l['qty'] as num)*(l['factor'] as num));
     final active=count>0;
+    final countLabel=count.toString().replaceFirst(RegExp(r'\.0$'),'');
     return Builder(builder:(c)=>TweenAnimationBuilder<double>(
       key:ValueKey(tapped==p?pulse:0),duration:const Duration(milliseconds:250),
       tween:Tween(begin:tapped==p?0.0:1.0,end:1.0),
@@ -568,10 +570,11 @@ class _InvoiceState extends State<MobileInvoice>{
             SizedBox(height:19,child:FittedBox(fit:BoxFit.scaleDown,child:Text(money(p['units'][0]['price']),
               style:TextStyle(color:priceInk,fontWeight:FontWeight.bold,fontSize:11))))
           ]))),
-          if(active)Positioned(top:2,left:2,child:Container(width:30,height:30,alignment:Alignment.center,
+          if(active)Positioned(top:2,left:2,child:Tooltip(message:'$countLabel ${p["units"][0]["name"]}',
+            child:Container(width:30,height:30,alignment:Alignment.center,
             decoration:BoxDecoration(color:const Color(0xff08784d),shape:BoxShape.circle,border:Border.all(color:Colors.white,width:3/density)),
-            child:FittedBox(fit:BoxFit.scaleDown,child:Text(count.toString().replaceFirst(RegExp(r'\.0$'),''),
-              style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.bold)))))
+            child:FittedBox(fit:BoxFit.scaleDown,child:Text(countLabel,
+              style:const TextStyle(color:Colors.white,fontSize:12,fontWeight:FontWeight.bold))))))
         ])))));
   }
   Widget catalog(List<Map> rows,Set<String> categories)=>Row(children:[
@@ -1110,7 +1113,7 @@ class _CartUnitsDialogState extends State<InvoiceCartUnitsDialog> {
           '${format(quantity(i))} ${widget.units[i]["name"]} بقيمة ${widget.money(widget.gift ? 0 : quantity(i) * widget.units[i]["price"])}'
     ].join('، ');
     final width = min(450.0, MediaQuery.sizeOf(context).width - 40);
-    final columnWidth = max(100.0, (width - 24) / widget.units.length);
+    final columnWidth = max(106.0, (width - 24) / widget.units.length);
     final chartWidth = columnWidth * widget.units.length;
     final height = MediaQuery.sizeOf(context).height < 600 ? 190.0 : 248.0;
     return Directionality(
